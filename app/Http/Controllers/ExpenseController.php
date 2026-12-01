@@ -11,6 +11,7 @@ use App\Models\Transfer;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\ExpenseService;
+use App\Services\ReceiptScannerService;
 use App\Services\ReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -110,20 +111,52 @@ class ExpenseController extends Controller
     }
 
     /**
+     * Scan an uploaded receipt (or parse OCR text) and return extracted fields.
+     */
+    public function scanReceipt(Request $request, ReceiptScannerService $scanner): JsonResponse
+    {
+        $this->authorize('create', Expense::class);
+
+        $validated = $request->validate([
+            'receipt' => ['nullable', 'file', 'mimes:pdf,png,jpg,jpeg,webp', 'max:20480'],
+            'ocr_text' => ['nullable', 'string', 'max:50000'],
+        ]);
+
+        $result = $scanner->scan(
+            $request->file('receipt'),
+            $validated['ocr_text'] ?? null
+        );
+
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    /**
      * Store new expense (with receipt upload).
      */
     public function store(StoreExpenseRequest $request): RedirectResponse|JsonResponse
     {
         $data = $request->validated();
 
+        $decodedOcr = null;
+        if (! empty($data['ocr_data']) && is_string($data['ocr_data'])) {
+            $parsed = json_decode($data['ocr_data'], true);
+            if (is_array($parsed)) {
+                $decodedOcr = $parsed;
+            }
+        }
+
         if ($request->hasFile('receipt')) {
             $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
-            // Simulated OCR parsing
-            $data['ocr_data'] = [
+            $data['ocr_data'] = array_merge($decodedOcr ?? [
                 'merchant' => $data['vendor_name'] ?? 'Vendor',
                 'amount' => $data['subtotal'],
+            ], [
                 'scanned_at' => now()->toIso8601String(),
-            ];
+            ]);
+        } elseif ($decodedOcr !== null) {
+            $data['ocr_data'] = $decodedOcr;
+        } else {
+            unset($data['ocr_data']);
         }
 
         $expense = $this->expenseService->createExpense($data, $request->user());

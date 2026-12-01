@@ -32,6 +32,7 @@ class StoreExpenseRequest extends FormRequest
             'subtotal' => ['required', 'numeric', 'min:0.01'],
             'vat_rate' => ['nullable', 'numeric', 'in:0.05,0'],
             'receipt' => ['nullable', 'file', 'max:20480'],
+            'ocr_data' => ['nullable', 'string', 'max:20000'],
             'description' => ['nullable', 'string', 'max:1000'],
         ];
     }

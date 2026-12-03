@@ -33,7 +33,7 @@ class FinanceController extends Controller
         }
 
         // 1. Pending Expense Approvals
-        $pendingExpenses = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard'])
+        $pendingExpenses = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
             ->where('status', 'pending')
             ->latest('date')
             ->get();

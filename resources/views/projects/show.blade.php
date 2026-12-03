@@ -222,46 +222,26 @@
         $totalInvoiced = $projectTotals['total_invoiced'];
         $totalExpenses = $projectTotals['total_expenses'];
     @endphp
-    <section class="kpi-grid four" id="projStats">
+    <section class="kpi-grid four value-colored" id="projStats">
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($project->contract_value, 2) }}</span>
             <span class="kpi-label">PO / Contract Value</span>
             <span class="kpi-note">{{ $project->client_po_number ? 'PO #' . $project->client_po_number : 'Awaiting PO' }}</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($totalExpenses, 2) }}</span>
             <span class="kpi-label">Project Expenses</span>
             <span class="kpi-note">Petty cash & site expenses</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-invoice"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($totalInvoiced, 2) }}</span>
             <span class="kpi-label">Invoiced</span>
             <span class="kpi-note">{{ $project->contract_value > 0 ? round(($totalInvoiced / $project->contract_value) * 100, 1) . '% billed' : '0%' }}</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">{{ $projectTotals['sent_invoice_count'] }}</span>
             <span class="kpi-label">Pending Invoices</span>
             <span class="kpi-note">Awaiting client payment</span>
@@ -376,7 +356,7 @@
                         <div style="margin-top: 8px;">
                             <a class="btn btn-ghost btn-sm" href="{{ route('wcc.pdf', $project->latestWorkCompletionCertificate) }}" target="_blank">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-                                Download WCC PDF ({{ $project->latestWorkCompletionCertificate->certificate_number }})
+                                Work Completion Report ({{ $project->latestWorkCompletionCertificate->certificate_number }})
                             </a>
                         </div>
                     @endif
@@ -732,7 +712,7 @@
 
 {{-- Complete Work Modal --}}
 <div class="modal-wrap project-modal" id="completeModal" aria-hidden="true">
-    <div class="modal complete-report-modal" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
+    <div class="modal modal-lg complete-report-modal" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
         <div class="modal-head">
             <div>
                 <h3 id="completeTitle">Work Completion Report</h3>
@@ -747,39 +727,150 @@
             @csrf
             <div class="modal-body">
                 <div class="form-grid">
+                    {{-- Report details (top table of the printed report) --}}
+                    <div class="form-sec span-2">Report Details</div>
+
                     <div class="field">
-                        <label class="label req" for="wccDate">Completion Date</label>
+                        <label class="label req" for="wccDate">Work Completion Date</label>
                         <input class="input" id="wccDate" name="completion_date" type="date" required value="{{ date('Y-m-d') }}">
                     </div>
 
                     <div class="field">
-                        <label class="label" for="wccPreparedBy">Prepared By</label>
-                        <input class="input" id="wccPreparedBy" type="text" value="{{ auth()->user()->name }}" readonly>
+                        <label class="label" for="wccReportDate">Report Date</label>
+                        <input class="input" id="wccReportDate" name="certificate_date" type="date" value="{{ date('Y-m-d') }}">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="wccProperty">Property</label>
+                        <input class="input" id="wccProperty" name="property" type="text" maxlength="255" placeholder="e.g. Nad Al Sheba Community">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="wccLocation">Location</label>
+                        <input class="input" id="wccLocation" name="location" type="text" maxlength="255" placeholder="e.g. Nad Al Sheba">
+                    </div>
+
+                    <div class="field span-2">
+                        <label class="label" for="wccSummary">Work Summary</label>
+                        <input class="input" id="wccSummary" name="work_summary" type="text" maxlength="500" value="{{ $project->name }}" placeholder="e.g. Construction of security cabin – 95% work completed">
+                    </div>
+
+                    <div class="field span-2">
+                        <span class="label">Job Type</span>
+                        <div class="wcr-jobtypes">
+                            @foreach(\App\Models\WorkCompletionCertificate::JOB_TYPES as $key => $label)
+                                <label class="wcr-check"><input type="checkbox" name="job_types[]" value="{{ $key }}"> {{ $label }}</label>
+                            @endforeach
+                            <input class="input wcr-other" name="job_type_other" type="text" maxlength="100" placeholder="Other (optional)" aria-label="Other job type">
+                        </div>
+                    </div>
+
+                    {{-- Inspection check points --}}
+                    <div class="form-sec span-2">Inspection Check Points</div>
+
+                    <div class="span-2 wcr-checklist">
+                        @foreach(\App\Models\WorkCompletionCertificate::CHECKLIST as $key => $question)
+                            @php $default = in_array($key, ['third_party_cert', 'warranty_cert'], true) ? 'na' : 'yes'; @endphp
+                            <div class="wcr-check-row">
+                                <span class="wcr-q">{{ $loop->iteration }}. {{ $question }}</span>
+                                <span class="wcr-ans" role="radiogroup" aria-label="{{ $question }}">
+                                    @foreach(['yes' => 'Yes', 'no' => 'No', 'na' => 'N/A'] as $value => $text)
+                                        <label><input type="radio" name="checklist[{{ $key }}][answer]" value="{{ $value }}" @checked($default === $value)><span>{{ $text }}</span></label>
+                                    @endforeach
+                                </span>
+                                <input class="input wcr-comment" name="checklist[{{ $key }}][comment]" type="text" maxlength="255" placeholder="Comment" aria-label="Comment for check point {{ $loop->iteration }}">
+                            </div>
+                        @endforeach
+                    </div>
+
+                    {{-- Scope & comments --}}
+                    <div class="form-sec span-2">Scope &amp; Comments</div>
+
+                    <div class="field span-2">
+                        <span class="label">Description of Scope as per Contract / PO</span>
+                        <div id="wcrScopeList" class="wcr-scope-list">
+                            <input class="input" name="scope_items[]" type="text" maxlength="500" value="{{ $project->name }}" aria-label="Scope line 1">
+                        </div>
+                        <button class="btn btn-ghost btn-sm wcr-add" type="button" onclick="addWcrScopeLine()">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                            Add scope line
+                        </button>
+                    </div>
+
+                    <div class="field span-2">
+                        <label class="label" for="wccInspector">Inspector’s Comments</label>
+                        <textarea class="textarea" id="wccInspector" name="inspector_comments" rows="2" maxlength="2000"></textarea>
                     </div>
 
                     <div class="field span-2">
                         <label class="label req" for="wccDesc">Completion Notes</label>
-                        <textarea class="textarea" id="wccDesc" name="work_description" rows="3" required placeholder="Works Completed, Snags Closed, Handover Details"></textarea>
+                        <textarea class="textarea" id="wccDesc" name="work_description" rows="2" required placeholder="Works Completed, Snags Closed, Handover Details"></textarea>
+                    </div>
+
+                    {{-- Signatories --}}
+                    <div class="form-sec span-2">Signatories</div>
+
+                    <div class="field">
+                        <label class="label" for="wccRmRep">RM Representative</label>
+                        <input class="input" id="wccRmRep" name="rm_representative_name" type="text" maxlength="150" value="{{ auth()->user()->name }}">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="clientRep">Client Representative</label>
+                        <input class="input" id="clientRep" name="client_representative_name" type="text" maxlength="150" placeholder="e.g. Eng. Tariq Al Nuaimi">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="wccRmManager">RM Manager</label>
+                        <input class="input" id="wccRmManager" name="rm_manager_name" type="text" maxlength="150">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="wccClientManager">Client Manager</label>
+                        <input class="input" id="wccClientManager" name="client_manager_name" type="text" maxlength="150">
+                    </div>
+
+                    {{-- Site photos --}}
+                    <div class="form-sec span-2">Site Photos</div>
+
+                    <div class="field span-2">
+                        <span class="label">Photo Layout</span>
+                        <div class="seg" role="radiogroup" aria-label="Photo layout">
+                            <label><input type="radio" name="photo_layout" value="grid" checked onchange="setWcrPhotoLayout(this.value)"><span>Common Photos</span></label>
+                            <label><input type="radio" name="photo_layout" value="before_after" onchange="setWcrPhotoLayout(this.value)"><span>Before &amp; After</span></label>
+                        </div>
+                    </div>
+
+                    <div class="field span-2" id="wcrPhotosGrid">
+                        <label class="label" for="wccPhotos">Photos</label>
+                        <input class="input" id="wccPhotos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png" aria-describedby="wccPhotosHint">
+                        <span class="hint" id="wccPhotosHint">Printed two per row, six per page. JPG or PNG, up to 10MB each.</span>
+                    </div>
+
+                    <div class="field span-2" id="wcrPhotosPairs" hidden>
+                        <div class="wcr-pair-head"><span>Before</span><span>After</span><span>Caption (optional)</span><span></span></div>
+                        <div id="wcrPairList"></div>
+                        <button class="btn btn-ghost btn-sm wcr-add" type="button" onclick="addWcrPhotoPair()">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                            Add before / after pair
+                        </button>
+                        <span class="hint">Before on the left, after on the right — three pairs per page.</span>
                     </div>
 
                     <div class="field span-2">
-                        <label class="label" for="wccDocuments">Documents</label>
+                        <label class="label" for="wccDocuments">Other Documents</label>
                         <input class="input" id="wccDocuments" name="project_documents[]" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.dwg,.xls,.xlsx,.doc,.docx" aria-describedby="wccDocumentsHint">
-                        <span class="hint" id="wccDocumentsHint">Handover certificate, photos, snag list. Up to 20MB per file.</span>
+                        <span class="hint" id="wccDocumentsHint">Handover certificate, snag list, test certificates. Up to 20MB per file.</span>
                     </div>
 
                     <details class="completion-extra span-2">
-                        <summary>Additional certificate details</summary>
+                        <summary>Retention</summary>
                         <div class="form-grid">
                             <div class="field">
                                 <label class="label" for="retPct">Retention Percentage (%)</label>
                                 <input class="input" id="retPct" name="retention_pct" type="number" min="0" max="50" step="0.5" value="10.0">
                             </div>
                             <div class="field">
-                                <label class="label" for="clientRep">Client Representative Name</label>
-                                <input class="input" id="clientRep" name="client_representative_name" type="text" maxlength="150" placeholder="e.g. Eng. Tariq Al Nuaimi">
-                            </div>
-                            <div class="field span-2">
                                 <label class="label" for="clientTitle">Client Representative Designation</label>
                                 <input class="input" id="clientTitle" name="client_representative_title" type="text" maxlength="150" placeholder="e.g. Senior Project Consultant">
                             </div>
@@ -842,7 +933,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="invoiceTitle">Raise Tax Invoice</h3>
-                <p>Generate official UAE VAT invoice</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeInvoiceModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -1030,6 +1120,61 @@
     }
     function closeCompleteModal() {
         setProjectModalOpen('completeModal', false);
+    }
+
+    // Work Completion Report: extra scope lines, and the photo layout (common grid vs before / after pairs).
+    function addWcrScopeLine() {
+        const list = document.getElementById('wcrScopeList');
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.name = 'scope_items[]';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.setAttribute('aria-label', 'Scope line ' + (list.children.length + 1));
+        list.appendChild(input);
+        input.focus();
+    }
+
+    let wcrPairCount = 0;
+    function addWcrPhotoPair() {
+        const index = wcrPairCount++;
+        const row = document.createElement('div');
+        row.className = 'wcr-pair';
+        const file = (side) => {
+            const input = document.createElement('input');
+            input.className = 'input';
+            input.type = 'file';
+            input.accept = '.jpg,.jpeg,.png';
+            input.name = 'photo_pairs[' + index + '][' + side + ']';
+            input.setAttribute('aria-label', (side === 'before' ? 'Before' : 'After') + ' photo ' + (index + 1));
+            return input;
+        };
+        const caption = document.createElement('input');
+        caption.className = 'input';
+        caption.type = 'text';
+        caption.maxLength = 150;
+        caption.name = 'photo_pairs[' + index + '][caption]';
+        caption.placeholder = 'e.g. Main entrance';
+        caption.setAttribute('aria-label', 'Caption for pair ' + (index + 1));
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'icon-btn';
+        remove.title = 'Remove pair';
+        remove.setAttribute('aria-label', 'Remove pair ' + (index + 1));
+        remove.innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>';
+        remove.onclick = () => row.remove();
+        row.append(file('before'), file('after'), caption, remove);
+        document.getElementById('wcrPairList').appendChild(row);
+    }
+
+    function setWcrPhotoLayout(layout) {
+        const pairs = layout === 'before_after';
+        document.getElementById('wcrPhotosGrid').hidden = pairs;
+        document.getElementById('wcrPhotosPairs').hidden = !pairs;
+        // only the visible layout's files are sent
+        document.querySelectorAll('#wcrPhotosGrid input[type=file]').forEach(i => i.disabled = pairs);
+        document.querySelectorAll('#wcrPhotosPairs input').forEach(i => i.disabled = !pairs);
+        if (pairs && !document.querySelector('#wcrPairList .wcr-pair')) addWcrPhotoPair();
     }
 
     function openHoldModal() {

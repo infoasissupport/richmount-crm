@@ -7,7 +7,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="expenseModalTitle">Add Expense</h3>
-                <p id="expenseModalEditNote" hidden>Correct the details of this pending expense before it is approved.</p>
                 @if($projectContext)
                     <p id="expenseModalSubtitle">Project expenses need an officially opened project. Fuel and vehicle maintenance are booked to a vehicle.</p>
                 @else
@@ -22,7 +21,6 @@
         <form action="{{ route('expenses.store') }}" data-store-url="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" id="expenseForm">
             @csrf
             <input type="hidden" name="_method" id="expMethod" value="PUT" disabled>
-            <input type="hidden" id="expVendorTrn" name="vendor_trn" value="">
             <input type="hidden" id="expOcrData" name="ocr_data" value="">
             <div class="modal-body">
                 <div class="form-grid">
@@ -37,6 +35,20 @@
                             <option value="fuel">Fuel &amp; Petrol</option>
                             <option value="permits">Municipality &amp; Permits</option>
                             <option value="miscellaneous">Miscellaneous</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label class="label req" for="expProject">Project</label>
+                        <select class="select" id="expProject" name="project_id">
+                            @if($projectContext)
+                                <option value="{{ $projectContext->id }}" selected>{{ $projectContext->project_number }} · {{ $projectContext->name }}</option>
+                            @else
+                                <option value="">General Overhead (No Project)</option>
+                                @foreach($openProjects as $openProject)
+                                    <option value="{{ $openProject->id }}" {{ (string) $selectedProjectId === (string) $openProject->id ? 'selected' : '' }}>{{ $openProject->project_number }} · {{ $openProject->name }}</option>
+                                @endforeach
+                            @endif
                         </select>
                     </div>
 
@@ -64,20 +76,6 @@
                                 <span class="hint" id="expNewVehicleMessage" aria-live="polite"></span>
                             </div>
                         @endif
-                    </div>
-
-                    <div class="field span-2">
-                        <label class="label req" for="expProject">Project</label>
-                        <select class="select" id="expProject" name="project_id">
-                            @if($projectContext)
-                                <option value="{{ $projectContext->id }}" selected>{{ $projectContext->project_number }} · {{ $projectContext->name }}</option>
-                            @else
-                                <option value="">General Overhead (No Project)</option>
-                                @foreach($openProjects as $openProject)
-                                    <option value="{{ $openProject->id }}" {{ (string) $selectedProjectId === (string) $openProject->id ? 'selected' : '' }}>{{ $openProject->project_number }} · {{ $openProject->name }}</option>
-                                @endforeach
-                            @endif
-                        </select>
                     </div>
 
                     <div class="field span-2">
@@ -148,8 +146,23 @@
                     </div>
 
                     <div class="field">
-                        <label class="label req" for="expDate">Date</label>
+                        <label class="label" for="expVendorTrn">Vendor TRN</label>
+                        <input class="input" id="expVendorTrn" name="vendor_trn" type="text" maxlength="50" inputmode="numeric" placeholder="15-digit Tax Registration No.">
+                    </div>
+
+                    <div class="field span-2">
+                        <label class="label" for="expVendorAddress">Vendor Address</label>
+                        <textarea class="textarea" id="expVendorAddress" name="vendor_address" rows="2" maxlength="500" placeholder="e.g. Office No.102, Zakhir Business Centre, PO Box 98925, Abu Hail, Dubai, UAE"></textarea>
+                    </div>
+
+                    <div class="field">
+                        <label class="label req" for="expDate">Invoice Date</label>
                         <input class="input" id="expDate" name="date" type="date" required value="{{ date('Y-m-d') }}">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="expBillNumber">Invoice / Receipt No.</label>
+                        <input class="input" id="expBillNumber" name="bill_number" type="text" maxlength="100" placeholder="e.g. PLF-5783/2026">
                     </div>
 
                     <div class="field">
@@ -165,15 +178,61 @@
                         </select>
                     </div>
 
+                    {{-- Invoice line items: when any line is filled, Amount Excl. VAT is their gross total --}}
+                    <div class="field span-2 exp-items">
+                        <div class="exp-items-head">
+                            <span class="label">Line Items <small>(optional — as printed on the invoice)</small></span>
+                            <button class="btn btn-soft btn-sm" type="button" id="expAddItemBtn" onclick="addExpenseItemRow()">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                                Add Line
+                            </button>
+                        </div>
+                        <div class="exp-items-wrap" id="expItemsWrap" hidden>
+                            <table class="exp-items-table">
+                                <thead>
+                                    <tr>
+                                        <th class="col-desc">Description</th>
+                                        <th class="num col-qty">Qty.</th>
+                                        <th class="num col-rate">Rate</th>
+                                        <th class="num">Gross</th>
+                                        <th class="num">VAT</th>
+                                        <th class="num">Amount Inc. VAT</th>
+                                        <th aria-label="Remove"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="expItemsBody"></tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td colspan="3" class="num">Total</td>
+                                        <td class="num" id="expItemsGross">0.00</td>
+                                        <td class="num" id="expItemsVat">0.00</td>
+                                        <td class="num" id="expItemsAmount">0.00</td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+
                     <div class="sum-box" id="expAmountSummary" hidden>
                         <div><span>Subtotal (Excl. VAT)</span><span id="expSumSubtotal">AED 0.00</span></div>
                         <div><span id="expSumVatLabel">VAT (5%)</span><span id="expSumVat">AED 0.00</span></div>
                         <div class="total"><span>Grand Total (Incl. VAT)</span><span id="expSumTotal">AED 0.00</span></div>
                     </div>
 
+                    <div class="field">
+                        <label class="label" for="expLpoNumber">LPO No.</label>
+                        <input class="input" id="expLpoNumber" name="lpo_number" type="text" maxlength="100" placeholder="Purchase order no.">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="expPaymentTerms">Terms</label>
+                        <input class="input" id="expPaymentTerms" name="payment_terms" type="text" maxlength="100" placeholder="e.g. 0, 30 days, Cash">
+                    </div>
+
                     <div class="field span-2">
-                        <label class="label" for="expBillNumber">Receipt Reference</label>
-                        <input class="input" id="expBillNumber" name="bill_number" type="text" placeholder="Invoice / Receipt No.">
+                        <label class="label" for="expJobReference">Job Details</label>
+                        <input class="input" id="expJobReference" name="job_reference" type="text" maxlength="100" placeholder="Job / site reference on the invoice, e.g. P-5445">
                     </div>
 
                     <div class="field span-2">
@@ -204,7 +263,6 @@
         form.action = isEdit ? expense.update_url : form.dataset.storeUrl;
         document.getElementById('expMethod').disabled = !isEdit;
         document.getElementById('expenseModalTitle').textContent = isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense';
-        document.getElementById('expenseModalEditNote').hidden = !isEdit;
         document.getElementById('expenseModalSubtitle').hidden = isEdit;
         document.getElementById('expSubmitLabel').textContent = isEdit ? 'Save Changes' : 'Submit for Approval';
 
@@ -245,13 +303,19 @@
 
         document.getElementById('expVendor').value = expense.vendor_name || '';
         document.getElementById('expVendorTrn').value = expense.vendor_trn || '';
+        document.getElementById('expVendorAddress').value = expense.vendor_address || '';
         document.getElementById('expSubtotal').value = expense.subtotal;
         if (document.getElementById('expVatRate') && expense.vat_rate !== undefined && expense.vat_rate !== null) {
             document.getElementById('expVatRate').value = Number(expense.vat_rate) === 0 ? '0' : '0.05';
         }
         document.getElementById('expDate').value = expense.date;
         document.getElementById('expBillNumber').value = expense.bill_number || '';
+        document.getElementById('expLpoNumber').value = expense.lpo_number || '';
+        document.getElementById('expPaymentTerms').value = expense.payment_terms || '';
+        document.getElementById('expJobReference').value = expense.job_reference || '';
         document.getElementById('expDesc').value = expense.description || '';
+        clearExpenseItems();
+        (expense.items || []).forEach(item => addExpenseItemRow(item));
         updateExpenseAmountSummary();
 
         const expenseModal = document.getElementById('expenseModal');
@@ -270,6 +334,7 @@
             setExpenseFormMode(null);
             syncFuelVehicleField();
             syncCompanyCardField();
+            clearExpenseItems();
         }
 
         resetOcrUi();
@@ -510,7 +575,96 @@
     }
 
     if (expSubtotalInput) expSubtotalInput.addEventListener('input', updateExpenseAmountSummary);
-    if (expVatRateSelect) expVatRateSelect.addEventListener('change', updateExpenseAmountSummary);
+    if (expVatRateSelect) expVatRateSelect.addEventListener('change', function () {
+        recalcExpenseItems();
+        updateExpenseAmountSummary();
+    });
+
+    // ---- Invoice line items (Description, Qty, Rate → Gross, VAT, Amount Inc. VAT) ----
+    const expItemsBody = document.getElementById('expItemsBody');
+    const expItemsWrap = document.getElementById('expItemsWrap');
+    let expItemSeq = 0;
+
+    function formatMoney(value) {
+        return (Math.round(value * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function addExpenseItemRow(item = {}) {
+        if (!expItemsBody) return;
+        const i = expItemSeq++;
+        const row = document.createElement('tr');
+        row.innerHTML =
+            '<td><input class="input" type="text" maxlength="255" name="items[' + i + '][description]" placeholder="e.g. PVC Cylindrical Vertical Tank"></td>' +
+            '<td class="num"><input class="input" type="number" step="0.001" min="0.001" name="items[' + i + '][quantity]" value="1"></td>' +
+            '<td class="num"><input class="input" type="number" step="0.01" min="0" name="items[' + i + '][rate]" placeholder="0.00"></td>' +
+            '<td class="num" data-cell="gross">0.00</td>' +
+            '<td class="num" data-cell="vat">0.00</td>' +
+            '<td class="num" data-cell="amount"><b>0.00</b></td>' +
+            '<td class="num"><button type="button" class="act" title="Remove line" aria-label="Remove line">' +
+            '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button></td>';
+
+        // set values via properties so scanned text is never parsed as HTML
+        row.querySelector('[name$="[description]"]').value = item.description ?? '';
+        if (item.quantity !== undefined && item.quantity !== null) row.querySelector('[name$="[quantity]"]').value = item.quantity;
+        if (item.rate !== undefined && item.rate !== null) row.querySelector('[name$="[rate]"]').value = Number(item.rate).toFixed(2);
+
+        row.querySelector('button').addEventListener('click', function () {
+            row.remove();
+            recalcExpenseItems();
+            updateExpenseAmountSummary();
+        });
+
+        expItemsBody.appendChild(row);
+        expItemsWrap.hidden = false;
+        recalcExpenseItems();
+        updateExpenseAmountSummary();
+        if (!item.description) row.querySelector('[name$="[description]"]').focus();
+    }
+
+    function clearExpenseItems() {
+        if (!expItemsBody) return;
+        expItemsBody.innerHTML = '';
+        expItemsWrap.hidden = true;
+        recalcExpenseItems();
+    }
+
+    function recalcExpenseItems() {
+        if (!expItemsBody) return;
+        const vatRate = parseFloat(expVatRateSelect?.value || '0') || 0;
+        let gross = 0, vat = 0, hasLines = false;
+
+        expItemsBody.querySelectorAll('tr').forEach(function (row) {
+            const desc = row.querySelector('[name$="[description]"]').value.trim();
+            const qty = parseFloat(row.querySelector('[name$="[quantity]"]').value) || 1;
+            const rate = parseFloat(row.querySelector('[name$="[rate]"]').value) || 0;
+            const lineGross = Math.round(qty * rate * 100) / 100;
+            const lineVat = Math.round(lineGross * vatRate * 100) / 100;
+
+            row.querySelector('[data-cell="gross"]').textContent = formatMoney(lineGross);
+            row.querySelector('[data-cell="vat"]').textContent = formatMoney(lineVat);
+            row.querySelector('[data-cell="amount"] b').textContent = formatMoney(lineGross + lineVat);
+
+            if (desc !== '' || rate > 0) hasLines = true;
+            gross += lineGross;
+            vat += lineVat;
+        });
+
+        document.getElementById('expItemsGross').textContent = formatMoney(gross);
+        document.getElementById('expItemsVat').textContent = formatMoney(vat);
+        document.getElementById('expItemsAmount').textContent = formatMoney(gross + vat);
+
+        // with lines, Amount Excl. VAT is their gross total (the server recalculates it the same way)
+        if (expSubtotalInput) {
+            expSubtotalInput.readOnly = hasLines;
+            expSubtotalInput.title = hasLines ? 'Calculated from the line items' : '';
+            if (hasLines) expSubtotalInput.value = gross > 0 ? gross.toFixed(2) : '';
+        }
+    }
+
+    expItemsBody?.addEventListener('input', function () {
+        recalcExpenseItems();
+        updateExpenseAmountSummary();
+    });
 
     if (expenseForm) {
         expenseForm.addEventListener('input', function (event) {
@@ -741,15 +895,22 @@
             expVendorInput.value = data.vendor_name;
             markFilled(expVendorInput, 'vendor');
         }
-        if (expVendorTrnInput) {
-            expVendorTrnInput.value = data.vendor_trn || '';
+        if (data.vendor_trn && expVendorTrnInput) {
+            expVendorTrnInput.value = data.vendor_trn;
+            markFilled(expVendorTrnInput, 'TRN');
         }
 
         // 4. VAT Rate & Amount
         if (expVatRateSelect && data.vat_rate !== undefined && data.vat_rate !== null) {
             expVatRateSelect.value = Number(data.vat_rate) === 0 ? '0' : '0.05';
         }
-        if (data.subtotal !== null && data.subtotal !== undefined && Number(data.subtotal) > 0 && expSubtotalInput) {
+        const scannedItems = Array.isArray(data.items) ? data.items.filter(it => it && (it.description || Number(it.rate) > 0)) : [];
+        if (scannedItems.length) {
+            clearExpenseItems();
+            scannedItems.forEach(it => addExpenseItemRow({ description: it.description || '', quantity: it.quantity ?? 1, rate: it.rate ?? 0 }));
+            filledLabels.push(scannedItems.length + ' line item' + (scannedItems.length > 1 ? 's' : ''));
+            markFilled(expSubtotalInput, 'amount');
+        } else if (data.subtotal !== null && data.subtotal !== undefined && Number(data.subtotal) > 0 && expSubtotalInput) {
             expSubtotalInput.value = Number(data.subtotal).toFixed(2);
             markFilled(expSubtotalInput, 'amount');
         }
@@ -762,8 +923,20 @@
         }
         if (data.bill_number && expBillNumberInput) {
             expBillNumberInput.value = data.bill_number;
-            markFilled(expBillNumberInput, 'reference');
+            markFilled(expBillNumberInput, 'invoice no.');
         }
+        [
+            ['vendor_address', 'expVendorAddress', 'address'],
+            ['lpo_number', 'expLpoNumber', 'LPO no.'],
+            ['payment_terms', 'expPaymentTerms', 'terms'],
+            ['job_reference', 'expJobReference', 'job details'],
+        ].forEach(function ([key, id, label]) {
+            const input = document.getElementById(id);
+            if (data[key] !== null && data[key] !== undefined && String(data[key]).trim() !== '' && input) {
+                input.value = String(data[key]).trim();
+                markFilled(input, label);
+            }
+        });
         if (data.description && expDescInput) {
             expDescInput.value = data.description;
             markFilled(expDescInput, 'description');

@@ -711,6 +711,11 @@ a.pop-item { text-decoration: none; }
 .pill-pink    { background: var(--pink-soft);   color: var(--pink); }
 .pill-primary { background: var(--primary-soft); color: var(--primary); }
 .pill-gray    { background: var(--gray-soft);   color: #5D636C; }
+/* semantic aliases used by some pages */
+.pill-info    { background: var(--blue-soft);   color: var(--blue); }
+.pill-success { background: var(--green-soft);  color: var(--green); }
+.pill-warning { background: var(--amber-soft);  color: var(--amber); }
+.pill-danger  { background: var(--red-soft);    color: var(--red); }
 .pill .ic { width: 12px; height: 12px; }
 
 .tag { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
@@ -1071,6 +1076,21 @@ a.pop-item { text-decoration: none; }
 .sum-box { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: grid; gap: 4px; font-size: 13px; }
 .sum-box div { display: flex; justify-content: space-between; color: var(--text-2); }
 .sum-box div.total { color: var(--text); font-weight: 700; font-size: 14px; border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 2px; }
+/* Expense form: invoice line items */
+.exp-items-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.exp-items-head .label small { font-weight: 400; color: var(--muted); }
+.exp-items-wrap { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.exp-items-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 12.5px; }
+.exp-items-table th { background: var(--line-soft); color: var(--text-2); font-weight: 600; text-align: left; padding: 8px; white-space: nowrap; }
+.exp-items-table td { padding: 6px 8px; border-top: 1px solid var(--line-soft); vertical-align: middle; }
+.exp-items-table .num { text-align: right; white-space: nowrap; }
+.exp-items-table .col-desc { width: 38%; }
+.exp-items-table .col-qty { width: 72px; }
+.exp-items-table .col-rate { width: 110px; }
+.exp-items-table .input { height: 34px; padding: 0 8px; font-size: 12.5px; }
+.exp-items-table td.num .input { text-align: right; }
+.exp-items-table tfoot td { font-weight: 700; color: var(--text); background: #fff; }
+.exp-items-table .act { width: 28px; height: 28px; }
 .receipt-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .receipt-row .fd-list { flex-basis: 100%; margin-top: 0; }
 .receipt-row input { flex: 1; }
@@ -1118,7 +1138,7 @@ a.pop-item { text-decoration: none; }
 .recent-head .head-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: 10px; }
 .recent-head h2 { white-space: nowrap; } /* the filters drop below the title rather than squeezing it onto two lines */
 /* filters stay inside the card: the search shrinks first, then the dropdowns wrap to a new row */
-.recent-filters { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.recent-filters { margin-bottom: 0px!important; flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .recent-head .select-wrap.mini select, .pipeline .card-head .select-wrap.mini select { height: 38px; font-size: 13px; font-weight: 500; color: var(--text); border-radius: 8px; background-color: #fff; min-width: 140px; }
 .recent-head .select-wrap.with-icon select, .pipeline .card-head .select-wrap.with-icon select { padding-left: 36px; }
 .recent-head .select-wrap.with-icon > .ic, .pipeline .card-head .select-wrap.with-icon > .ic, .recent-head .recent-search > .ic { width: 16px; height: 16px; stroke-width: 2; color: var(--text-2); }
@@ -1144,6 +1164,28 @@ a.pop-item { text-decoration: none; }
 .zoho-status small { display: block; color: var(--muted); font-size: 12px; }
 .zoho-status .btn { margin-left: auto; }
 .zs-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); flex: none; }
+/* Zoho sync log: messages get more room than the default two-line cell, and keep their own casing */
+#zohoLogTable .zoho-log-msg { display: block; max-width: 340px; color: var(--muted); text-transform: none; }
+/* KPI cards without icons: the number carries the card's colour (Finance, Zoho) */
+.kpi-grid.value-colored .kpi-value { color: var(--kpi-c); }
+/* only the trend badge is left on top: keep it in the top-right corner without a tall gap */
+.kpi-grid.value-colored .kpi-top-trend { justify-content: flex-end; margin-bottom: 4px; }
+/* Zoho connection banner */
+.zoho-conn { --zc: var(--green); --zc-soft: var(--green-soft); display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-left: 4px solid var(--zc); }
+.zoho-conn.is-off { --zc: var(--red); --zc-soft: var(--red-soft); }
+.zoho-conn .zc-icon { width: 48px; height: 48px; border-radius: 14px; flex: none; display: grid; place-items: center; background: var(--zc-soft); color: var(--zc); }
+.zoho-conn .zc-icon .ic { width: 24px; height: 24px; }
+.zoho-conn .zc-body { flex: 1; min-width: 0; }
+.zoho-conn .zc-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.zoho-conn .zc-title h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.zoho-conn .zc-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.zoho-conn .zc-meta span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--line-soft); color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.zoho-conn .zc-meta .ic { width: 13px; height: 13px; color: var(--muted); }
+.zoho-conn .zc-org { display: flex; flex-direction: column; gap: 4px; flex: none; min-width: 220px; }
+@media (max-width: 768px) {
+  .zoho-conn { flex-wrap: wrap; align-items: flex-start; }
+  .zoho-conn .zc-org { width: 100%; }
+}
 
 /* toggles */
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
@@ -1792,3 +1834,58 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
   :is(#recentTable, #quotesList) :is(th, td):nth-child(2) { padding-left: 12px; }
   :is(#recentTable, #quotesList) .cell-date .ic { display: none; }
 }
+/* Section heading inside a two-column modal form (Edit Project) */
+.form-grid > .form-sec { margin-top: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line, #e5e7eb); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.form-grid > .form-sec:first-child { margin-top: 0; }
+
+/* Expense History: attachment action + read-only View Expense popup */
+.act.attach { color: var(--green); }
+.exp-view-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.exp-view-reason { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-size: 13px; }
+.exp-view-sec { margin-bottom: 16px; }
+.exp-view-sec > .form-sec { margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.exp-view-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
+.exp-view-item dt { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.exp-view-item dd { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text, #111827); word-break: break-word; white-space: pre-line; }
+.exp-view-items { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.exp-view-items .table { margin: 0; min-width: 520px; }
+.exp-view-items .num { text-align: right; white-space: nowrap; }
+.exp-view-totals { margin: 0 0 16px auto; max-width: 280px; display: grid; gap: 6px; font-size: 13px; }
+.exp-view-totals > div { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+.exp-view-totals > div b { color: var(--text, #111827); }
+.exp-view-totals > .grand { padding-top: 8px; border-top: 1px solid var(--line); font-size: 15px; }
+.exp-view-totals > .grand b { color: var(--primary); }
+.exp-view-note { margin: 0; font-size: 13.5px; white-space: pre-line; }
+@media (max-width: 640px) { .exp-view-grid { grid-template-columns: 1fr; } }
+
+/* Work Completion Report form (project page → Complete Work) */
+.complete-report-modal.modal-lg { max-width: 820px; }
+.complete-report-modal .modal-body { max-height: calc(100vh - 220px); overflow-y: auto; }
+.wcr-jobtypes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.wcr-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.wcr-check input { width: 16px; height: 16px; accent-color: var(--primary); }
+.wcr-other { flex: 1 1 180px; max-width: 260px; }
+.wcr-checklist { display: grid; gap: 8px; }
+.wcr-check-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(140px, 200px); align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.wcr-q { font-size: 13px; }
+.wcr-ans { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.wcr-ans label { position: relative; }
+.wcr-ans input { position: absolute; opacity: 0; }
+.wcr-ans span { display: inline-flex; align-items: center; height: 30px; padding: 0 11px; font-size: 12px; cursor: pointer; color: var(--text-2); }
+.wcr-ans label + label span { border-left: 1px solid var(--line); }
+.wcr-ans input:checked + span { background: var(--primary); color: #fff; }
+.wcr-ans input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+.wcr-comment { height: 34px; }
+.wcr-scope-list { display: grid; gap: 8px; }
+.wcr-add { align-self: flex-start; margin-top: 8px; }
+.wcr-pair-head, .wcr-pair { display: grid; grid-template-columns: 1fr 1fr 1fr 34px; gap: 8px; align-items: center; }
+.wcr-pair-head { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.wcr-pair { margin-bottom: 8px; }
+@media (max-width: 720px) {
+  .wcr-check-row { grid-template-columns: 1fr; }
+  .wcr-pair-head { display: none; }
+  .wcr-pair { grid-template-columns: 1fr 1fr; }
+}
+
+/* Quotations page: table starts right under the title / filter row */
+

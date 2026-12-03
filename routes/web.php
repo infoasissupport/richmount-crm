@@ -101,6 +101,7 @@ Route::middleware('auth')->group(function () {
     // Phase 4: Expenses & Internal Transfers
     Route::get('/expenses', [\App\Http\Controllers\ExpenseController::class, 'index'])->name('expenses.index');
     Route::post('/expenses', [\App\Http\Controllers\ExpenseController::class, 'store'])->name('expenses.store');
+    Route::put('/expenses/{expense}', [\App\Http\Controllers\ExpenseController::class, 'update'])->name('expenses.update');
     Route::resource('vehicles', \App\Http\Controllers\VehicleController::class)->only(['index', 'store', 'update']);
     Route::post('/company-cards', [\App\Http\Controllers\CompanyCardController::class, 'store'])->name('company-cards.store');
     Route::get('/expenses/ledger/{user}', [\App\Http\Controllers\ExpenseController::class, 'ledger'])->name('expenses.ledger');

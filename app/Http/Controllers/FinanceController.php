@@ -7,6 +7,7 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Project;
 use App\Models\Transfer;
+use App\Models\Vehicle;
 use App\Services\ExpenseService;
 use App\Services\TransferService;
 use Illuminate\Http\JsonResponse;
@@ -32,7 +33,7 @@ class FinanceController extends Controller
         }
 
         // 1. Pending Expense Approvals
-        $pendingExpenses = Expense::with(['project', 'branch', 'user'])
+        $pendingExpenses = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard'])
             ->where('status', 'pending')
             ->latest('date')
             ->get();
@@ -59,6 +60,10 @@ class FinanceController extends Controller
 
         $branches = Branch::active()->get();
 
+        // Options for the Edit Expense popup
+        $openProjects = Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])->get();
+        $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+
         if ($request->wantsJson()) {
             return response()->json([
                 'kpis' => $kpis,
@@ -73,7 +78,9 @@ class FinanceController extends Controller
             'pendingTransfers',
             'invoices',
             'kpis',
-            'branches'
+            'branches',
+            'openProjects',
+            'vehicles'
         ));
     }
 

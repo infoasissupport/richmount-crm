@@ -67,7 +67,14 @@ class LoginController extends Controller
 
         AuditService::log('switch_user', $user, 'Switched to demo role: ' . $user->role_name, null, null, $user->id);
 
-        return redirect()->back()->with('toast_info', 'Switched to ' . $user->name . ' (' . $user->role_label . ')');
+        $message = 'Switched to ' . $user->name . ' (' . $user->role_label . ')';
+
+        // The switcher lives on the Settings page; a user without access to it would land on a 403.
+        if (! $user->can('settings.view') && ! $user->isSuperAdmin()) {
+            return redirect()->route('dashboard')->with('toast_info', $message);
+        }
+
+        return redirect()->back()->with('toast_info', $message);
     }
 
     /**

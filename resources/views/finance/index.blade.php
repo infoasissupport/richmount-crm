@@ -112,7 +112,29 @@
                 </thead>
                 <tbody>
                     @forelse($pendingExpenses as $exp)
-                        <tr>
+                        @php
+                            $canEditExpense = auth()->user()->can('update', $exp);
+                            $editPayload = $canEditExpense ? [
+                                'id' => $exp->id,
+                                'expense_number' => $exp->expense_number,
+                                'update_url' => route('expenses.update', $exp),
+                                'category' => $exp->category,
+                                'vehicle_id' => $exp->vehicle_id,
+                                'vehicle_label' => $exp->vehicle?->registration_number,
+                                'project_id' => $exp->project_id,
+                                'project_label' => $exp->project ? $exp->project->project_number . ' · ' . $exp->project->name : null,
+                                'type' => $exp->type,
+                                'company_card_id' => $exp->company_card_id,
+                                'company_card_label' => $exp->companyCard?->displayLabel(),
+                                'vendor_name' => $exp->vendor_name,
+                                'subtotal' => $exp->subtotal,
+                                'date' => $exp->date->format('Y-m-d'),
+                                'bill_number' => $exp->bill_number,
+                                'description' => $exp->description,
+                                'receipt_url' => $exp->receipt_file ? asset('storage/' . $exp->receipt_file) : null,
+                            ] : null;
+                        @endphp
+                        <tr @if($canEditExpense) class="clickable" title="Click to edit {{ $exp->expense_number }}" data-expense='@json($editPayload)' onclick="onPendingExpenseRowClick(event, this)" @endif>
                             <td class="strong">{{ $exp->expense_number }}</td>
                             <td>{{ $exp->date->format('d M Y') }}</td>
                             <td>
@@ -330,6 +352,15 @@
     </section>
 </div>
 
+{{-- Edit Expense Modal (shared with the Expenses page) --}}
+@include('expenses.partials.form-modal', [
+    'projectContext' => null,
+    'openProjects' => $openProjects,
+    'vehicles' => $vehicles,
+    'selectedProjectId' => null,
+    'autoOpen' => false,
+])
+
 {{-- Reject Expense Modal --}}
 <div class="modal-backdrop" id="rejectExpenseModal" style="display:none;" onclick="if(event.target === this) closeRejectExpenseModal()">
     <div class="modal modal-md">
@@ -440,6 +471,12 @@
 
 @push('scripts')
 <script>
+    // Clicking a pending expense row opens it for editing; links, buttons and forms keep their own behaviour.
+    function onPendingExpenseRowClick(event, row) {
+        if (event.target.closest('a, button, form, input, select, textarea')) return;
+        openEditExpenseModal(JSON.parse(row.dataset.expense));
+    }
+
     function openRejectExpenseModal(expense) {
         document.getElementById('rejectExpenseNumber').innerText = expense.expense_number;
         document.getElementById('rejectExpenseForm').action = '/finance/expenses/' + expense.id + '/reject';

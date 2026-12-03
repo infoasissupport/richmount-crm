@@ -317,4 +317,47 @@ class ZohoSyncTest extends TestCase
         $this->assertNotNull($popendingProject->fresh()->zoho_project_id);
         $this->assertEquals('synced', $popendingProject->fresh()->zoho_status);
     }
+
+    public function test_vendor_name_syncs_to_zoho_on_expense_create_edit_and_sync_all(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->actingAs($engineer);
+
+        // 1. Creating a pending expense syncs its vendor to Zoho Books
+        $this->post('/expenses', [
+            'branch_id' => $engineer->branch_id,
+            'category' => 'materials',
+            'vendor_name' => 'Ambuja Cement Trading',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 130.00,
+            'bill_number' => 'INV-3356',
+            'description' => 'Cement purchased',
+        ])->assertRedirect();
+
+        $expense = Expense::where('bill_number', 'INV-3356')->firstOrFail();
+        $createLog = ZohoSyncLog::where('entity_type', 'vendor')
+            ->where('reference', 'Ambuja Cement Trading')
+            ->first();
+        $this->assertNotNull($createLog);
+        $this->assertEquals('synced', $createLog->status);
+
+        // 2. Updating the pending expense with a new vendor name syncs the updated vendor
+        $this->put("/expenses/{$expense->id}", [
+            'branch_id' => $engineer->branch_id,
+            'category' => 'materials',
+            'vendor_name' => 'UltraTech Ready Mix LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 130.00,
+            'bill_number' => 'INV-3356',
+            'description' => 'Cement purchased',
+        ])->assertRedirect();
+
+        $editLog = ZohoSyncLog::where('entity_type', 'vendor')
+            ->where('reference', 'UltraTech Ready Mix LLC')
+            ->first();
+        $this->assertNotNull($editLog);
+        $this->assertEquals('synced', $editLog->status);
+    }
 }

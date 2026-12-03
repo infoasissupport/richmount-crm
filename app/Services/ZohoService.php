@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Project;
+use App\Models\PurchaseOrder;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Models\ZohoConnection;
@@ -750,6 +751,124 @@ class ZohoService
     }
 
     /**
+     * Immediately ensure a vendor contact exists in Zoho Books when connected.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    public static function syncVendorIfConnected(?string $vendorName, ?int $entityId = null, array $meta = []): void
+    {
+        $clean = trim((string) $vendorName);
+        if ($clean === '') {
+            return;
+        }
+
+        try {
+            $service = app(self::class);
+            if ($service->isConnected()) {
+                $service->syncVendor($clean, $entityId, $meta);
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Zoho vendor sync failed [{$clean}]: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Sync a single Vendor contact into Zoho Books.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    public function syncVendor(string $vendorName, ?int $entityId = null, array $meta = []): ZohoSyncLog
+    {
+        $cleanName = mb_substr(trim($vendorName), 0, 100);
+        $payload = array_filter([
+            'contact_name' => $cleanName,
+            'company_name' => $cleanName,
+            'contact_type' => 'vendor',
+            'phone' => $meta['phone'] ?? null,
+            'email' => $meta['email'] ?? null,
+        ], fn ($v) => $v !== null);
+
+        return $this->executeSync(
+            entityType: 'vendor',
+            entityId: $entityId,
+            reference: $cleanName,
+            action: 'sync_vendor',
+            payload: $payload,
+            callback: function () use ($cleanName, $meta) {
+                if ($this->isMock) {
+                    $zohoId = 'zh_ven_' . substr(md5(strtolower($cleanName)), 0, 10);
+
+                    return [
+                        'code' => 0,
+                        'message' => "Vendor '{$cleanName}' synchronized with Zoho Books.",
+                        'contact' => ['contact_id' => $zohoId],
+                    ];
+                }
+
+                $vendorId = $this->ensureContact($cleanName, 'vendor', $meta);
+
+                return [
+                    'code' => 0,
+                    'message' => "Vendor '{$cleanName}' synchronized with Zoho Books.",
+                    'contact' => ['contact_id' => $vendorId],
+                ];
+            }
+        );
+    }
+
+    /**
+     * Ensure all distinct vendor names from Expenses (including pending) and Purchase Orders exist in Zoho Books.
+     */
+    public function syncVendors(): int
+    {
+        $expenseVendors = Expense::query()
+            ->whereNotNull('vendor_name')
+            ->where('vendor_name', '!=', '')
+            ->get(['id', 'vendor_name', 'vendor_trn'])
+            ->map(fn (Expense $e) => [
+                'name' => trim((string) $e->vendor_name),
+                'entity_id' => $e->id,
+                'meta' => [],
+            ]);
+
+        $poVendors = PurchaseOrder::query()
+            ->whereNotNull('vendor_name')
+            ->where('vendor_name', '!=', '')
+            ->get(['id', 'vendor_name', 'vendor_contact'])
+            ->map(fn (PurchaseOrder $po) => [
+                'name' => trim((string) $po->vendor_name),
+                'entity_id' => $po->id,
+                'meta' => ['phone' => $po->vendor_contact],
+            ]);
+
+        $uniqueVendors = $expenseVendors
+            ->concat($poVendors)
+            ->filter(fn (array $v) => $v['name'] !== '')
+            ->unique(fn (array $v) => strtolower($v['name']));
+
+        $alreadySynced = ZohoSyncLog::where('entity_type', 'vendor')
+            ->where('status', 'synced')
+            ->when(! $this->isMock, fn ($q) => $q->where('zoho_id', 'not like', 'zh_ven_%'))
+            ->pluck('reference')
+            ->map(fn ($r) => strtolower(trim((string) $r)))
+            ->all();
+
+        $synced = 0;
+        foreach ($uniqueVendors as $vendor) {
+            if (in_array(strtolower($vendor['name']), $alreadySynced, true)) {
+                continue;
+            }
+
+            $log = $this->syncVendor($vendor['name'], $vendor['entity_id'], $vendor['meta']);
+            if ($log->status === 'synced') {
+                $synced++;
+            }
+        }
+
+        return $synced;
+    }
+
+    /**
      * Sync Project to Zoho Books.
      */
     public function syncProject(Project $project): ZohoSyncLog
@@ -1149,6 +1268,7 @@ class ZohoService
                 ?? $response['expense']['expense_id']
                 ?? $response['banktransaction']['transaction_id']
                 ?? $response['chart_of_account']['account_id']
+                ?? $response['contact']['contact_id']
                 ?? null;
 
             $log->update([
@@ -1199,6 +1319,8 @@ class ZohoService
             if ($transfer = Transfer::find($log->entity_id)) {
                 $newLog = $this->syncTransfer($transfer);
             }
+        } elseif ($log->entity_type === 'vendor' && $log->reference) {
+            $newLog = $this->syncVendor($log->reference, $log->entity_id);
         } elseif ($log->entity_type === 'account' && $log->entity_id) {
             if ($user = User::find($log->entity_id)) {
                 $this->ensurePettyCashAccount($user);
@@ -1246,8 +1368,9 @@ class ZohoService
 
         $count = 0;
 
-        // 1. Ensure engineer Petty Cash accounts exist in Zoho Books
+        // 1. Ensure engineer Petty Cash accounts and all Vendors exist in Zoho Books
         $count += $this->syncPettyCashAccounts();
+        $count += $this->syncVendors();
 
         // 2. Retry queued or failed sync logs
         $pendingLogs = ZohoSyncLog::whereIn('status', ['queued', 'failed'])->get();

@@ -11,7 +11,7 @@ class PurchaseOrderService
 {
     public function createPo(Project $project, array $data, User $author): PurchaseOrder
     {
-        return DB::transaction(function () use ($project, $data, $author) {
+        $po = DB::transaction(function () use ($project, $data, $author) {
             $po = PurchaseOrder::create([
                 'po_number' => PurchaseOrder::nextPoNumber(),
                 'project_id' => $project->id,
@@ -56,5 +56,11 @@ class PurchaseOrderService
 
             return $po;
         });
+
+        if (! empty($po->vendor_name)) {
+            ZohoService::syncVendorIfConnected($po->vendor_name, $po->id, ['phone' => $po->vendor_contact]);
+        }
+
+        return $po;
     }
 }

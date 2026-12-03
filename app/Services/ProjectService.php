@@ -15,7 +15,7 @@ class ProjectService
      */
     public function createProject(array $data, User $author): Project
     {
-        return DB::transaction(function () use ($data, $author) {
+        $project = DB::transaction(function () use ($data, $author) {
             $data['project_number'] = Project::nextProjectNumber();
             $data['created_by_id'] = $author->id;
             $data['status'] = !empty($data['client_po_number']) ? 'open' : 'popending';
@@ -32,6 +32,10 @@ class ProjectService
 
             return $project;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+
+        return $project;
     }
 
     /**
@@ -39,7 +43,7 @@ class ProjectService
      */
     public function createFromAwardedQuotation(Quotation $quotation, User $author): Project
     {
-        return DB::transaction(function () use ($quotation, $author) {
+        $project = DB::transaction(function () use ($quotation, $author) {
             $lead = $quotation->lead;
 
             $project = Project::create([
@@ -67,6 +71,10 @@ class ProjectService
 
             return $project;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+
+        return $project;
     }
 
     /**
@@ -74,7 +82,7 @@ class ProjectService
      */
     public function recordClientPo(Project $project, array $data, User $user): Project
     {
-        return DB::transaction(function () use ($project, $data, $user) {
+        $project = DB::transaction(function () use ($project, $data, $user) {
             $update = [
                 'client_po_number' => $data['client_po_number'],
                 'client_po_date' => $data['client_po_date'] ?? now()->toDateString(),
@@ -100,10 +108,12 @@ class ProjectService
 
             AuditService::log('po_recorded', $project, "Recorded Client PO {$data['client_po_number']} on project {$project->project_number}");
 
-            \App\Jobs\SyncProjectToZohoJob::dispatch($project);
-
             return $project;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+
+        return $project;
     }
 
     /**

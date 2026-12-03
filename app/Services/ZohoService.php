@@ -731,11 +731,68 @@ class ZohoService
     }
 
     /**
+     * Dispatch a Zoho sync job immediately when connected so records don't stall
+     * waiting for a background queue worker; fall back to queueing otherwise.
+     */
+    public static function dispatchEntitySync(string $jobClass, mixed $model): void
+    {
+        try {
+            if (app(self::class)->isConnected()) {
+                $jobClass::dispatchSync($model);
+
+                return;
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Immediate Zoho sync deferred [{$jobClass}]: " . $e->getMessage());
+        }
+
+        $jobClass::dispatch($model);
+    }
+
+    /**
      * Sync Project to Zoho Books.
      */
     public function syncProject(Project $project): ZohoSyncLog
     {
         $project->loadMissing(['branch', 'lead']);
+
+        // If already synced to a real live Zoho project ID, update it without creating a duplicate
+        if (! $this->isMock && $project->zoho_project_id && ! str_starts_with($project->zoho_project_id, 'zh_prj_')) {
+            $projectName = mb_substr("{$project->project_number} - {$project->client_name} - {$project->name}", 0, 100);
+            $payload = [
+                'project_name' => $projectName,
+                'status' => $project->status === 'closed' ? 'completed' : 'active',
+                'budget_amount' => (float) $project->contract_value,
+            ];
+
+            return $this->executeSync(
+                entityType: 'project',
+                entityId: $project->id,
+                reference: $project->project_number,
+                action: 'update_project',
+                payload: $payload,
+                callback: function () use ($project, $payload) {
+                    $customerId = $this->ensureContact($project->client_name, 'customer', [
+                        'contact_person' => $project->lead?->contact_person,
+                        'email' => $project->lead?->email,
+                        'phone' => $project->lead?->phone,
+                    ]);
+
+                    $res = $this->zohoRequest('PUT', "projects/{$project->zoho_project_id}", [
+                        'json' => array_merge($payload, [
+                            'customer_id' => $customerId,
+                            'billing_type' => 'fixed_cost_for_project',
+                            'budget_type' => 'total_project_cost',
+                            'rate' => (float) $project->contract_value,
+                        ]),
+                    ]);
+                    $project->update(['zoho_status' => 'synced']);
+
+                    return $res;
+                }
+            );
+        }
+
         $projectName = mb_substr("{$project->project_number} - {$project->client_name} - {$project->name}", 0, 100);
 
         $payload = [
@@ -1199,15 +1256,15 @@ class ZohoService
             $count++;
         }
 
-        // 3. Sync Projects (excluding demo placeholders if now connected to live Zoho)
-        $unsyncedProjects = Project::where('status', '!=', 'popending')
+        // 3. Sync ALL Projects (including PO Pending, Open, In Progress, etc.)
+        $unsyncedProjects = Project::query()
             ->where(function ($q) {
-                $q->whereNull('zoho_project_id');
+                $q->whereNull('zoho_project_id')
+                    ->orWhere('zoho_project_id', '');
                 if (! $this->isMock) {
                     $q->orWhere('zoho_project_id', 'like', 'zh_prj_%');
                 }
             })
-            ->take(25)
             ->get();
         foreach ($unsyncedProjects as $p) {
             $this->syncProject($p);
@@ -1217,12 +1274,12 @@ class ZohoService
         // 4. Sync Approved Petty Cash Transfers (Transfer Fund)
         $unsyncedTransfers = Transfer::where('status', 'approved')
             ->where(function ($q) {
-                $q->whereNull('zoho_transfer_id');
+                $q->whereNull('zoho_transfer_id')
+                    ->orWhere('zoho_transfer_id', '');
                 if (! $this->isMock) {
                     $q->orWhere('zoho_transfer_id', 'like', 'zh_trf_%');
                 }
             })
-            ->take(25)
             ->get();
         foreach ($unsyncedTransfers as $trf) {
             $this->syncTransfer($trf);
@@ -1232,12 +1289,12 @@ class ZohoService
         // 5. Sync Approved Expenses (Petty Cash & Company Card)
         $unsyncedExpenses = Expense::where('status', 'approved')
             ->where(function ($q) {
-                $q->whereNull('zoho_expense_id');
+                $q->whereNull('zoho_expense_id')
+                    ->orWhere('zoho_expense_id', '');
                 if (! $this->isMock) {
                     $q->orWhere('zoho_expense_id', 'like', 'zh_exp_%');
                 }
             })
-            ->take(25)
             ->get();
         foreach ($unsyncedExpenses as $exp) {
             $this->syncExpense($exp);
@@ -1247,12 +1304,12 @@ class ZohoService
         // 6. Sync Tax Invoices
         $unsyncedInvoices = Invoice::whereNotIn('status', ['draft', 'void'])
             ->where(function ($q) {
-                $q->whereNull('zoho_invoice_id');
+                $q->whereNull('zoho_invoice_id')
+                    ->orWhere('zoho_invoice_id', '');
                 if (! $this->isMock) {
                     $q->orWhere('zoho_invoice_id', 'like', 'zh_inv_%');
                 }
             })
-            ->take(25)
             ->get();
         foreach ($unsyncedInvoices as $inv) {
             $this->syncInvoice($inv);

@@ -288,7 +288,7 @@ class ProjectController extends Controller
 
         $this->projectService->updateStatus($project, 'open', null, $request->user());
 
-        \App\Jobs\SyncProjectToZohoJob::dispatch($project);
+        \App\Services\ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
 
         if ($request->wantsJson()) {
             return response()->json([

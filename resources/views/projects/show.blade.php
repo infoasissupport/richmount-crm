@@ -341,7 +341,15 @@
                 <dd>{{ $project->closed_at ? $project->closed_at->format('d M Y') : '&mdash;' }}</dd>
 
                 <dt>Zoho Books</dt>
-                <dd>{{ $project->zoho_project_id ?? 'Synced' }}</dd>
+                <dd>
+                    @if($project->zoho_project_id && !str_starts_with($project->zoho_project_id, 'zh_prj_'))
+                        <span class="pill pill-green">Synced ({{ $project->zoho_project_id }})</span>
+                    @elseif($project->zoho_project_id)
+                        <span class="pill pill-blue">{{ $project->zoho_project_id }}</span>
+                    @else
+                        <span class="pill pill-amber">Pending Sync</span>
+                    @endif
+                </dd>
             </dl>
         </section>
 

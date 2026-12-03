@@ -293,4 +293,28 @@ class ZohoSyncTest extends TestCase
         $this->assertEquals('synced', $invLog->status);
         $this->assertEquals('zh_live_inv_606', $invoice->fresh()->zoho_invoice_id);
     }
+
+    public function test_sync_all_pending_and_project_creation_syncs_popending_projects(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $branch = \App\Models\Branch::firstOrFail();
+        $this->actingAs($accountant);
+
+        $popendingProject = app(\App\Services\ProjectService::class)->createProject([
+            'name' => 'PO Pending Villa Fitout',
+            'client_name' => 'Test Villa LLC',
+            'branch_id' => $branch->id,
+            'contract_value' => 15000,
+        ], $accountant);
+
+        $this->assertEquals('popending', $popendingProject->status);
+        $this->assertNotNull($popendingProject->fresh()->zoho_project_id);
+        $this->assertEquals('synced', $popendingProject->fresh()->zoho_status);
+
+        // Also clear zoho_project_id and verify syncAllPending() picks up popending projects
+        $popendingProject->update(['zoho_project_id' => null, 'zoho_status' => 'pending']);
+        app(ZohoService::class)->syncAllPending();
+        $this->assertNotNull($popendingProject->fresh()->zoho_project_id);
+        $this->assertEquals('synced', $popendingProject->fresh()->zoho_status);
+    }
 }

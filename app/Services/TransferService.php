@@ -13,7 +13,7 @@ class TransferService
      */
     public function createTransfer(array $data, User $author): Transfer
     {
-        return DB::transaction(function () use ($data, $author) {
+        $transfer = DB::transaction(function () use ($data, $author) {
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
             $status = $isAccountant && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
 
@@ -41,14 +41,18 @@ class TransferService
                 if ($transfer->from_user_id && $transfer->fromUser?->isEngineer()) {
                     $transfer->fromUser->decrement('cash_balance', $transfer->amount);
                 }
-
-                \App\Jobs\SyncTransferToZohoJob::dispatch($transfer);
             }
 
             AuditService::log('created', $transfer, "Initiated internal transfer {$transfer->transfer_number} of AED {$transfer->amount}");
 
             return $transfer;
         });
+
+        if ($transfer->status === 'approved') {
+            ZohoService::dispatchEntitySync(\App\Jobs\SyncTransferToZohoJob::class, $transfer);
+        }
+
+        return $transfer;
     }
 
     /**
@@ -56,7 +60,7 @@ class TransferService
      */
     public function approveTransfer(Transfer $transfer, User $approver): Transfer
     {
-        return DB::transaction(function () use ($transfer, $approver) {
+        $transfer = DB::transaction(function () use ($transfer, $approver) {
             $transfer->update([
                 'status' => 'approved',
                 'approved_by_id' => $approver->id,
@@ -75,10 +79,12 @@ class TransferService
 
             AuditService::log('approved', $transfer, "Approved transfer {$transfer->transfer_number} of AED {$transfer->amount}");
 
-            \App\Jobs\SyncTransferToZohoJob::dispatch($transfer);
-
             return $transfer;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncTransferToZohoJob::class, $transfer);
+
+        return $transfer;
     }
 
     /**

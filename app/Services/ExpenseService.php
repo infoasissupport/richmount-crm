@@ -14,7 +14,7 @@ class ExpenseService
      */
     public function createExpense(array $data, User $author): Expense
     {
-        return DB::transaction(function () use ($data, $author) {
+        $expense = DB::transaction(function () use ($data, $author) {
             $subtotal = (float) ($data['subtotal'] ?? 0);
             $vatRate = (float) ($data['vat_rate'] ?? 0.05);
             $vatAmount = (float) ($data['vat_amount'] ?? round($subtotal * $vatRate, 2));
@@ -68,6 +68,12 @@ class ExpenseService
 
             return $expense;
         });
+
+        if ($expense->status === 'approved') {
+            ZohoService::dispatchEntitySync(\App\Jobs\SyncExpenseToZohoJob::class, $expense);
+        }
+
+        return $expense;
     }
 
     /**
@@ -110,7 +116,7 @@ class ExpenseService
      */
     public function approveExpense(Expense $expense, User $approver): Expense
     {
-        return DB::transaction(function () use ($expense, $approver) {
+        $expense = DB::transaction(function () use ($expense, $approver) {
             $expense->update([
                 'status' => 'approved',
                 'approved_by_id' => $approver->id,
@@ -136,10 +142,12 @@ class ExpenseService
 
             AuditService::log('approved', $expense, "Approved expense {$expense->expense_number} of AED {$expense->grand_total}");
 
-            \App\Jobs\SyncExpenseToZohoJob::dispatch($expense);
-
             return $expense;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncExpenseToZohoJob::class, $expense);
+
+        return $expense;
     }
 
     /**

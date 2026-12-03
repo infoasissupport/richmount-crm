@@ -15,7 +15,7 @@ class InvoiceService
      */
     public function createInvoice(Project $project, array $data, User $author): Invoice
     {
-        return DB::transaction(function () use ($project, $data, $author) {
+        $invoice = DB::transaction(function () use ($project, $data, $author) {
             $isFinal = (bool) ($data['is_final'] ?? false);
 
             $invoice = Invoice::create([
@@ -78,10 +78,12 @@ class InvoiceService
 
             AuditService::log('created', $invoice, "Created Tax Invoice {$invoice->invoice_number} on project {$project->project_number}");
 
-            \App\Jobs\SyncInvoiceToZohoJob::dispatch($invoice);
-
             return $invoice;
         });
+
+        ZohoService::dispatchEntitySync(\App\Jobs\SyncInvoiceToZohoJob::class, $invoice);
+
+        return $invoice;
     }
 
     /**

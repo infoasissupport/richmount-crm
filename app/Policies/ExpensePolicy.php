@@ -35,6 +35,22 @@ class ExpensePolicy
         return $user->can('expenses.approve') && $expense->status === 'pending';
     }
 
+    /**
+     * Pending expenses can be corrected by the approver or by the person who submitted them.
+     */
+    public function update(User $user, Expense $expense): bool
+    {
+        if ($expense->status !== 'pending') {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->can('expenses.approve')) {
+            return true;
+        }
+
+        return $user->can('expenses.create') && $expense->user_id === $user->id;
+    }
+
     public function delete(User $user, Expense $expense): bool
     {
         if ($user->isSuperAdmin()) {

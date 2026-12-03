@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Expense\StoreExpenseRequest;
+use App\Http\Requests\Expense\UpdateExpenseRequest;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\InvoicePayment;
@@ -137,6 +138,35 @@ class ExpenseController extends Controller
         }
 
         return redirect()->back()->with('toast_success', "Expense {$expense->expense_number} recorded.");
+    }
+
+    /**
+     * Update a pending expense (receipt is kept unless a new one is uploaded).
+     */
+    public function update(UpdateExpenseRequest $request, Expense $expense): RedirectResponse|JsonResponse
+    {
+        $data = $request->validated();
+
+        if ($request->hasFile('receipt')) {
+            $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
+            $data['ocr_data'] = [
+                'merchant' => $data['vendor_name'] ?? 'Vendor',
+                'amount' => $data['subtotal'],
+                'scanned_at' => now()->toIso8601String(),
+            ];
+        }
+
+        $expense = $this->expenseService->updateExpense($expense, $data, $request->user());
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Expense {$expense->expense_number} updated.",
+                'expense' => $expense,
+            ]);
+        }
+
+        return redirect()->back()->with('toast_success', "Expense {$expense->expense_number} updated.");
     }
 
     /**

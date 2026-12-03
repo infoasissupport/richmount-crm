@@ -71,6 +71,41 @@ class ExpenseService
     }
 
     /**
+     * Update a pending expense. Totals are recalculated from the new subtotal.
+     */
+    public function updateExpense(Expense $expense, array $data, User $editor): Expense
+    {
+        return DB::transaction(function () use ($expense, $data, $editor) {
+            $subtotal = (float) $data['subtotal'];
+            $vatRate = (float) ($data['vat_rate'] ?? $expense->vat_rate ?? 0.05);
+            $vatAmount = round($subtotal * $vatRate, 2);
+            $type = $data['type'] ?? $expense->type;
+
+            $expense->update([
+                'vehicle_id' => $data['vehicle_id'] ?? null,
+                'project_id' => $data['project_id'] ?? null,
+                'category' => $data['category'],
+                'vendor_name' => $data['vendor_name'] ?? null,
+                'bill_number' => $data['bill_number'] ?? null,
+                'date' => $data['date'] ?? $expense->date,
+                'type' => $type,
+                'company_card_id' => $type === 'card' ? ($data['company_card_id'] ?? null) : null,
+                'subtotal' => $subtotal,
+                'vat_rate' => $vatRate,
+                'vat_amount' => $vatAmount,
+                'grand_total' => $subtotal + $vatAmount,
+                'receipt_file' => $data['receipt_file'] ?? $expense->receipt_file,
+                'ocr_data' => $data['ocr_data'] ?? $expense->ocr_data,
+                'description' => $data['description'] ?? null,
+            ]);
+
+            AuditService::log('updated', $expense, "Edited expense {$expense->expense_number} (AED {$expense->grand_total}) by {$editor->name}");
+
+            return $expense;
+        });
+    }
+
+    /**
      * Approve expense (by Accountant/Admin).
      */
     public function approveExpense(Expense $expense, User $approver): Expense

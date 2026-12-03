@@ -137,6 +137,84 @@ class ExpenseTest extends TestCase
         $this->assertStringContainsString('Project Number,Project Name,Client', $response->getContent());
     }
 
+    private function makePendingExpense(User $owner): Expense
+    {
+        return app(\App\Services\ExpenseService::class)->createExpense([
+            'category' => 'materials',
+            'type' => 'card',
+            'vendor_name' => 'Original Vendor',
+            'subtotal' => 100.00,
+            'date' => now()->toDateString(),
+        ], $owner);
+    }
+
+    public function test_accountant_can_edit_pending_expense_and_totals_recalculate(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->first();
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = $this->makePendingExpense($engineer);
+
+        $this->actingAs($accountant)
+            ->from('/finance')
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'tools',
+                'type' => 'cash',
+                'vendor_name' => 'Corrected Vendor',
+                'subtotal' => 200.00,
+                'date' => now()->toDateString(),
+            ])
+            ->assertRedirect('/finance')
+            ->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertSame('Corrected Vendor', $expense->vendor_name);
+        $this->assertSame('tools', $expense->category);
+        $this->assertSame('cash', $expense->type);
+        $this->assertEquals(10.00, (float) $expense->vat_amount);
+        $this->assertEquals(210.00, (float) $expense->grand_total);
+        $this->assertSame('pending', $expense->status);
+    }
+
+    public function test_engineer_cannot_edit_someone_elses_expense(): void
+    {
+        $engineers = User::where('role_name', 'engineer')->take(2)->get();
+        $expense = $this->makePendingExpense($engineers[0]);
+
+        $this->actingAs($engineers[1])
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'tools', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_approved_expense_cannot_be_edited(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->first();
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = $this->makePendingExpense($engineer);
+        $expense->update(['status' => 'approved']);
+
+        $this->actingAs($accountant)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'tools', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_finance_page_renders_pending_rows_as_editable(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->first();
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = $this->makePendingExpense($engineer);
+
+        $this->actingAs($accountant)
+            ->get('/finance')
+            ->assertOk()
+            ->assertSee('onPendingExpenseRowClick', false)
+            ->assertSee('Click to edit ' . $expense->expense_number, false)
+            ->assertSee('id="expenseForm"', false);
+    }
+
     public function test_api_v1_expenses_mobile_endpoint(): void
     {
         $engineer = User::where('role_name', 'engineer')->first();

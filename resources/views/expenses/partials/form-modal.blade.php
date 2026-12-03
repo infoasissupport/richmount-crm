@@ -7,10 +7,11 @@
         <div class="modal-head">
             <div>
                 <h3 id="expenseModalTitle">Add Expense</h3>
+                <p id="expenseModalEditNote" hidden>Correct the details of this pending expense before it is approved.</p>
                 @if($projectContext)
-                    <p>Project expenses need an officially opened project. Fuel and vehicle maintenance are booked to a vehicle.</p>
+                    <p id="expenseModalSubtitle">Project expenses need an officially opened project. Fuel and vehicle maintenance are booked to a vehicle.</p>
                 @else
-                    <p>Log petty cash or card expense with receipt verification</p>
+                    <p id="expenseModalSubtitle">Log petty cash or card expense with receipt verification</p>
                 @endif
             </div>
             <button class="icon-btn" type="button" onclick="closeExpenseModal()" aria-label="Close">
@@ -184,7 +185,7 @@
                 <button class="btn btn-ghost" type="button" onclick="closeExpenseModal()">Cancel</button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
-                    Submit for Approval
+                    <span id="expSubmitLabel">Submit for Approval</span>
                 </button>
             </div>
         </form>
@@ -193,10 +194,74 @@
 
 @push('scripts')
 <script>
+    // Switch the shared form between "add" (POST /expenses) and "edit" (PUT /expenses/{id}).
+    function setExpenseFormMode(expense) {
+        const form = document.getElementById('expenseForm');
+        const isEdit = !!expense;
+
+        form.action = isEdit ? expense.update_url : form.dataset.storeUrl;
+        document.getElementById('expMethod').disabled = !isEdit;
+        document.getElementById('expenseModalTitle').textContent = isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense';
+        document.getElementById('expenseModalEditNote').hidden = !isEdit;
+        document.getElementById('expenseModalSubtitle').hidden = isEdit;
+        document.getElementById('expSubmitLabel').textContent = isEdit ? 'Save Changes' : 'Submit for Approval';
+
+        const receiptNote = document.getElementById('expReceiptCurrent');
+        receiptNote.hidden = !(isEdit && expense.receipt_url);
+        receiptNote.innerHTML = isEdit && expense.receipt_url
+            ? 'Current receipt: <a href="' + expense.receipt_url + '" target="_blank">view</a>. Upload a file only to replace it.'
+            : '';
+    }
+
+    function setSelectValue(select, value, label) {
+        if (!select) return;
+        value = value == null ? '' : String(value);
+        if (value && !Array.from(select.options).some(o => o.value === value)) {
+            // e.g. the expense's project is no longer "open" — keep it selectable
+            const option = new Option(label || value, value);
+            select.add(option, select.options[1] ?? null);
+        }
+        select.value = value;
+    }
+
+    function openEditExpenseModal(expense) {
+        const form = document.getElementById('expenseForm');
+        form.reset();
+        setExpenseFormMode(expense);
+
+        document.getElementById('expCat').value = expense.category;
+        syncFuelVehicleField();
+        setSelectValue(document.getElementById('expVehicle'), expense.vehicle_id, expense.vehicle_label);
+
+        setSelectValue(document.getElementById('expProject'), expense.project_id, expense.project_label);
+
+        document.getElementById(expense.type === 'card' ? 'expTypeCard' : 'expTypeCash').checked = true;
+        syncCompanyCardField();
+        setSelectValue(document.getElementById('expCompanyCard'), expense.company_card_id, expense.company_card_label);
+
+        document.getElementById('expVendor').value = expense.vendor_name || '';
+        document.getElementById('expSubtotal').value = expense.subtotal;
+        document.getElementById('expDate').value = expense.date;
+        document.getElementById('expBillNumber').value = expense.bill_number || '';
+        document.getElementById('expDesc').value = expense.description || '';
+
+        const expenseModal = document.getElementById('expenseModal');
+        expenseModal.classList.add('open');
+        expenseModal.setAttribute('aria-hidden', 'false');
+    }
+
     function openExpenseModal(selectedProjectId = null) {
         const expenseModal = document.getElementById('expenseModal');
         const projectSelect = document.getElementById('expProject');
         const projectId = selectedProjectId ?? expenseModal.dataset.selectedProjectId;
+
+        if (document.getElementById('expMethod') && !document.getElementById('expMethod').disabled) {
+            // coming from an edit: start from a clean form
+            document.getElementById('expenseForm').reset();
+            setExpenseFormMode(null);
+            syncFuelVehicleField();
+            syncCompanyCardField();
+        }
 
         if (projectSelect && projectId) {
             projectSelect.value = projectId;

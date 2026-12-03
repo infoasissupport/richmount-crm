@@ -17,7 +17,7 @@
     {{-- Reusable Sidebar --}}
     @include('partials.sidebar')
 
-    <div class="scrim" id="scrim" onclick="document.body.classList.remove('nav-open')"></div>
+    <div class="scrim" id="scrim" onclick="document.getElementById('app').classList.remove('nav-open')"></div>
 
     <div class="main">
         {{-- Reusable Topbar --}}
@@ -41,10 +41,26 @@
     // Setup AJAX CSRF
     window.csrfToken = '{{ csrf_token() }}';
     
-    // Toggle mobile sidebar
-    document.getElementById('menuToggle')?.addEventListener('click', function () {
-        document.body.classList.toggle('nav-open');
-    });
+    // Sidebar toggle: slide-in drawer below 1200px, collapse to icons on desktop
+    (function () {
+        const app = document.getElementById('app');
+        if (!app) return;
+
+        if (localStorage.getItem('rm_sidebar_collapsed') === 'true') {
+            app.classList.add('collapsed');
+        }
+
+        document.getElementById('menuToggle')?.addEventListener('click', function () {
+            if (window.innerWidth < 1200) {
+                app.classList.toggle('nav-open');
+            } else {
+                const collapsed = app.classList.toggle('collapsed');
+                localStorage.setItem('rm_sidebar_collapsed', collapsed);
+                const pref = document.getElementById('prefCollapse');
+                if (pref) pref.checked = collapsed;
+            }
+        });
+    })();
 
     // Global keyboard shortcut Ctrl + K / Cmd + K
     document.addEventListener('keydown', function(e) {

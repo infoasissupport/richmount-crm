@@ -114,25 +114,7 @@
                     @forelse($pendingExpenses as $exp)
                         @php
                             $canEditExpense = auth()->user()->can('update', $exp);
-                            $editPayload = $canEditExpense ? [
-                                'id' => $exp->id,
-                                'expense_number' => $exp->expense_number,
-                                'update_url' => route('expenses.update', $exp),
-                                'category' => $exp->category,
-                                'vehicle_id' => $exp->vehicle_id,
-                                'vehicle_label' => $exp->vehicle?->registration_number,
-                                'project_id' => $exp->project_id,
-                                'project_label' => $exp->project ? $exp->project->project_number . ' · ' . $exp->project->name : null,
-                                'type' => $exp->type,
-                                'company_card_id' => $exp->company_card_id,
-                                'company_card_label' => $exp->companyCard?->displayLabel(),
-                                'vendor_name' => $exp->vendor_name,
-                                'subtotal' => $exp->subtotal,
-                                'date' => $exp->date->format('Y-m-d'),
-                                'bill_number' => $exp->bill_number,
-                                'description' => $exp->description,
-                                'receipt_url' => $exp->receipt_file ? asset('storage/' . $exp->receipt_file) : null,
-                            ] : null;
+                            $editPayload = $canEditExpense ? $exp->editPayload() : null;
                         @endphp
                         <tr @if($canEditExpense) class="clickable" title="Click to edit {{ $exp->expense_number }}" data-expense='@json($editPayload)' onclick="onPendingExpenseRowClick(event, this)" @endif>
                             <td class="strong">{{ $exp->expense_number }}</td>

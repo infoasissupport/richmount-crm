@@ -121,4 +121,31 @@ class Expense extends Model
             default => 'gray',
         };
     }
+
+    /**
+     * Fields for the shared Edit Expense popup (expenses.partials.form-modal → openEditExpenseModal).
+     * Eager-load project, vehicle and companyCard before calling this in a loop.
+     */
+    public function editPayload(): array
+    {
+        return [
+            'id' => $this->id,
+            'expense_number' => $this->expense_number,
+            'update_url' => route('expenses.update', $this),
+            'category' => $this->category,
+            'vehicle_id' => $this->vehicle_id,
+            'vehicle_label' => $this->vehicle?->registration_number,
+            'project_id' => $this->project_id,
+            'project_label' => $this->project ? $this->project->project_number . ' · ' . $this->project->name : null,
+            'type' => $this->type,
+            'company_card_id' => $this->company_card_id,
+            'company_card_label' => $this->companyCard?->displayLabel(),
+            'vendor_name' => $this->vendor_name,
+            'subtotal' => $this->subtotal,
+            'date' => $this->date->format('Y-m-d'),
+            'bill_number' => $this->bill_number,
+            'description' => $this->description,
+            'receipt_url' => $this->receipt_file ? asset('storage/' . $this->receipt_file) : null,
+        ];
+    }
 }

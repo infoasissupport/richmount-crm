@@ -1231,6 +1231,8 @@ body.compact .content { gap: 12px; }
   .table.cards td { display: flow-root; padding: 0; border: 0; min-width: 0; max-width: none; text-align: right; white-space: normal; font-size: 12.5px; line-height: 1.6; }
   .table.cards td::before { content: attr(data-label); float: left; margin-right: 12px; color: var(--muted); font-weight: 500; text-align: left; }
   .table.cards td.dt-no { display: none; }
+  /* with the serial column hidden, the next cell is the card's title line */
+  .table.cards td.dt-no + td { padding-bottom: 8px; margin-bottom: 1px; border-bottom: 1px solid var(--line-soft); font-weight: 600; color: var(--text); }
   .table.cards .cell-who { display: inline-flex; }
   .table.cards .cell-text { display: inline-flex; text-align: right; }
   .table.cards td small { display: inline; margin-left: 4px; }

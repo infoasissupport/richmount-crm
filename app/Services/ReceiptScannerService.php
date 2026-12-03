@@ -1,0 +1,843 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CompanyCard;
+use App\Models\Vehicle;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+
+class ReceiptScannerService
+{
+    /**
+     * Scan an uploaded receipt or parse client-extracted OCR text into structured expense fields.
+     *
+     * @return array<string, mixed>
+     */
+    public function scan(?UploadedFile $file, ?string $ocrText = null): array
+    {
+        if ($ocrText !== null && trim($ocrText) !== '') {
+            $parsed = $this->parseText($ocrText);
+
+            return [
+                'success' => true,
+                'source' => 'ocr_text',
+                'data' => $this->enrichWithDatabaseMatches($parsed),
+            ];
+        }
+
+        if (! $file) {
+            return [
+                'success' => false,
+                'message' => 'Please select a receipt file to scan.',
+            ];
+        }
+
+        // 1. Optional AI Vision extraction when API keys are configured
+        if ($vision = $this->tryVisionApi($file)) {
+            return [
+                'success' => true,
+                'source' => 'vision_ai',
+                'data' => $this->enrichWithDatabaseMatches($vision),
+            ];
+        }
+
+        // 2. Optional server-side CLI OCR (tesseract / pdftotext) when available
+        if ($serverText = $this->tryServerCliOcr($file)) {
+            $parsed = $this->parseText($serverText);
+
+            return [
+                'success' => true,
+                'source' => 'server_ocr',
+                'data' => $this->enrichWithDatabaseMatches($parsed),
+            ];
+        }
+
+        // 3. Fall back to browser-side OCR (Tesseract.js / PDF.js)
+        return [
+            'success' => true,
+            'needs_client_ocr' => true,
+        ];
+    }
+
+    /**
+     * Parse raw receipt text into normalized expense fields.
+     *
+     * @return array<string, mixed>
+     */
+    public function parseText(string $rawText): array
+    {
+        $normalized = $this->normalizeText($rawText);
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R+/', $normalized) ?: [])));
+
+        [$vendorName, $vendorBrand] = $this->extractVendor($lines, $normalized);
+        $vendorTrn = $this->extractTrn($normalized);
+        $category = $this->detectCategory($normalized, $vendorBrand);
+        $date = $this->extractDate($normalized);
+        $billNumber = $this->extractBillNumber($normalized);
+        [$paymentMethod, $cardLastFour] = $this->extractPaymentMethod($normalized);
+        $vehicleNumber = $this->extractVehicleNumber($normalized, $lines);
+        $amounts = $this->extractAmounts($normalized, $lines);
+        $description = $this->buildDescription($lines, $normalized, $category, $vendorName, $vehicleNumber, $cardLastFour);
+
+        return [
+            'vendor_name' => $vendorName,
+            'vendor_trn' => $vendorTrn,
+            'category' => $category,
+            'date' => $date,
+            'bill_number' => $billNumber,
+            'type' => $paymentMethod,
+            'card_last_four' => $cardLastFour,
+            'vehicle_number' => $vehicleNumber,
+            'subtotal' => $amounts['subtotal'],
+            'vat_amount' => $amounts['vat_amount'],
+            'vat_rate' => $amounts['vat_rate'],
+            'grand_total' => $amounts['grand_total'],
+            'description' => $description,
+            'raw_text' => mb_substr($normalized, 0, 4000),
+        ];
+    }
+
+    /**
+     * Match extracted vehicle number and card last 4 digits against saved DB records.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function enrichWithDatabaseMatches(array $data): array
+    {
+        $data['vehicle_id'] = null;
+        $data['vehicle_registration'] = null;
+
+        if (! empty($data['vehicle_number'])) {
+            $needle = $this->normalizeAlnum((string) $data['vehicle_number']);
+            if ($needle !== '') {
+                $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+                // Exact normalized match first, then substring match (e.g. "DXB A 87910" contains "87910")
+                $matched = $vehicles->first(fn (Vehicle $v) => $this->normalizeAlnum($v->registration_number) === $needle)
+                    ?? $vehicles->first(fn (Vehicle $v) => str_contains($this->normalizeAlnum($v->registration_number), $needle)
+                        || str_contains($needle, $this->normalizeAlnum($v->registration_number)));
+
+                if ($matched) {
+                    $data['vehicle_id'] = $matched->id;
+                    $data['vehicle_registration'] = $matched->registration_number;
+                }
+            }
+        }
+
+        $data['company_card_id'] = null;
+        $data['company_card_label'] = null;
+
+        if (! empty($data['card_last_four'])) {
+            $lastFour = preg_replace('/\D/', '', (string) $data['card_last_four']);
+            if (strlen($lastFour) === 4) {
+                $cards = CompanyCard::active()->orderBy('card_name')->get();
+                $matchedCard = $cards->first(fn (CompanyCard $c) => $c->last_four === $lastFour)
+                    ?? $cards->first(fn (CompanyCard $c) => str_contains($c->card_name, $lastFour));
+
+                if ($matchedCard) {
+                    $data['company_card_id'] = $matchedCard->id;
+                    $data['company_card_label'] = $matchedCard->displayLabel();
+                }
+            }
+        }
+
+        return $data;
+    }
+
+    protected function normalizeText(string $text): string
+    {
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        // Normalize common OCR spacing artifacts around colons and currency
+        $text = preg_replace('/[ \t]+/', ' ', $text) ?? $text;
+
+        return trim($text);
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @return array{0: ?string, 1: ?string}
+     */
+    protected function extractVendor(array $lines, string $text): array
+    {
+        $knownVendors = [
+            ['pattern' => '/\bEMARAT\b/i', 'name' => 'Emarat', 'brand' => 'emarat'],
+            ['pattern' => '/\bENOC(?:\s+RETAIL(?:\s+LLC)?)?\b/i', 'name' => 'ENOC Retail LLC', 'brand' => 'enoc'],
+            ['pattern' => '/\bEPPCO\b/i', 'name' => 'EPPCO', 'brand' => 'eppco'],
+            ['pattern' => '/\bADNOC(?:\s+DISTRIBUTION)?\b/i', 'name' => 'ADNOC Distribution', 'brand' => 'adnoc'],
+            ['pattern' => '/\bDANUBE(?:\s+(?:BUILDING\s+MATERIALS|HOME))?\b/i', 'name' => 'Danube Building Materials', 'brand' => 'danube'],
+            ['pattern' => '/\bAL[\s\-]*FUTTAIM\b/i', 'name' => 'Al-Futtaim Building Materials', 'brand' => 'alfuttaim'],
+            ['pattern' => '/\bACE\s+HARDWARE\b/i', 'name' => 'ACE Hardware', 'brand' => 'ace'],
+            ['pattern' => '/\bSPEEDY\s+HARDWARE\b/i', 'name' => 'Speedy Hardware', 'brand' => 'hardware'],
+            ['pattern' => '/\bCARREFOUR\b/i', 'name' => 'Carrefour', 'brand' => 'supermarket'],
+            ['pattern' => '/\bLULU\b/i', 'name' => 'LuLu Hypermarket', 'brand' => 'supermarket'],
+            ['pattern' => '/\bSALIK\b/i', 'name' => 'Salik', 'brand' => 'salik'],
+            ['pattern' => '/\bDUBAI\s+MUNICIPALITY\b/i', 'name' => 'Dubai Municipality', 'brand' => 'municipality'],
+            ['pattern' => '/\bRTA\b/i', 'name' => 'RTA Dubai', 'brand' => 'rta'],
+        ];
+
+        foreach ($knownVendors as $known) {
+            if (preg_match($known['pattern'], $text)) {
+                $name = $known['name'];
+                // If Emarat has station name like "Dana" right below, optionally preserve clean "Emarat"
+                if ($known['brand'] === 'emarat' && preg_match('/\bDana\b/i', $text)) {
+                    $name = 'Emarat - Dana';
+                }
+
+                return [$name, $known['brand']];
+            }
+        }
+
+        // Generic fallback: look for company line suffixes (LLC, Trading, etc.) or top clean header lines
+        foreach (array_slice($lines, 0, 10) as $line) {
+            if (preg_match('/\b(L\.?L\.?C|EST\.?|TRADING|HARDWARE|MATERIALS|ENTERPRISES|SUPERMARKET|RESTAURANT|CAFETERIA|CO\.?|FZE|FZCO)\b/i', $line)) {
+                $clean = $this->cleanVendorLine($line);
+                if ($clean !== null) {
+                    return [$clean, null];
+                }
+            }
+        }
+
+        foreach (array_slice($lines, 0, 8) as $line) {
+            if (preg_match('/(TAX\s+INVOICE|RECEIPT|TRN|VAT|DATE|TEL|PHONE|P\.?O\.?\s*BOX|DUBAI|ABU\s+DHABI|UAE|SITE\s+\d)/i', $line)) {
+                continue;
+            }
+            $clean = $this->cleanVendorLine($line);
+            if ($clean !== null) {
+                return [$clean, null];
+            }
+        }
+
+        return [null, null];
+    }
+
+    protected function cleanVendorLine(string $line): ?string
+    {
+        $clean = preg_replace('/[^A-Za-z0-9&\-\.\'\s]/', ' ', $line) ?? $line;
+        $clean = trim(preg_replace('/\s+/', ' ', $clean) ?? $clean);
+
+        if (mb_strlen($clean) < 3 || is_numeric($clean)) {
+            return null;
+        }
+
+        // Ignore OCR gibberish with mostly 1-2 character fragments
+        $words = explode(' ', $clean);
+        $meaningful = array_filter($words, fn (string $w) => mb_strlen($w) >= 3);
+        if (empty($meaningful)) {
+            return null;
+        }
+
+        return mb_substr($clean, 0, 120);
+    }
+
+    protected function extractTrn(string $text): ?string
+    {
+        // Standard 15-digit UAE TRN starting with 100
+        if (preg_match('/\b(100\d{12})\b/', $text, $m)) {
+            return $m[1];
+        }
+
+        if (preg_match('/(?:TRN|VAT\s*REG(?:ISTRATION)?(?:\s*NO)?)[:\s.#]*([0-9]{13,15})/i', $text, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    protected function detectCategory(string $text, ?string $vendorBrand): string
+    {
+        if (in_array($vendorBrand, ['emarat', 'enoc', 'eppco', 'adnoc'], true)
+            || preg_match('/\b(FUEL|PETROL|DIESEL|SUPER\s*98|E[\-\s]*PLUS|SPECIAL|PUMP\s*NO|ODOMETER|LITRE|LTR)\b/i', $text)) {
+            return 'fuel';
+        }
+
+        if (in_array($vendorBrand, ['salik', 'rta'], true)
+            || preg_match('/\b(PARKING|TOLL|TAXI|UBER|CAREEM|TRANSPORT|DELIVERY|FREIGHT|COURIER)\b/i', $text)) {
+            return 'transport';
+        }
+
+        if (in_array($vendorBrand, ['municipality'], true)
+            || preg_match('/\b(MUNICIPALITY|PERMIT|APPROVAL\s+FEE|TASHEEL|AMER|LICENSE\s+FEE)\b/i', $text)) {
+            return 'permits';
+        }
+
+        if (preg_match('/\b(DRILL|GRINDER|SAW|HAMMER|WRENCH|DISC|BLADE|TOOLS?|EQUIPMENT|COMPRESSOR)\b/i', $text)) {
+            return 'tools';
+        }
+
+        if (in_array($vendorBrand, ['danube', 'alfuttaim', 'ace', 'hardware'], true)
+            || preg_match('/\b(CEMENT|STEEL|GYPSUM|PAINT|PLYWOOD|TIMBER|PIPE|CABLE|WIRE|SAND|AGGREGATE|HARDWARE|BUILDING\s+MATERIAL)\b/i', $text)) {
+            return 'materials';
+        }
+
+        if (preg_match('/\b(RESTAURANT|CAFETERIA|CAFE|COFFEE|BAKERY|LUNCH|DINNER|BREAKFAST|MEAL|CATERING|SANDWICH|BIRYANI)\b/i', $text)) {
+            return 'meals';
+        }
+
+        if (preg_match('/\b(LABOR|LABOUR|WAGES|DAILY\s+WORKER)\b/i', $text)) {
+            return 'labor';
+        }
+
+        return 'materials';
+    }
+
+    protected function extractDate(string $text): ?string
+    {
+        // 1. Labeled date or explicit DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+        $patterns = [
+            '/(?:DATE|DATED)[:\s]*(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](20\d{2})\b/i',
+            '/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](20\d{2})\b/',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match_all($pattern, $text, $matches, PREG_SET_ORDER)) {
+                foreach ($matches as $m) {
+                    $p1 = (int) $m[1];
+                    $p2 = (int) $m[2];
+                    $year = (int) $m[3];
+
+                    // UAE format is DD/MM/YYYY; fall back to MM/DD/YYYY only if day > 12 fits second slot
+                    if ($p2 >= 1 && $p2 <= 12 && $p1 >= 1 && $p1 <= 31 && checkdate($p2, $p1, $year)) {
+                        return sprintf('%04d-%02d-%02d', $year, $p2, $p1);
+                    }
+                    if ($p1 >= 1 && $p1 <= 12 && $p2 >= 1 && $p2 <= 31 && checkdate($p1, $p2, $year)) {
+                        return sprintf('%04d-%02d-%02d', $year, $p1, $p2);
+                    }
+                }
+            }
+        }
+
+        // 2. ISO date YYYY-MM-DD
+        if (preg_match('/\b(20\d{2})[\/\-](0[1-9]|1[0-2])[\/\-](0[1-9]|[12]\d|3[01])\b/', $text, $m)) {
+            if (checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                return "{$m[1]}-{$m[2]}-{$m[3]}";
+            }
+        }
+
+        // 3. Textual month (e.g., 21 Oct 2026, Nov 06, 2026)
+        if (preg_match('/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s,\-]+(20\d{2})\b/i', $text, $m)) {
+            $parsed = strtotime("{$m[1]} {$m[2]} {$m[3]}");
+            if ($parsed !== false) {
+                return date('Y-m-d', $parsed);
+            }
+        }
+
+        // 4. Fallback: YYYYMMDD embedded inside POS Invoice No / Payment Transaction No (e.g., 202611061275041788328 or 0010492026102120070008919853)
+        if (preg_match('/(?:INVOICE|RECEIPT|TRANSACTION|TXN|BATCH|STAN)[\s\S]{0,60}?(202\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/i', $text, $m)) {
+            if (checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                return "{$m[1]}-{$m[2]}-{$m[3]}";
+            }
+        }
+
+        return null;
+    }
+
+    protected function extractBillNumber(string $text): ?string
+    {
+        $receiptNo = null;
+        if (preg_match('/\bRECEIPT\s*(?:NO|NUM|NUMBER|#)?[:.\s]*([A-Z0-9][A-Z0-9\-\/]{3,24})\b/i', $text, $m)) {
+            $receiptNo = trim($m[1]);
+        }
+
+        $invoiceNo = null;
+        if (preg_match('/\b(?:TAX\s+)?INVOICE\s*(?:NO|NUM|NUMBER|#)[:.\s]*(?:\R\s*)?([A-Z0-9][A-Z0-9\-\/]{3,32})\b/i', $text, $m)) {
+            $candidate = trim($m[1]);
+            // Avoid matching words like "FEE" or "SUMMARY" on noisy headers
+            if (preg_match('/\d{3,}/', $candidate)) {
+                $invoiceNo = $candidate;
+            }
+        }
+
+        $billNo = null;
+        if (preg_match('/\b(?:BILL|REF(?:ERENCE)?)\s*(?:NO|NUM|NUMBER|#)[:.\s]*([A-Z0-9][A-Z0-9\-\/]{3,24})\b/i', $text, $m)) {
+            if (preg_match('/\d{3,}/', $m[1])) {
+                $billNo = trim($m[1]);
+            }
+        }
+
+        // Prefer compact invoice number (< 18 chars, e.g. INV-2026-0041); if invoice number is a 20+ digit POS sequence and Receipt No exists, prefer clean Receipt No
+        if ($invoiceNo !== null && strlen($invoiceNo) <= 16) {
+            return $invoiceNo;
+        }
+        if ($receiptNo !== null) {
+            return $receiptNo;
+        }
+        if ($invoiceNo !== null) {
+            return $invoiceNo;
+        }
+
+        return $billNo;
+    }
+
+    /**
+     * @return array{0: string, 1: ?string}
+     */
+    protected function extractPaymentMethod(string $text): array
+    {
+        $cardLastFour = null;
+
+        // Masked card pattern e.g. 518055******7965, ****1648, XXXX 7965
+        if (preg_match('/(?:\*{3,}|X{3,}|\d{4,6}[*xX]{2,})\s*(\d{4})\b/', $text, $m)) {
+            $cardLastFour = $m[1];
+        } elseif (preg_match('/(?:CARD\s*(?:NO|NUMBER)|TOKEN\s*(?:NO|NUMBER)|TOKENNO)[^\w\r\n]{0,6}(?:\d\s*\n\s*)?\d{5,16}(\d{4})\b/i', $text, $m)) {
+            // Handles noisy OCR where ****** asterisks between BIN and last-4 are dropped (e.g. 518055447965 / 534931648)
+            $cardLastFour = $m[1];
+        }
+
+        $isCard = $cardLastFour !== null
+            || preg_match('/\b(?:PAYMENT\s*METHOD[:\s]*(?:BANK(?:\s+CARD)?|CARD|VISA|MASTERCARD|DEBIT|CREDIT)|BANK\s*CARD|VISA|MASTERCARD|APPROVAL\s*CODE|AUTH\s*CODE|PAN\s*SEQ)\b/i', $text);
+
+        if ($isCard) {
+            return ['card', $cardLastFour];
+        }
+
+        if (preg_match('/\bPAYMENT\s*(?:METHOD)?[:\s]*CASH\b|\bCASH\s*(?:PAID|TENDERED|PAYMENT)\b/i', $text)) {
+            return ['cash', null];
+        }
+
+        return ['cash', null];
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function extractVehicleNumber(string $text, array $lines): ?string
+    {
+        $patterns = [
+            '/\bVEHICLE[ ]*(?:NO|NUM|NUMBER|#)?[:.\- ]*([A-Z0-9][A-Z0-9\- ]{1,15})/i',
+            '/\bPLATE[ ]*(?:NO|NUM|NUMBER|#)?[:.\- ]*([A-Z0-9][A-Z0-9\- ]{1,15})/i',
+            // OCR artifact fallback observed on Emarat receipt ("Vehicle No:" misread as "vocono a7910")
+            '/\bv[eo][ch][il1o]{1,3}n[o0][ ]+[a-z]?(\d{3,6})\b/i',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text, $m)) {
+                $raw = trim($m[1]);
+                // Stop before trailing noise tokens like "ed" / "Points"
+                $raw = preg_split('/\s+(?:ed|points|odometer|pump|product)\b/i', $raw)[0] ?? $raw;
+                $raw = trim($raw, " .-:/\t\n\r");
+                // Must contain at least 2 digits to be a vehicle/plate number
+                if (preg_match('/\d{2,}/', $raw)) {
+                    // Clean up OCR letter-before-digits artifact when it's strictly a lowercase letter before 4-5 digits like "a7910"
+                    if (preg_match('/^[a-z](\d{4,5})$/', $raw, $digitMatch)) {
+                        return $digitMatch[1];
+                    }
+
+                    return mb_substr(strtoupper($raw), 0, 20);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @return array{subtotal: ?float, vat_amount: ?float, vat_rate: float, grand_total: ?float}
+     */
+    protected function extractAmounts(string $text, array $lines): array
+    {
+        $grandTotal = $this->findGrandTotal($lines, $text);
+        $vatAmount = $this->findVatAmount($lines, $text);
+        $explicitSubtotal = $this->findSubtotal($lines, $text);
+        $hasVatMention = (bool) preg_match('/\b(VAT|TAX\s*INVOICE|TRN|5\s*%)\b/i', $text);
+        $isZeroVat = (bool) preg_match('/\bVAT\s*(?:RATE)?[:\s]*0\s*%/i', $text) && ! preg_match('/\b5\s*%/i', $text);
+
+        $vatRate = $isZeroVat ? 0.0 : ($hasVatMention ? 0.05 : 0.05);
+
+        // If VAT amount found is 0 and explicitly shown as 0.00
+        if ($vatAmount !== null && $vatAmount == 0.0 && $isZeroVat) {
+            $vatRate = 0.0;
+        }
+
+        $subtotal = null;
+
+        if ($grandTotal !== null) {
+            if ($vatRate == 0.0) {
+                $subtotal = $grandTotal;
+                $vatAmount = 0.0;
+            } else {
+                // 1. Check if explicit subtotal / line-item net amount matches grandTotal / 1.05
+                if ($explicitSubtotal !== null && abs(($explicitSubtotal * 1.05) - $grandTotal) <= 0.05) {
+                    $subtotal = round($explicitSubtotal, 2);
+                    $vatAmount = round($grandTotal - $subtotal, 2);
+                } else {
+                    // 2. Scan all numeric amounts in text to see if a pre-VAT line total exists (e.g. ENOC 171.43 for 180.00)
+                    $candidates = $this->findDecimalCandidates($text);
+                    foreach ($candidates as $cand) {
+                        if ($cand > 0 && $cand < $grandTotal && abs(($cand * 1.05) - $grandTotal) <= 0.05) {
+                            $subtotal = round($cand, 2);
+                            $vatAmount = round($grandTotal - $subtotal, 2);
+                            break;
+                        }
+                    }
+                }
+
+                // 3. If VAT amount was explicitly extracted and consistent (~5% of net)
+                if ($subtotal === null && $vatAmount !== null && $vatAmount > 0 && $vatAmount < $grandTotal) {
+                    $net = round($grandTotal - $vatAmount, 2);
+                    if (abs(($net * 0.05) - $vatAmount) <= 0.05) {
+                        $subtotal = $net;
+                    }
+                }
+
+                // 4. Default mathematical split for UAE 5% VAT-inclusive total
+                if ($subtotal === null) {
+                    $subtotal = round($grandTotal / 1.05, 2);
+                    $vatAmount = round($grandTotal - $subtotal, 2);
+                }
+            }
+        } elseif ($explicitSubtotal !== null) {
+            $subtotal = round($explicitSubtotal, 2);
+            $vatAmount = round($subtotal * $vatRate, 2);
+            $grandTotal = round($subtotal + $vatAmount, 2);
+        }
+
+        return [
+            'subtotal' => $subtotal,
+            'vat_amount' => $vatAmount,
+            'vat_rate' => $vatRate,
+            'grand_total' => $grandTotal,
+        ];
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function findGrandTotal(array $lines, string $text): ?float
+    {
+        $candidates = [];
+
+        foreach ($lines as $line) {
+            // Skip subtotal / VAT lines when hunting for Grand Total
+            if (preg_match('/\b(SUB\s*TOTAL|TAXABLE|VAT\s*AMT|VAT\s*RATE|UNIT\s*PRICE|ODOMETER|POINTS|DISCOUNT)\b/i', $line)) {
+                continue;
+            }
+
+            if (preg_match('/\b(GRAND\s*TOTAL|TOTAL\s*AMOUNT|NET\s*TOTAL|AMOUNT\s*PAID|AMOUNT\s*DUE|TOTAL|BANK)\b/i', $line)) {
+                // Prefer decimal amounts like 215.01
+                if (preg_match_all('/(?:AED|DHS|D|B|Đ|S|\$|€)?\s*(\d{1,6}(?:,\d{3})*\.\d{2})\b/i', $line, $m)) {
+                    foreach ($m[1] as $val) {
+                        $num = (float) str_replace(',', '', $val);
+                        if ($num > 0) {
+                            $candidates[] = ['val' => $num, 'priority' => 3];
+                        }
+                    }
+                } elseif (preg_match('/\bTOTAL[:\s]+(?:AED|DHS)\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)\b/i', $line, $m)) {
+                    // Integer total explicitly prefixed with AED/DHS (e.g. "TOTAL: AED 180")
+                    $num = (float) str_replace(',', '', $m[1]);
+                    if ($num > 0) {
+                        $candidates[] = ['val' => $num, 'priority' => 2];
+                    }
+                } elseif (preg_match('/\b(?:TOTAL\s*AMOUNT|BANK)\b[^\d]{0,8}[BĐD]?(\d{3,6})\b/i', $line, $m)) {
+                    // Recover OCR missing decimal point on thermal print (e.g. "B21501" -> 215.01 if > 100 and matched elsewhere or 2 decimal places implied)
+                    $digits = $m[1];
+                    if (strlen($digits) >= 4) {
+                        $implied = (float) (substr($digits, 0, -2) . '.' . substr($digits, -2));
+                        $candidates[] = ['val' => $implied, 'priority' => 1];
+                    }
+                }
+            }
+        }
+
+        if (empty($candidates)) {
+            return null;
+        }
+
+        // Prefer highest priority; on tie prefer last/highest
+        usort($candidates, fn (array $a, array $b) => $b['priority'] <=> $a['priority'] ?: $b['val'] <=> $a['val']);
+
+        return $candidates[0]['val'];
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function findVatAmount(array $lines, string $text): ?float
+    {
+        foreach ($lines as $line) {
+            if (preg_match('/\b(?:VAT(?:\s*AMT|\s*AMOUNT)?|TAX\s*AMT)\b/i', $line) && ! preg_match('/\b(?:REG(?:ISTRATION)?|RATE|NUMBER|NO)\b/i', $line)) {
+                if (preg_match('/(?:AED|DHS)?\s*(\d{1,5}(?:,\d{3})*\.\d{2})\b/i', $line, $m)) {
+                    return (float) str_replace(',', '', $m[1]);
+                }
+            }
+        }
+
+        // VAT summary table row right under "CODE PERCENT VAT Amt" (e.g., "C 5% 10.24")
+        if (preg_match('/VAT\s*AMT[\s\S]{0,60}?5\s*%?\s+(\d{1,5}\.\d{2})\b/i', $text, $m)) {
+            return (float) $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function findSubtotal(array $lines, string $text): ?float
+    {
+        foreach ($lines as $line) {
+            if (preg_match('/\b(SUB[\s\-]*TOTAL|TAXABLE\s*AMOUNT|NET\s*AMOUNT|EXCL\.?\s*VAT)\b/i', $line)) {
+                if (preg_match('/(?:AED|DHS)?\s*(\d{1,6}(?:,\d{3})*\.\d{2})\b/i', $line, $m)) {
+                    return (float) str_replace(',', '', $m[1]);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<float>
+     */
+    protected function findDecimalCandidates(string $text): array
+    {
+        preg_match_all('/\b(\d{1,6}(?:,\d{3})*\.\d{2})\b/', $text, $matches);
+
+        return array_values(array_unique(array_map(
+            fn (string $v) => (float) str_replace(',', '', $v),
+            $matches[1] ?? []
+        )));
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function buildDescription(
+        array $lines,
+        string $text,
+        string $category,
+        ?string $vendorName,
+        ?string $vehicleNumber,
+        ?string $cardLastFour
+    ): ?string {
+        $parts = [];
+
+        if ($category === 'fuel') {
+            $grade = null;
+            if (preg_match('/\b(?:PRODUCT[:\s]+)?(SPECIAL|SUPER\s*98|E[\-\s]*PLUS\s*91|DIESEL|PETROL)\b/i', $text, $m)) {
+                $grade = ucwords(strtolower(trim($m[1])));
+            }
+            $fuelLabel = $grade ? "Fuel ({$grade})" : 'Fuel & Petrol';
+
+            // Extract qty & unit price if present
+            if (preg_match('/\b(?:SPECIAL|SUPER|DIESEL|E-PLUS)[^\d\n]{0,15}(\d{1,4}\.\d{1,2})\s+(?:AED\s*)?(\d{1,3}\.\d{2})\b/i', $text, $m)) {
+                $qty = $m[1];
+                $second = (float) $m[2];
+                // In Emarat: Qty 53.22 Price 4.04; in ENOC: Qty 42.05 Amount 171.43 (with UNIT PRICE AED 4.28 elsewhere)
+                if ($second > 0 && $second < 15) {
+                    $fuelLabel .= " - {$qty} L @ AED {$m[2]}";
+                } elseif (preg_match('/\bUNIT\s*PRICE[:\s]*(?:AED\s*)?(\d{1,3}\.\d{2})\b/i', $text, $up)) {
+                    $fuelLabel .= " - {$qty} L @ AED {$up[1]}";
+                } else {
+                    $fuelLabel .= " - {$qty} L";
+                }
+            }
+
+            $parts[] = $fuelLabel;
+        } else {
+            // Collect up to 3 item-looking lines with prices, or clean vendor label
+            $itemLines = [];
+            foreach ($lines as $line) {
+                if (preg_match('/\b(TOTAL|SUBTOTAL|VAT|TAX|DATE|TRN|RECEIPT|INVOICE|CHANGE|CASH|CARD|BANK|BALANCE|POINTS|THANK|AUTH)\b/i', $line)) {
+                    continue;
+                }
+                if (preg_match('/^(.{3,45}?)\s+\d+(?:\.\d{1,2})?\s*$/', $line, $m)) {
+                    $desc = trim(preg_replace('/[^A-Za-z0-9\s\-\/\(\)]/', ' ', $m[1]) ?? $m[1]);
+                    if (mb_strlen($desc) >= 3 && ! is_numeric($desc)) {
+                        $itemLines[] = $desc;
+                        if (count($itemLines) >= 3) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (! empty($itemLines)) {
+                $parts[] = implode(', ', $itemLines);
+            } elseif ($vendorName) {
+                $parts[] = "Purchase from {$vendorName}";
+            }
+        }
+
+        if ($vehicleNumber) {
+            $parts[] = "Vehicle: {$vehicleNumber}";
+        }
+        if ($cardLastFour) {
+            $parts[] = "Card: •••• {$cardLastFour}";
+        }
+
+        return ! empty($parts) ? implode(' | ', $parts) : null;
+    }
+
+    protected function normalizeAlnum(string $value): string
+    {
+        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $value));
+    }
+
+    /**
+     * Try optional Gemini or OpenAI Vision API if configured in .env.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function tryVisionApi(UploadedFile $file): ?array
+    {
+        $mime = $file->getMimeType() ?: 'image/jpeg';
+        $bytes = @file_get_contents($file->getRealPath());
+        if ($bytes === false) {
+            return null;
+        }
+        $base64 = base64_encode($bytes);
+
+        $prompt = <<<'PROMPT'
+Extract fields from this UAE expense receipt/tax invoice and return ONLY valid JSON with these keys:
+{
+  "vendor_name": string|null,
+  "vendor_trn": string|null,
+  "category": "materials"|"transport"|"labor"|"meals"|"tools"|"fuel"|"permits"|"miscellaneous",
+  "date": "YYYY-MM-DD"|null,
+  "bill_number": string|null,
+  "type": "cash"|"card",
+  "card_last_four": string|null,
+  "vehicle_number": string|null,
+  "subtotal": number|null,
+  "vat_amount": number|null,
+  "vat_rate": 0.05|0,
+  "grand_total": number|null,
+  "description": string|null
+}
+Notes:
+- UAE receipts show dates in DD/MM/YYYY or DD-MM-YYYY; convert to YYYY-MM-DD.
+- "subtotal" must be the pre-VAT amount (excluding 5% VAT). If receipt only prints Total incl. 5% VAT and VAT amount, subtract VAT amount from Total.
+- For fuel receipts (Emarat, ENOC, ADNOC, EPPCO), set category="fuel" and extract vehicle_number (e.g. "87910", "29980") and fuel summary in description.
+- If paid by bank/card/Visa/Mastercard, set type="card" and extract 4-digit card_last_four if visible.
+PROMPT;
+
+        $geminiKey = config('services.gemini.key');
+        if ($geminiKey) {
+            try {
+                $model = config('services.gemini.model', 'gemini-2.5-flash');
+                $response = Http::timeout(25)->post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$geminiKey}",
+                    [
+                        'contents' => [[
+                            'parts' => [
+                                ['text' => $prompt],
+                                ['inline_data' => ['mime_type' => $mime, 'data' => $base64]],
+                            ],
+                        ]],
+                        'generationConfig' => [
+                            'responseMimeType' => 'application/json',
+                            'temperature' => 0.1,
+                        ],
+                    ]
+                );
+
+                if ($response->successful()) {
+                    $jsonText = data_get($response->json(), 'candidates.0.content.parts.0.text');
+                    if (is_string($jsonText) && ($decoded = $this->decodeVisionJson($jsonText))) {
+                        return $decoded;
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall through to next provider / OCR
+            }
+        }
+
+        $openAiKey = config('services.openai.key');
+        if ($openAiKey && str_starts_with($mime, 'image/')) {
+            try {
+                $model = config('services.openai.model', 'gpt-4o-mini');
+                $response = Http::withToken($openAiKey)->timeout(25)->post(
+                    'https://api.openai.com/v1/chat/completions',
+                    [
+                        'model' => $model,
+                        'response_format' => ['type' => 'json_object'],
+                        'temperature' => 0.1,
+                        'messages' => [[
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $prompt],
+                                ['type' => 'image_url', 'image_url' => ['url' => "data:{$mime};base64,{$base64}"]],
+                            ],
+                        ]],
+                    ]
+                );
+
+                if ($response->successful()) {
+                    $jsonText = data_get($response->json(), 'choices.0.message.content');
+                    if (is_string($jsonText) && ($decoded = $this->decodeVisionJson($jsonText))) {
+                        return $decoded;
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall through
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    protected function decodeVisionJson(string $raw): ?array
+    {
+        $clean = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($raw)) ?? trim($raw);
+        $decoded = json_decode($clean, true);
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        return [
+            'vendor_name' => $decoded['vendor_name'] ?? null,
+            'vendor_trn' => $decoded['vendor_trn'] ?? null,
+            'category' => $decoded['category'] ?? 'materials',
+            'date' => $decoded['date'] ?? null,
+            'bill_number' => $decoded['bill_number'] ?? null,
+            'type' => in_array($decoded['type'] ?? 'cash', ['cash', 'card'], true) ? $decoded['type'] : 'cash',
+            'card_last_four' => $decoded['card_last_four'] ?? null,
+            'vehicle_number' => $decoded['vehicle_number'] ?? null,
+            'subtotal' => isset($decoded['subtotal']) ? round((float) $decoded['subtotal'], 2) : null,
+            'vat_amount' => isset($decoded['vat_amount']) ? round((float) $decoded['vat_amount'], 2) : null,
+            'vat_rate' => isset($decoded['vat_rate']) && (float) $decoded['vat_rate'] == 0.0 ? 0.0 : 0.05,
+            'grand_total' => isset($decoded['grand_total']) ? round((float) $decoded['grand_total'], 2) : null,
+            'description' => $decoded['description'] ?? null,
+        ];
+    }
+
+    protected function tryServerCliOcr(UploadedFile $file): ?string
+    {
+        $path = $file->getRealPath();
+        if (! $path || ! is_file($path)) {
+            return null;
+        }
+
+        $mime = $file->getMimeType() ?: '';
+        $ext = strtolower($file->getClientOriginalExtension());
+
+        if ($mime === 'application/pdf' || $ext === 'pdf') {
+            $pdftotext = trim((string) @shell_exec('command -v pdftotext 2>/dev/null'));
+            if ($pdftotext !== '') {
+                $cmd = escapeshellcmd($pdftotext) . ' ' . escapeshellarg($path) . ' - 2>/dev/null';
+                $out = trim((string) @shell_exec($cmd));
+                if ($out !== '') {
+                    return $out;
+                }
+            }
+
+            return null;
+        }
+
+        $tesseract = trim((string) @shell_exec('command -v tesseract 2>/dev/null'));
+        if ($tesseract !== '') {
+            $cmd = escapeshellcmd($tesseract) . ' ' . escapeshellarg($path) . ' stdout --psm 6 2>/dev/null';
+            $out = trim((string) @shell_exec($cmd));
+            if ($out !== '') {
+                return $out;
+            }
+        }
+
+        return null;
+    }
+}

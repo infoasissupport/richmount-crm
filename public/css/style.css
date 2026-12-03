@@ -1658,7 +1658,9 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .ocr-steps span { flex: 1; min-width: 80px; text-align: center; font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--gray-soft); color: var(--muted); font-weight: 600; }
 .ocr-steps span.done { background: var(--green-soft); color: var(--green); }
 .ocr-steps span.current { background: var(--primary); color: #fff; }
-.field input.ocr-filled { background: #FFFBEA; border-color: #E8C76A; }
+.field input.ocr-filled,
+.field select.ocr-filled,
+.field textarea.ocr-filled { background: #FFFBEA; border-color: #E8C76A; }
 
 /* document preview (quotation / invoice) */
 .preview-seg { margin-bottom: 0px; }

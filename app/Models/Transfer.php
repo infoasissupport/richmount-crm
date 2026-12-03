@@ -27,6 +27,8 @@ class Transfer extends Model
         'approved_by_id',
         'approved_at',
         'notes',
+        'zoho_transfer_id',
+        'zoho_status',
     ];
 
     protected $casts = [

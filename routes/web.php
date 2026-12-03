@@ -124,6 +124,10 @@ Route::middleware('auth')->group(function () {
 
     // Phase 6: Zoho Books Integration & Sync Center
     Route::get('/zoho', [\App\Http\Controllers\ZohoController::class, 'index'])->name('zoho.index');
+    Route::match(['get', 'post'], '/zoho/connect', [\App\Http\Controllers\ZohoController::class, 'connect'])->name('zoho.connect');
+    Route::get('/zoho/callback', [\App\Http\Controllers\ZohoController::class, 'callback'])->name('zoho.callback');
+    Route::post('/zoho/organization', [\App\Http\Controllers\ZohoController::class, 'selectOrganization'])->name('zoho.organization');
+    Route::post('/zoho/disconnect', [\App\Http\Controllers\ZohoController::class, 'disconnect'])->name('zoho.disconnect');
     Route::post('/zoho/sync', [\App\Http\Controllers\ZohoController::class, 'syncNow'])->name('zoho.sync');
     Route::post('/zoho/logs/{log}/retry', [\App\Http\Controllers\ZohoController::class, 'retry'])->name('zoho.retry');
 

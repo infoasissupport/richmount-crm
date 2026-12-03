@@ -4,9 +4,10 @@ namespace App\Services;
 
 use App\Models\Expense;
 use App\Models\Invoice;
-use App\Models\InvoicePayment;
 use App\Models\Project;
+use App\Models\Transfer;
 use App\Models\User;
+use App\Models\ZohoConnection;
 use App\Models\ZohoSyncLog;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -20,30 +21,267 @@ class ZohoService
     protected string $organizationId;
     protected string $accountsUrl;
     protected string $apiUrl;
+    protected string $scope;
     protected bool $isMock;
+
+    /** @var array<int, array<string, mixed>>|null */
+    protected ?array $cachedChartOfAccounts = null;
+
+    /** @var array<int, array<string, mixed>>|null */
+    protected ?array $cachedTaxes = null;
 
     public function __construct()
     {
-        $this->clientId = config('zoho.client_id', 'demo_client');
-        $this->clientSecret = config('zoho.client_secret', 'demo_secret');
-        $this->refreshToken = config('zoho.refresh_token', 'demo_refresh');
-        $this->organizationId = config('zoho.organization_id', '849201938');
-        $this->accountsUrl = config('zoho.accounts_url', 'https://accounts.zoho.com');
-        $this->apiUrl = config('zoho.api_url', 'https://www.zohoapis.com/books/v3');
+        $this->clientId = (string) config('zoho.client_id', '');
+        $this->clientSecret = (string) config('zoho.client_secret', '');
+        $this->refreshToken = (string) config('zoho.refresh_token', '');
+        $this->organizationId = (string) config('zoho.organization_id', '');
+        $this->accountsUrl = rtrim((string) config('zoho.accounts_url', 'https://accounts.zoho.com'), '/');
+        $this->apiUrl = rtrim((string) config('zoho.api_url', 'https://www.zohoapis.com/books/v3'), '/');
+        $this->scope = (string) config('zoho.scope', 'ZohoBooks.fullaccess.all');
         $this->isMock = (bool) config('zoho.mock_driver', true);
+    }
+
+    public function activeConnection(): ?ZohoConnection
+    {
+        return ZohoConnection::query()->latest('id')->first();
+    }
+
+    public function isMockMode(): bool
+    {
+        return $this->isMock;
+    }
+
+    public function isConnected(): bool
+    {
+        if ($this->isMock) {
+            return true;
+        }
+
+        $conn = $this->activeConnection();
+        if ($conn && $conn->hasTokens()) {
+            return true;
+        }
+
+        return $this->hasRealEnvRefreshToken();
+    }
+
+    protected function hasRealEnvRefreshToken(): bool
+    {
+        return $this->refreshToken !== ''
+            && ! str_contains(strtolower($this->refreshToken), 'demo')
+            && $this->organizationId !== '';
+    }
+
+    public function getEffectiveClientId(): string
+    {
+        return $this->activeConnection()?->client_id ?: $this->clientId;
+    }
+
+    public function getEffectiveClientSecret(): string
+    {
+        return $this->activeConnection()?->client_secret ?: $this->clientSecret;
+    }
+
+    public function getEffectiveOrganizationId(): string
+    {
+        return $this->activeConnection()?->organization_id ?: $this->organizationId;
+    }
+
+    public function getEffectiveApiBaseUrl(): string
+    {
+        $conn = $this->activeConnection();
+        if ($conn && ! empty($conn->api_domain)) {
+            return rtrim($conn->api_domain, '/') . '/books/v3';
+        }
+
+        return $this->apiUrl;
+    }
+
+    public function getEffectiveAccountsUrl(): string
+    {
+        $conn = $this->activeConnection();
+        if ($conn && ! empty($conn->accounts_server)) {
+            return rtrim($conn->accounts_server, '/');
+        }
+
+        return $this->accountsUrl;
+    }
+
+    /**
+     * Build OAuth2 authorization URL and optionally store Client ID / Secret in DB.
+     */
+    public function getAuthorizationUrl(string $redirectUri, ?string $customClientId = null, ?string $customClientSecret = null): string
+    {
+        $clientId = trim((string) $customClientId) ?: $this->getEffectiveClientId();
+        $clientSecret = trim((string) $customClientSecret) ?: $this->getEffectiveClientSecret();
+
+        if ($clientId === '' || str_contains(strtolower($clientId), 'demo')) {
+            throw new \RuntimeException('Please enter your Zoho Client ID before connecting.');
+        }
+
+        if ($customClientId || $customClientSecret) {
+            $conn = $this->activeConnection() ?? new ZohoConnection();
+            $conn->fill([
+                'client_id' => $clientId,
+                'client_secret' => $clientSecret,
+            ]);
+            $conn->save();
+        }
+
+        return $this->getEffectiveAccountsUrl() . '/oauth/v2/auth?' . http_build_query([
+            'scope' => $this->scope,
+            'client_id' => $clientId,
+            'response_type' => 'code',
+            'access_type' => 'offline',
+            'redirect_uri' => $redirectUri,
+            'prompt' => 'consent',
+        ]);
+    }
+
+    /**
+     * Exchange OAuth authorization code for tokens and fetch Zoho organizations.
+     */
+    public function handleCallback(string $code, ?string $accountsServer, string $redirectUri, ?User $user = null): ZohoConnection
+    {
+        $accountsBase = rtrim($accountsServer ?: $this->getEffectiveAccountsUrl(), '/');
+        $clientId = $this->getEffectiveClientId();
+        $clientSecret = $this->getEffectiveClientSecret();
+
+        $response = Http::asForm()->timeout(20)->post("{$accountsBase}/oauth/v2/token", [
+            'code' => $code,
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect_uri' => $redirectUri,
+            'grant_type' => 'authorization_code',
+        ]);
+
+        $tokenData = $response->json() ?? [];
+        if (! $response->successful() || empty($tokenData['access_token'])) {
+            $msg = $tokenData['error_description'] ?? $tokenData['error'] ?? 'OAuth token exchange failed.';
+            throw new \RuntimeException("Zoho OAuth Error: {$msg}");
+        }
+
+        $accessToken = $tokenData['access_token'];
+        $existing = $this->activeConnection();
+        $refreshToken = $tokenData['refresh_token'] ?? ($existing?->refresh_token ?: '');
+        $apiDomain = rtrim($tokenData['api_domain'] ?? 'https://www.zohoapis.com', '/');
+        $expiresIn = (int) ($tokenData['expires_in'] ?? 3600);
+
+        $orgResponse = Http::withHeaders(['Authorization' => 'Zoho-oauthtoken ' . $accessToken])
+            ->timeout(20)
+            ->get("{$apiDomain}/books/v3/organizations");
+
+        $organizations = $orgResponse->json('organizations', []);
+        $selectedOrg = collect($organizations)->firstWhere('organization_id', $existing?->organization_id)
+            ?? collect($organizations)->firstWhere('is_default_org', true)
+            ?? ($organizations[0] ?? null);
+
+        $conn = $existing ?? new ZohoConnection();
+        $conn->fill([
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'api_domain' => $apiDomain,
+            'accounts_server' => $accountsBase,
+            'organization_id' => $selectedOrg['organization_id'] ?? $conn->organization_id,
+            'organization_name' => $selectedOrg['name'] ?? $conn->organization_name,
+            'organizations' => $organizations,
+            'token_expires_at' => now()->addSeconds(max(60, $expiresIn - 120)),
+            'connected_by_id' => $user?->id ?? $conn->connected_by_id,
+        ]);
+        $conn->save();
+
+        Cache::forget('zoho_access_token');
+        $this->cachedChartOfAccounts = null;
+        $this->cachedTaxes = null;
+
+        return $conn;
+    }
+
+    public function selectOrganization(string $organizationId): void
+    {
+        $conn = $this->activeConnection();
+        if (! $conn) {
+            throw new \RuntimeException('No active Zoho connection found.');
+        }
+
+        $orgs = collect($conn->organizations ?? []);
+        $matched = $orgs->firstWhere('organization_id', $organizationId);
+        if (! $matched) {
+            throw new \RuntimeException('Selected organization was not found in this Zoho account.');
+        }
+
+        $conn->update([
+            'organization_id' => $matched['organization_id'],
+            'organization_name' => $matched['name'],
+        ]);
+
+        $this->cachedChartOfAccounts = null;
+        $this->cachedTaxes = null;
+    }
+
+    public function disconnect(): void
+    {
+        ZohoConnection::query()->delete();
+        Cache::forget('zoho_access_token');
+        $this->cachedChartOfAccounts = null;
+        $this->cachedTaxes = null;
     }
 
     /**
      * Get or refresh OAuth2 Access Token.
      */
-    public function getAccessToken(): string
+    public function getAccessToken(bool $forceRefresh = false): string
     {
         if ($this->isMock) {
             return 'mock_bearer_zoho_richmount_contracting_token';
         }
 
+        $conn = $this->activeConnection();
+
+        if ($conn) {
+            if (! $forceRefresh && $conn->access_token && $conn->token_expires_at && $conn->token_expires_at->isFuture()) {
+                return $conn->access_token;
+            }
+
+            if (empty($conn->refresh_token)) {
+                if (! $forceRefresh && ! empty($conn->access_token)) {
+                    return $conn->access_token;
+                }
+                throw new \RuntimeException('Zoho access token expired and no refresh token is available. Please reconnect Zoho Books.');
+            }
+
+            $response = Http::asForm()->timeout(20)->post($this->getEffectiveAccountsUrl() . '/oauth/v2/token', [
+                'refresh_token' => $conn->refresh_token,
+                'client_id' => $this->getEffectiveClientId(),
+                'client_secret' => $this->getEffectiveClientSecret(),
+                'grant_type' => 'refresh_token',
+            ]);
+
+            $data = $response->json() ?? [];
+            if ($response->successful() && ! empty($data['access_token'])) {
+                $expiresIn = (int) ($data['expires_in'] ?? 3600);
+                $conn->update([
+                    'access_token' => $data['access_token'],
+                    'api_domain' => rtrim($data['api_domain'] ?? $conn->api_domain, '/'),
+                    'token_expires_at' => now()->addSeconds(max(60, $expiresIn - 120)),
+                ]);
+
+                return $data['access_token'];
+            }
+
+            Log::error('Failed to refresh Zoho OAuth token', ['response' => $data]);
+            throw new \RuntimeException('Zoho OAuth token refresh failed: ' . ($data['error'] ?? 'Please reconnect Zoho Books.'));
+        }
+
+        if ($forceRefresh) {
+            Cache::forget('zoho_access_token');
+        }
+
         return Cache::remember('zoho_access_token', 3300, function () {
-            $response = Http::asForm()->post("{$this->accountsUrl}/oauth/v2/token", [
+            $response = Http::asForm()->timeout(20)->post("{$this->accountsUrl}/oauth/v2/token", [
                 'refresh_token' => $this->refreshToken,
                 'client_id' => $this->clientId,
                 'client_secret' => $this->clientSecret,
@@ -60,21 +298,454 @@ class ZohoService
     }
 
     /**
+     * Perform an authenticated Zoho Books v3 GET request.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    protected function zohoGet(string $path, array $query = []): array
+    {
+        return $this->zohoRequest('GET', $path, ['query' => $query]);
+    }
+
+    /**
+     * Perform an authenticated Zoho Books v3 POST request.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    protected function zohoPost(string $path, array $payload = [], array $query = []): array
+    {
+        return $this->zohoRequest('POST', $path, [
+            'query' => $query,
+            'json' => $payload,
+        ]);
+    }
+
+    /**
+     * Unified Zoho Books v3 request with automatic token retry on 401.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     */
+    protected function zohoRequest(string $method, string $path, array $options = [], bool $retried = false): array
+    {
+        $orgId = $this->getEffectiveOrganizationId();
+        if ($orgId === '') {
+            throw new \RuntimeException('No Zoho Books organization selected.');
+        }
+
+        $token = $this->getAccessToken($retried);
+        $url = $this->getEffectiveApiBaseUrl() . '/' . ltrim($path, '/');
+
+        $query = array_merge(['organization_id' => $orgId], $options['query'] ?? []);
+        $client = Http::withHeaders([
+            'Authorization' => 'Zoho-oauthtoken ' . $token,
+        ])->timeout(25);
+
+        $response = match (strtoupper($method)) {
+            'GET' => $client->get($url, $query),
+            'POST' => $client->post($url . '?' . http_build_query($query), $options['json'] ?? []),
+            'PUT' => $client->put($url . '?' . http_build_query($query), $options['json'] ?? []),
+            default => throw new \InvalidArgumentException("Unsupported Zoho HTTP method: {$method}"),
+        };
+
+        if ($response->status() === 401 && ! $retried) {
+            return $this->zohoRequest($method, $path, $options, true);
+        }
+
+        $json = $response->json() ?? [];
+        if (! $response->successful() || (isset($json['code']) && (int) $json['code'] !== 0)) {
+            $message = $json['message'] ?? "Zoho API HTTP {$response->status()} error";
+            throw new \RuntimeException($message);
+        }
+
+        return $json;
+    }
+
+    /**
+     * Fetch live data from Zoho Books (for UI preview & diagnostics).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function fetchLiveData(string $resource): array
+    {
+        $allowed = [
+            'invoices' => 'invoices',
+            'contacts' => 'contacts',
+            'vendors' => 'contacts',
+            'customers' => 'contacts',
+            'projects' => 'projects',
+            'expenses' => 'expenses',
+            'chartofaccounts' => 'chartofaccounts',
+        ];
+
+        $endpoint = $allowed[$resource] ?? null;
+        if (! $endpoint) {
+            return [];
+        }
+
+        if ($this->isMock || ! $this->isConnected()) {
+            return [];
+        }
+
+        $query = [];
+        if ($resource === 'vendors') {
+            $query['contact_type'] = 'vendor';
+        } elseif ($resource === 'customers') {
+            $query['contact_type'] = 'customer';
+        } elseif ($resource === 'chartofaccounts') {
+            $query['filter_by'] = 'AccountType.Cash';
+        }
+
+        $res = $this->zohoGet($endpoint, $query);
+
+        return $res[$endpoint] ?? [];
+    }
+
+    /**
+     * Get cached Zoho Chart of Accounts list.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function getChartOfAccounts(bool $fresh = false): array
+    {
+        if ($this->cachedChartOfAccounts === null || $fresh) {
+            $res = $this->zohoGet('chartofaccounts');
+            $this->cachedChartOfAccounts = $res['chartofaccounts'] ?? [];
+        }
+
+        return $this->cachedChartOfAccounts;
+    }
+
+    /**
+     * Ensure an engineer's "Petty Cash - {Name}" Cash account exists in Zoho Books.
+     */
+    public function ensurePettyCashAccount(User $user): string
+    {
+        $accountName = "Petty Cash - {$user->name}";
+
+        if ($this->isMock) {
+            if (! $user->zoho_petty_cash_account_id) {
+                $user->update(['zoho_petty_cash_account_id' => 'zoho_petty_' . $user->id]);
+            }
+
+            return $user->zoho_petty_cash_account_id;
+        }
+
+        $accounts = $this->getChartOfAccounts();
+
+        // Reuse stored ID only if it exists in the live Zoho organization
+        if ($user->zoho_petty_cash_account_id && ! str_starts_with($user->zoho_petty_cash_account_id, 'zoho_petty_')) {
+            $exists = collect($accounts)->firstWhere('account_id', $user->zoho_petty_cash_account_id);
+            if ($exists) {
+                return $user->zoho_petty_cash_account_id;
+            }
+        }
+
+        // Match existing account by name (e.g. "Petty Cash - Ashkar")
+        $matched = collect($accounts)->first(fn (array $a) => strcasecmp((string) ($a['account_name'] ?? ''), $accountName) === 0);
+        if ($matched && ! empty($matched['account_id'])) {
+            $user->update(['zoho_petty_cash_account_id' => (string) $matched['account_id']]);
+
+            return (string) $matched['account_id'];
+        }
+
+        // Find parent "Petty Cash" account if present
+        $parent = collect($accounts)->first(fn (array $a) => strcasecmp((string) ($a['account_name'] ?? ''), 'Petty Cash') === 0);
+
+        $payload = array_filter([
+            'account_name' => $accountName,
+            'account_type' => 'cash',
+            'parent_account_id' => $parent['account_id'] ?? null,
+            'description' => "Site petty cash account for {$user->name}",
+        ], fn ($v) => $v !== null);
+
+        $created = $this->zohoPost('chartofaccounts', $payload);
+        $accountId = (string) ($created['chart_of_account']['account_id'] ?? '');
+        if ($accountId === '') {
+            throw new \RuntimeException("Could not create Zoho Petty Cash account for {$user->name}.");
+        }
+
+        $user->update(['zoho_petty_cash_account_id' => $accountId]);
+        $this->cachedChartOfAccounts = null;
+
+        return $accountId;
+    }
+
+    /**
+     * Find or create a Zoho Books Contact (Customer or Vendor).
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    public function ensureContact(string $name, string $type = 'customer', array $meta = []): string
+    {
+        $cleanName = mb_substr(trim($name) ?: ($type === 'vendor' ? 'General Supplier' : 'Walk-in Client'), 0, 100);
+
+        $res = $this->zohoGet('contacts', [
+            'contact_type' => $type,
+            'contact_name' => $cleanName,
+        ]);
+
+        $contacts = $res['contacts'] ?? [];
+        $matched = collect($contacts)->first(function (array $c) use ($cleanName) {
+            return strcasecmp((string) ($c['contact_name'] ?? ''), $cleanName) === 0
+                || strcasecmp((string) ($c['company_name'] ?? ''), $cleanName) === 0;
+        });
+
+        if (! $matched) {
+            $searchRes = $this->zohoGet('contacts', [
+                'contact_type' => $type,
+                'search_text' => $cleanName,
+            ]);
+            $matched = collect($searchRes['contacts'] ?? [])->first(function (array $c) use ($cleanName) {
+                return strcasecmp((string) ($c['contact_name'] ?? ''), $cleanName) === 0
+                    || strcasecmp((string) ($c['company_name'] ?? ''), $cleanName) === 0;
+            });
+        }
+
+        if ($matched && ! empty($matched['contact_id'])) {
+            return (string) $matched['contact_id'];
+        }
+
+        $payload = [
+            'contact_name' => $cleanName,
+            'company_name' => $cleanName,
+            'contact_type' => $type,
+        ];
+
+        if ($type === 'customer') {
+            $payload['customer_sub_type'] = 'business';
+        }
+
+        $contactPerson = array_filter([
+            'first_name' => $meta['contact_person'] ?? null,
+            'email' => ! empty($meta['email']) ? $meta['email'] : null,
+            'phone' => ! empty($meta['phone']) ? $meta['phone'] : null,
+            'is_primary_contact' => true,
+        ], fn ($v) => $v !== null);
+
+        if (! empty($meta['email']) || ! empty($meta['phone']) || ! empty($meta['contact_person'])) {
+            $payload['contact_persons'] = [$contactPerson];
+        }
+
+        $created = $this->zohoPost('contacts', $payload);
+        $contactId = (string) ($created['contact']['contact_id'] ?? '');
+        if ($contactId === '') {
+            throw new \RuntimeException("Could not create Zoho {$type} '{$cleanName}'.");
+        }
+
+        return $contactId;
+    }
+
+    /**
+     * Resolve Zoho Tax ID matching UAE VAT rate (5% or 0%).
+     */
+    protected function resolveTaxId(float $vatRate): ?string
+    {
+        if ($vatRate <= 0) {
+            return null;
+        }
+
+        if ($this->cachedTaxes === null) {
+            $res = $this->zohoGet('settings/taxes');
+            $this->cachedTaxes = $res['taxes'] ?? [];
+        }
+
+        $targetPct = round($vatRate * 100, 2);
+        $matched = collect($this->cachedTaxes)->first(function (array $t) use ($targetPct) {
+            return abs((float) ($t['tax_percentage'] ?? 0) - $targetPct) < 0.01;
+        });
+
+        return isset($matched['tax_id']) ? (string) $matched['tax_id'] : null;
+    }
+
+    /**
+     * Resolve an Expense category account ID in Zoho Chart of Accounts.
+     */
+    protected function resolveExpenseAccountId(string $category): string
+    {
+        $accounts = $this->getChartOfAccounts();
+        $expenseAccounts = collect($accounts)->filter(function (array $a) {
+            $type = strtolower((string) ($a['account_type'] ?? ''));
+
+            return in_array($type, ['expense', 'cost_of_goods_sold', 'other_expense'], true)
+                && (($a['is_active'] ?? true) === true);
+        });
+
+        $keywords = match (strtolower($category)) {
+            'fuel' => ['fuel', 'petrol', 'automobile', 'vehicle', 'diesel', 'travel'],
+            'materials' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
+            'tools' => ['tool', 'equipment', 'repair', 'maintenance'],
+            'meals' => ['meal', 'food', 'entertainment', 'staff welfare'],
+            'transport' => ['transport', 'travel', 'freight', 'delivery', 'parking'],
+            'labor' => ['labor', 'labour', 'subcontract', 'contract', 'wage'],
+            'permits' => ['permit', 'license', 'government', 'fee', 'municipality'],
+            default => ['other expense', 'general', 'miscellaneous', 'office'],
+        };
+
+        foreach ($keywords as $kw) {
+            $found = $expenseAccounts->first(fn (array $a) => str_contains(strtolower((string) ($a['account_name'] ?? '')), $kw));
+            if ($found && ! empty($found['account_id'])) {
+                return (string) $found['account_id'];
+            }
+        }
+
+        $fallback = $expenseAccounts->first();
+        if ($fallback && ! empty($fallback['account_id'])) {
+            return (string) $fallback['account_id'];
+        }
+
+        throw new \RuntimeException('No active Expense account found in Zoho Books Chart of Accounts.');
+    }
+
+    /**
+     * Resolve Paid-Through account ID for an Expense (Petty Cash or Company Card / Bank).
+     */
+    protected function resolvePaidThroughAccountId(Expense $expense): string
+    {
+        if ($expense->type === 'cash' && $expense->user) {
+            return $this->ensurePettyCashAccount($expense->user);
+        }
+
+        $accounts = $this->getChartOfAccounts();
+
+        // Try matching saved Company Card by name or last 4 digits
+        if ($expense->companyCard) {
+            $card = $expense->companyCard;
+            $matchedCard = collect($accounts)->first(function (array $a) use ($card) {
+                $name = strtolower((string) ($a['account_name'] ?? ''));
+
+                return str_contains($name, strtolower($card->card_name))
+                    || ($card->last_four && str_contains($name, $card->last_four));
+            });
+
+            if ($matchedCard && ! empty($matchedCard['account_id'])) {
+                return (string) $matchedCard['account_id'];
+            }
+        }
+
+        // Fall back to any active Credit Card or Bank account in Zoho
+        $bankOrCard = collect($accounts)->first(function (array $a) {
+            $type = strtolower((string) ($a['account_type'] ?? ''));
+
+            return in_array($type, ['credit_card', 'bank'], true) && (($a['is_active'] ?? true) === true);
+        }) ?? collect($accounts)->first(function (array $a) {
+            $type = strtolower((string) ($a['account_type'] ?? ''));
+
+            return $type === 'cash' && (($a['is_active'] ?? true) === true);
+        });
+
+        if ($bankOrCard && ! empty($bankOrCard['account_id'])) {
+            return (string) $bankOrCard['account_id'];
+        }
+
+        throw new \RuntimeException('No Bank, Credit Card, or Cash account found in Zoho Books.');
+    }
+
+    /**
+     * Resolve source Cash/Bank account ID for a Petty Cash Transfer.
+     */
+    protected function resolveSourceFundAccountId(Transfer $transfer): string
+    {
+        if ($transfer->fromUser && $transfer->fromUser->isEngineer()) {
+            return $this->ensurePettyCashAccount($transfer->fromUser);
+        }
+
+        $accounts = $this->getChartOfAccounts();
+
+        // Prefer main Bank or main Petty Cash account (not an engineer sub-account)
+        $preferred = collect($accounts)->first(function (array $a) {
+            $type = strtolower((string) ($a['account_type'] ?? ''));
+
+            return $type === 'bank' && (($a['is_active'] ?? true) === true);
+        }) ?? collect($accounts)->first(function (array $a) {
+            $name = (string) ($a['account_name'] ?? '');
+
+            return strcasecmp($name, 'Petty Cash') === 0 || strcasecmp($name, 'Cash on Hand') === 0;
+        }) ?? collect($accounts)->first(function (array $a) {
+            $type = strtolower((string) ($a['account_type'] ?? ''));
+            $name = (string) ($a['account_name'] ?? '');
+
+            return $type === 'cash' && ! str_starts_with($name, 'Petty Cash - ');
+        });
+
+        if ($preferred && ! empty($preferred['account_id'])) {
+            return (string) $preferred['account_id'];
+        }
+
+        throw new \RuntimeException('No source Bank or Cash account found in Zoho Books for Fund Transfer.');
+    }
+
+    /**
+     * Sync all active Engineer Petty Cash accounts to Zoho Books Chart of Accounts.
+     */
+    public function syncPettyCashAccounts(): int
+    {
+        $engineers = User::where('role_name', 'engineer')->where('is_active', true)->get();
+        $synced = 0;
+
+        foreach ($engineers as $engineer) {
+            $accountName = "Petty Cash - {$engineer->name}";
+
+            $hadLiveId = $engineer->zoho_petty_cash_account_id
+                && ! str_starts_with($engineer->zoho_petty_cash_account_id, 'zoho_petty_');
+
+            if ($this->isMock && $engineer->zoho_petty_cash_account_id) {
+                continue;
+            }
+            if (! $this->isMock && $hadLiveId) {
+                continue;
+            }
+
+            $payload = [
+                'account_name' => $accountName,
+                'account_type' => 'cash',
+                'parent_account' => 'Petty Cash',
+            ];
+
+            $log = $this->executeSync(
+                entityType: 'account',
+                entityId: $engineer->id,
+                reference: $accountName,
+                action: 'create_petty_cash_account',
+                payload: $payload,
+                callback: function () use ($engineer, $accountName) {
+                    $accountId = $this->ensurePettyCashAccount($engineer);
+
+                    return [
+                        'code' => 0,
+                        'message' => "Petty Cash account '{$accountName}' ready in Zoho Books.",
+                        'chart_of_account' => ['account_id' => $accountId],
+                    ];
+                }
+            );
+
+            if ($log->status === 'synced') {
+                $synced++;
+            }
+        }
+
+        return $synced;
+    }
+
+    /**
      * Sync Project to Zoho Books.
      */
     public function syncProject(Project $project): ZohoSyncLog
     {
+        $project->loadMissing(['branch', 'lead']);
+        $projectName = mb_substr("{$project->project_number} - {$project->client_name} - {$project->name}", 0, 100);
+
         $payload = [
-            'project_name' => "[{$project->project_number}] {$project->name}",
+            'project_name' => $projectName,
             'customer_name' => $project->client_name,
             'description' => $project->scope_of_work ?: 'Contracting & Fit-out project',
-            'billing_type' => 'fixed_cost',
-            'total_project_cost' => (float) $project->contract_value,
+            'billing_type' => 'fixed_cost_for_project',
+            'budget_type' => 'total_project_cost',
+            'budget_amount' => (float) $project->contract_value,
             'status' => $project->status === 'closed' ? 'completed' : 'active',
-            'custom_fields' => [
-                ['label' => 'Internal Ref', 'value' => $project->project_number],
-                ['label' => 'Branch', 'value' => $project->branch?->name ?? 'Dubai'],
-            ],
         ];
 
         return $this->executeSync(
@@ -90,24 +761,56 @@ class ZohoService
                         'zoho_project_id' => $zohoId,
                         'zoho_status' => 'synced',
                     ]);
+
                     return ['code' => 0, 'message' => 'Project synchronized with Zoho Books', 'project' => ['project_id' => $zohoId]];
                 }
 
-                $token = $this->getAccessToken();
-                $res = Http::withToken($token)
-                    ->post("{$this->apiUrl}/projects?organization_id={$this->organizationId}", $payload);
+                $customerId = $this->ensureContact($project->client_name, 'customer', [
+                    'contact_person' => $project->lead?->contact_person,
+                    'email' => $project->lead?->email,
+                    'phone' => $project->lead?->phone,
+                ]);
 
-                if (!$res->successful()) {
-                    throw new \RuntimeException($res->json('message', 'API request failed'));
+                // Reuse existing project by name if already created in Zoho
+                $existingProjects = $this->zohoGet('projects', ['search_text' => $project->project_number]);
+                $matched = collect($existingProjects['projects'] ?? [])->first(function (array $p) use ($project, $payload) {
+                    $pName = (string) ($p['project_name'] ?? '');
+
+                    return str_contains($pName, $project->project_number) || strcasecmp($pName, $payload['project_name']) === 0;
+                });
+
+                if ($matched && ! empty($matched['project_id'])) {
+                    $zohoId = (string) $matched['project_id'];
+                    $project->update([
+                        'zoho_project_id' => $zohoId,
+                        'zoho_status' => 'synced',
+                    ]);
+
+                    return [
+                        'code' => 0,
+                        'message' => "Linked existing Zoho project {$matched['project_name']}",
+                        'project' => $matched,
+                    ];
                 }
 
-                $zohoId = $res->json('project.project_id');
+                $apiPayload = [
+                    'project_name' => $payload['project_name'],
+                    'customer_id' => $customerId,
+                    'description' => $payload['description'],
+                    'billing_type' => 'fixed_cost_for_project',
+                    'budget_type' => 'total_project_cost',
+                    'budget_amount' => (float) $project->contract_value,
+                    'rate' => (float) $project->contract_value,
+                ];
+
+                $res = $this->zohoPost('projects', $apiPayload);
+                $zohoId = (string) ($res['project']['project_id'] ?? '');
                 $project->update([
                     'zoho_project_id' => $zohoId,
                     'zoho_status' => 'synced',
                 ]);
 
-                return $res->json();
+                return $res;
             }
         );
     }
@@ -117,34 +820,37 @@ class ZohoService
      */
     public function syncInvoice(Invoice $invoice): ZohoSyncLog
     {
-        $items = $invoice->relationLoaded('lineItems') ? $invoice->lineItems : $invoice->lineItems()->get();
-        $lineItems = $items->map(fn($item) => [
+        $invoice->loadMissing(['project.lead', 'lineItems']);
+        $items = $invoice->lineItems;
+        $vatRate = (float) ($invoice->vat_rate ?? 0.05);
+
+        $lineItems = $items->map(fn ($item) => [
             'description' => $item->description,
             'rate' => (float) $item->unit_price,
             'quantity' => (float) $item->quantity,
-            'tax_name' => 'Standard Rate (5%)',
-            'tax_percentage' => 5,
+            'tax_percentage' => $vatRate > 0 ? round($vatRate * 100, 2) : 0,
         ])->all();
 
         if (empty($lineItems)) {
             $lineItems = [
                 [
-                    'description' => "Invoice #{$invoice->invoice_number} - {$invoice->project->name}",
+                    'description' => "Invoice #{$invoice->invoice_number} - " . ($invoice->project?->name ?? 'Project Billing'),
                     'rate' => (float) $invoice->subtotal,
                     'quantity' => 1,
-                    'tax_name' => 'Standard Rate (5%)',
-                    'tax_percentage' => 5,
-                ]
+                    'tax_percentage' => $vatRate > 0 ? round($vatRate * 100, 2) : 0,
+                ],
             ];
         }
 
+        $clientName = $invoice->project?->client_name ?: $invoice->client_name ?: 'Client';
+
         $payload = [
-            'customer_name' => $invoice->project->client_name,
+            'customer_name' => $clientName,
             'invoice_number' => $invoice->invoice_number,
             'date' => $invoice->invoice_date->toDateString(),
             'due_date' => $invoice->due_date ? $invoice->due_date->toDateString() : $invoice->invoice_date->addDays(30)->toDateString(),
             'line_items' => $lineItems,
-            'reference_number' => $invoice->project->project_number,
+            'reference_number' => $invoice->project?->project_number,
             'notes' => 'UAE FTA VAT 5% compliant tax invoice generated from Rich Mount ERP.',
         ];
 
@@ -154,53 +860,85 @@ class ZohoService
             reference: $invoice->invoice_number,
             action: 'create_invoice',
             payload: $payload,
-            callback: function () use ($invoice, $payload) {
+            callback: function () use ($invoice, $payload, $clientName, $vatRate, $lineItems) {
                 if ($this->isMock) {
                     $zohoId = 'zh_inv_' . time() . '_' . $invoice->id;
                     $invoice->update([
                         'zoho_invoice_id' => $zohoId,
                         'zoho_status' => 'synced',
                     ]);
+
                     return ['code' => 0, 'message' => 'Tax Invoice created in Zoho Books', 'invoice' => ['invoice_id' => $zohoId]];
                 }
 
-                $token = $this->getAccessToken();
-                $res = Http::withToken($token)
-                    ->post("{$this->apiUrl}/invoices?organization_id={$this->organizationId}", $payload);
+                $customerId = $this->ensureContact($clientName, 'customer', [
+                    'email' => $invoice->project?->lead?->email,
+                    'phone' => $invoice->project?->lead?->phone,
+                    'contact_person' => $invoice->project?->lead?->contact_person,
+                ]);
 
-                if (!$res->successful()) {
-                    throw new \RuntimeException($res->json('message', 'API request failed'));
+                $taxId = $this->resolveTaxId($vatRate);
+
+                $projectId = $invoice->project?->zoho_project_id;
+                if ($invoice->project && (! $projectId || str_starts_with($projectId, 'zh_prj_'))) {
+                    $this->syncProject($invoice->project);
+                    $projectId = $invoice->project->fresh()->zoho_project_id;
                 }
 
-                $zohoId = $res->json('invoice.invoice_id');
+                $apiLineItems = array_map(function (array $li) use ($taxId, $projectId) {
+                    return array_filter([
+                        'name' => mb_substr((string) $li['description'], 0, 100),
+                        'description' => $li['description'],
+                        'rate' => $li['rate'],
+                        'quantity' => $li['quantity'],
+                        'tax_id' => $taxId,
+                        'project_id' => $projectId,
+                    ], fn ($v) => $v !== null);
+                }, $lineItems);
+
+                $apiPayload = array_filter([
+                    'customer_id' => $customerId,
+                    'invoice_number' => $invoice->invoice_number,
+                    'date' => $payload['date'],
+                    'due_date' => $payload['due_date'],
+                    'reference_number' => $payload['reference_number'],
+                    'line_items' => $apiLineItems,
+                    'notes' => $payload['notes'],
+                ], fn ($v) => $v !== null);
+
+                $res = $this->zohoPost('invoices', $apiPayload, ['ignore_auto_number_generation' => 'true']);
+                $zohoId = (string) ($res['invoice']['invoice_id'] ?? '');
                 $invoice->update([
                     'zoho_invoice_id' => $zohoId,
                     'zoho_status' => 'synced',
                 ]);
 
-                return $res->json();
+                return $res;
             }
         );
     }
 
     /**
-     * Sync Expense to Zoho Books (Petty Cash or Company Card).
+     * Sync Approved Expense to Zoho Books (Petty Cash - Engineer or Company Card).
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
-        $accountName = $expense->type === 'cash' 
-            ? "Petty Cash - {$expense->user->name}" 
-            : "Company Credit Card - {$expense->branch->name}";
+        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard']);
+
+        $accountName = $expense->type === 'cash'
+            ? "Petty Cash - {$expense->user->name}"
+            : ($expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}");
+
+        $vendorName = $expense->vendor_name ?: 'General Supplier';
 
         $payload = [
             'account_name' => $accountName,
             'date' => $expense->date->toDateString(),
             'amount' => (float) $expense->grand_total,
-            'tax_name' => 'Standard Rate (5%)',
-            'tax_percentage' => 5,
-            'vendor_name' => $expense->vendor_name ?: 'General Supplier',
-            'reference_number' => $expense->expense_number,
-            'description' => "{$expense->category}: {$expense->description}",
+            'tax_percentage' => ((float) $expense->vat_rate) > 0 ? 5 : 0,
+            'vendor_name' => $vendorName,
+            'reference_number' => $expense->bill_number ?: $expense->expense_number,
+            'description' => trim("{$expense->category}: {$expense->description}", ': '),
             'customer_name' => $expense->project?->client_name,
         ];
 
@@ -210,31 +948,118 @@ class ZohoService
             reference: $expense->expense_number,
             action: 'record_expense',
             payload: $payload,
-            callback: function () use ($expense, $payload) {
+            callback: function () use ($expense, $payload, $vendorName) {
                 if ($this->isMock) {
                     $zohoId = 'zh_exp_' . time() . '_' . $expense->id;
                     $expense->update([
                         'zoho_expense_id' => $zohoId,
                         'zoho_status' => 'synced',
                     ]);
+
                     return ['code' => 0, 'message' => 'Expense recorded in Zoho Books ledger', 'expense' => ['expense_id' => $zohoId]];
                 }
 
-                $token = $this->getAccessToken();
-                $res = Http::withToken($token)
-                    ->post("{$this->apiUrl}/expenses?organization_id={$this->organizationId}", $payload);
+                $paidThroughId = $this->resolvePaidThroughAccountId($expense);
+                $expenseAccountId = $this->resolveExpenseAccountId($expense->category);
+                $vendorId = $this->ensureContact($vendorName, 'vendor');
+                $taxId = $this->resolveTaxId((float) $expense->vat_rate);
 
-                if (!$res->successful()) {
-                    throw new \RuntimeException($res->json('message', 'API request failed'));
+                $projectId = null;
+                $customerId = null;
+                if ($expense->project) {
+                    $projectId = $expense->project->zoho_project_id;
+                    if (! $projectId || str_starts_with($projectId, 'zh_prj_')) {
+                        $this->syncProject($expense->project);
+                        $projectId = $expense->project->fresh()->zoho_project_id;
+                    }
+                    $customerId = $this->ensureContact($expense->project->client_name, 'customer');
                 }
 
-                $zohoId = $res->json('expense.expense_id');
+                $apiPayload = array_filter([
+                    'account_id' => $expenseAccountId,
+                    'paid_through_account_id' => $paidThroughId,
+                    'date' => $payload['date'],
+                    'amount' => (float) $expense->grand_total,
+                    'is_inclusive_tax' => $taxId !== null,
+                    'tax_id' => $taxId,
+                    'vendor_id' => $vendorId,
+                    'customer_id' => $customerId,
+                    'project_id' => $projectId,
+                    'reference_number' => $payload['reference_number'],
+                    'description' => $payload['description'] ?: $expense->expense_number,
+                ], fn ($v) => $v !== null);
+
+                $res = $this->zohoPost('expenses', $apiPayload);
+                $zohoId = (string) ($res['expense']['expense_id'] ?? '');
                 $expense->update([
                     'zoho_expense_id' => $zohoId,
                     'zoho_status' => 'synced',
                 ]);
 
-                return $res->json();
+                return $res;
+            }
+        );
+    }
+
+    /**
+     * Sync Approved Internal Transfer (Transfer Fund) to Zoho Books Petty Cash account.
+     */
+    public function syncTransfer(Transfer $transfer): ZohoSyncLog
+    {
+        $transfer->loadMissing(['fromUser', 'toUser', 'branch']);
+        $toAccountName = 'Petty Cash - ' . ($transfer->toUser?->name ?? 'Engineer');
+
+        $payload = [
+            'transaction_type' => 'transfer_fund',
+            'to_account_name' => $toAccountName,
+            'date' => $transfer->date->toDateString(),
+            'amount' => (float) $transfer->amount,
+            'reference_number' => $transfer->reference_number ?: $transfer->transfer_number,
+            'description' => $transfer->notes ?: "Petty cash float transfer {$transfer->transfer_number}",
+        ];
+
+        return $this->executeSync(
+            entityType: 'transfer',
+            entityId: $transfer->id,
+            reference: $transfer->transfer_number,
+            action: 'transfer_fund',
+            payload: $payload,
+            callback: function () use ($transfer, $payload) {
+                if ($this->isMock) {
+                    $zohoId = 'zh_trf_' . time() . '_' . $transfer->id;
+                    $transfer->update([
+                        'zoho_transfer_id' => $zohoId,
+                        'zoho_status' => 'synced',
+                    ]);
+
+                    return ['code' => 0, 'message' => 'Fund transfer recorded in Zoho Books', 'banktransaction' => ['transaction_id' => $zohoId]];
+                }
+
+                if (! $transfer->toUser) {
+                    throw new \RuntimeException('Transfer recipient user not found.');
+                }
+
+                $toAccountId = $this->ensurePettyCashAccount($transfer->toUser);
+                $fromAccountId = $this->resolveSourceFundAccountId($transfer);
+
+                $apiPayload = [
+                    'transaction_type' => 'transfer_fund',
+                    'from_account_id' => $fromAccountId,
+                    'to_account_id' => $toAccountId,
+                    'date' => $payload['date'],
+                    'amount' => $payload['amount'],
+                    'reference_number' => $payload['reference_number'],
+                    'description' => $payload['description'],
+                ];
+
+                $res = $this->zohoPost('banktransactions', $apiPayload);
+                $zohoId = (string) ($res['banktransaction']['transaction_id'] ?? '');
+                $transfer->update([
+                    'zoho_transfer_id' => $zohoId,
+                    'zoho_status' => 'synced',
+                ]);
+
+                return $res;
             }
         );
     }
@@ -262,9 +1087,11 @@ class ZohoService
 
         try {
             $response = $callback();
-            $zohoId = $response['project']['project_id'] 
-                ?? $response['invoice']['invoice_id'] 
-                ?? $response['expense']['expense_id'] 
+            $zohoId = $response['project']['project_id']
+                ?? $response['invoice']['invoice_id']
+                ?? $response['expense']['expense_id']
+                ?? $response['banktransaction']['transaction_id']
+                ?? $response['chart_of_account']['account_id']
                 ?? null;
 
             $log->update([
@@ -297,45 +1124,50 @@ class ZohoService
         $log->increment('attempts');
         $log->update(['status' => 'syncing', 'message' => 'Queued for retry...']);
 
+        $newLog = null;
+
         if ($log->entity_type === 'project' && $log->entity_id) {
-            $project = Project::find($log->entity_id);
-            if ($project) {
+            if ($project = Project::find($log->entity_id)) {
                 $newLog = $this->syncProject($project);
-                $log->update([
-                    'status' => $newLog->status,
-                    'zoho_id' => $newLog->zoho_id,
-                    'message' => $newLog->message,
-                    'synced_at' => $newLog->synced_at,
-                ]);
-                return true;
             }
         } elseif ($log->entity_type === 'invoice' && $log->entity_id) {
-            $invoice = Invoice::find($log->entity_id);
-            if ($invoice) {
+            if ($invoice = Invoice::find($log->entity_id)) {
                 $newLog = $this->syncInvoice($invoice);
-                $log->update([
-                    'status' => $newLog->status,
-                    'zoho_id' => $newLog->zoho_id,
-                    'message' => $newLog->message,
-                    'synced_at' => $newLog->synced_at,
-                ]);
-                return true;
             }
         } elseif ($log->entity_type === 'expense' && $log->entity_id) {
-            $expense = Expense::find($log->entity_id);
-            if ($expense) {
+            if ($expense = Expense::find($log->entity_id)) {
                 $newLog = $this->syncExpense($expense);
+            }
+        } elseif ($log->entity_type === 'transfer' && $log->entity_id) {
+            if ($transfer = Transfer::find($log->entity_id)) {
+                $newLog = $this->syncTransfer($transfer);
+            }
+        } elseif ($log->entity_type === 'account' && $log->entity_id) {
+            if ($user = User::find($log->entity_id)) {
+                $this->ensurePettyCashAccount($user);
                 $log->update([
-                    'status' => $newLog->status,
-                    'zoho_id' => $newLog->zoho_id,
-                    'message' => $newLog->message,
-                    'synced_at' => $newLog->synced_at,
+                    'status' => 'synced',
+                    'zoho_id' => $user->fresh()->zoho_petty_cash_account_id,
+                    'message' => "Petty Cash account synced for {$user->name}.",
+                    'synced_at' => now(),
                 ]);
+
                 return true;
             }
         }
 
-        // Fallback for standalone/demo log entries without local entity
+        if ($newLog) {
+            $log->update([
+                'status' => $newLog->status,
+                'zoho_id' => $newLog->zoho_id,
+                'message' => $newLog->message,
+                'synced_at' => $newLog->synced_at,
+            ]);
+
+            return $newLog->status === 'synced';
+        }
+
+        // Fallback for standalone seeded demo logs without matching entity action
         $log->update([
             'status' => 'synced',
             'zoho_id' => 'zh_retry_' . time(),
@@ -347,43 +1179,83 @@ class ZohoService
     }
 
     /**
-     * Queue/Sync all pending and failed records.
+     * Queue/Sync all petty cash accounts, pending/failed logs, projects, transfers, expenses, and invoices.
      */
     public function syncAllPending(): int
     {
-        $pendingLogs = ZohoSyncLog::whereIn('status', ['queued', 'failed'])->get();
+        if (! $this->isConnected()) {
+            throw new \RuntimeException('Zoho Books is not connected yet. Click "Connect Zoho Books" to authorize first.');
+        }
+
         $count = 0;
 
+        // 1. Ensure engineer Petty Cash accounts exist in Zoho Books
+        $count += $this->syncPettyCashAccounts();
+
+        // 2. Retry queued or failed sync logs
+        $pendingLogs = ZohoSyncLog::whereIn('status', ['queued', 'failed'])->get();
         foreach ($pendingLogs as $log) {
             $this->retrySync($log);
             $count++;
         }
 
-        // Also sync any projects/invoices/expenses not yet in Zoho
+        // 3. Sync Projects (excluding demo placeholders if now connected to live Zoho)
         $unsyncedProjects = Project::where('status', '!=', 'popending')
-            ->whereNull('zoho_project_id')
-            ->take(5)
+            ->where(function ($q) {
+                $q->whereNull('zoho_project_id');
+                if (! $this->isMock) {
+                    $q->orWhere('zoho_project_id', 'like', 'zh_prj_%');
+                }
+            })
+            ->take(25)
             ->get();
         foreach ($unsyncedProjects as $p) {
             $this->syncProject($p);
             $count++;
         }
 
-        $unsyncedInvoices = Invoice::whereNotIn('status', ['draft', 'void'])
-            ->whereNull('zoho_invoice_id')
-            ->take(5)
+        // 4. Sync Approved Petty Cash Transfers (Transfer Fund)
+        $unsyncedTransfers = Transfer::where('status', 'approved')
+            ->where(function ($q) {
+                $q->whereNull('zoho_transfer_id');
+                if (! $this->isMock) {
+                    $q->orWhere('zoho_transfer_id', 'like', 'zh_trf_%');
+                }
+            })
+            ->take(25)
             ->get();
-        foreach ($unsyncedInvoices as $inv) {
-            $this->syncInvoice($inv);
+        foreach ($unsyncedTransfers as $trf) {
+            $this->syncTransfer($trf);
             $count++;
         }
 
+        // 5. Sync Approved Expenses (Petty Cash & Company Card)
         $unsyncedExpenses = Expense::where('status', 'approved')
-            ->whereNull('zoho_expense_id')
-            ->take(5)
+            ->where(function ($q) {
+                $q->whereNull('zoho_expense_id');
+                if (! $this->isMock) {
+                    $q->orWhere('zoho_expense_id', 'like', 'zh_exp_%');
+                }
+            })
+            ->take(25)
             ->get();
         foreach ($unsyncedExpenses as $exp) {
             $this->syncExpense($exp);
+            $count++;
+        }
+
+        // 6. Sync Tax Invoices
+        $unsyncedInvoices = Invoice::whereNotIn('status', ['draft', 'void'])
+            ->where(function ($q) {
+                $q->whereNull('zoho_invoice_id');
+                if (! $this->isMock) {
+                    $q->orWhere('zoho_invoice_id', 'like', 'zh_inv_%');
+                }
+            })
+            ->take(25)
+            ->get();
+        foreach ($unsyncedInvoices as $inv) {
+            $this->syncInvoice($inv);
             $count++;
         }
 
@@ -398,12 +1270,18 @@ class ZohoService
         $allLogs = ZohoSyncLog::all();
         $lastSync = ZohoSyncLog::where('status', 'synced')->latest('synced_at')->first();
         $engineersCount = User::where('role_name', 'engineer')->count();
+        $conn = $this->activeConnection();
 
         return [
-            'connected' => true,
+            'connected' => $this->isConnected(),
             'is_mock' => $this->isMock,
-            'organization_name' => 'Rich Mount Contracting LLC',
-            'organization_id' => $this->organizationId,
+            'has_oauth_connection' => (bool) ($conn && $conn->hasTokens()),
+            'client_id' => $this->getEffectiveClientId(),
+            'has_client_secret' => $this->getEffectiveClientSecret() !== '' && ! str_contains(strtolower($this->getEffectiveClientSecret()), 'demo'),
+            'organization_name' => $conn?->organization_name ?: 'Rich Mount Contracting LLC',
+            'organization_id' => $this->getEffectiveOrganizationId(),
+            'organizations' => $conn?->organizations ?? [],
+            'api_domain' => $conn?->api_domain ?? 'https://www.zohoapis.com',
             'last_sync' => $lastSync?->synced_at,
             'synced_count' => $allLogs->where('status', 'synced')->count(),
             'pending_count' => $allLogs->whereIn('status', ['queued', 'syncing'])->count(),

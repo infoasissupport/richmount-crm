@@ -41,6 +41,8 @@ class TransferService
                 if ($transfer->from_user_id && $transfer->fromUser?->isEngineer()) {
                     $transfer->fromUser->decrement('cash_balance', $transfer->amount);
                 }
+
+                \App\Jobs\SyncTransferToZohoJob::dispatch($transfer);
             }
 
             AuditService::log('created', $transfer, "Initiated internal transfer {$transfer->transfer_number} of AED {$transfer->amount}");
@@ -72,6 +74,8 @@ class TransferService
             }
 
             AuditService::log('approved', $transfer, "Approved transfer {$transfer->transfer_number} of AED {$transfer->amount}");
+
+            \App\Jobs\SyncTransferToZohoJob::dispatch($transfer);
 
             return $transfer;
         });

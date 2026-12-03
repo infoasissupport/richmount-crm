@@ -69,6 +69,10 @@ class ExpenseService
             return $expense;
         });
 
+        if (! empty($expense->vendor_name)) {
+            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id);
+        }
+
         if ($expense->status === 'approved') {
             ZohoService::dispatchEntitySync(\App\Jobs\SyncExpenseToZohoJob::class, $expense);
         }
@@ -81,7 +85,7 @@ class ExpenseService
      */
     public function updateExpense(Expense $expense, array $data, User $editor): Expense
     {
-        return DB::transaction(function () use ($expense, $data, $editor) {
+        $expense = DB::transaction(function () use ($expense, $data, $editor) {
             $subtotal = (float) $data['subtotal'];
             $vatRate = (float) ($data['vat_rate'] ?? $expense->vat_rate ?? 0.05);
             $vatAmount = round($subtotal * $vatRate, 2);
@@ -92,6 +96,7 @@ class ExpenseService
                 'project_id' => $data['project_id'] ?? null,
                 'category' => $data['category'],
                 'vendor_name' => $data['vendor_name'] ?? null,
+                'vendor_trn' => $data['vendor_trn'] ?? $expense->vendor_trn,
                 'bill_number' => $data['bill_number'] ?? null,
                 'date' => $data['date'] ?? $expense->date,
                 'type' => $type,
@@ -109,6 +114,12 @@ class ExpenseService
 
             return $expense;
         });
+
+        if (! empty($expense->vendor_name)) {
+            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id);
+        }
+
+        return $expense;
     }
 
     /**

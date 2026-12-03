@@ -180,13 +180,26 @@ class ExpenseController extends Controller
     {
         $data = $request->validated();
 
+        $decodedOcr = null;
+        if (! empty($data['ocr_data']) && is_string($data['ocr_data'])) {
+            $parsed = json_decode($data['ocr_data'], true);
+            if (is_array($parsed)) {
+                $decodedOcr = $parsed;
+            }
+        }
+
         if ($request->hasFile('receipt')) {
             $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
-            $data['ocr_data'] = [
+            $data['ocr_data'] = array_merge($decodedOcr ?? [
                 'merchant' => $data['vendor_name'] ?? 'Vendor',
                 'amount' => $data['subtotal'],
+            ], [
                 'scanned_at' => now()->toIso8601String(),
-            ];
+            ]);
+        } elseif ($decodedOcr !== null) {
+            $data['ocr_data'] = $decodedOcr;
+        } else {
+            unset($data['ocr_data']);
         }
 
         $expense = $this->expenseService->updateExpense($expense, $data, $request->user());

@@ -19,8 +19,9 @@
             </button>
         </div>
 
-        <form action="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" id="expenseForm">
+        <form action="{{ route('expenses.store') }}" data-store-url="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" id="expenseForm">
             @csrf
+            <input type="hidden" name="_method" id="expMethod" value="PUT" disabled>
             <input type="hidden" id="expVendorTrn" name="vendor_trn" value="">
             <input type="hidden" id="expOcrData" name="ocr_data" value="">
             <div class="modal-body">
@@ -129,6 +130,7 @@
                                 Scan Receipt
                             </button>
                         </div>
+                        <span class="hint" id="expReceiptCurrent" hidden></span>
                         <span class="hint" id="expReceiptHint">Upload a receipt image or PDF — fields auto-fill automatically when scanned.</span>
                     </div>
 
@@ -227,6 +229,8 @@
     function openEditExpenseModal(expense) {
         const form = document.getElementById('expenseForm');
         form.reset();
+        resetOcrUi();
+        form.querySelectorAll('.ocr-filled').forEach(el => el.classList.remove('ocr-filled'));
         setExpenseFormMode(expense);
 
         document.getElementById('expCat').value = expense.category;
@@ -240,10 +244,15 @@
         setSelectValue(document.getElementById('expCompanyCard'), expense.company_card_id, expense.company_card_label);
 
         document.getElementById('expVendor').value = expense.vendor_name || '';
+        document.getElementById('expVendorTrn').value = expense.vendor_trn || '';
         document.getElementById('expSubtotal').value = expense.subtotal;
+        if (document.getElementById('expVatRate') && expense.vat_rate !== undefined && expense.vat_rate !== null) {
+            document.getElementById('expVatRate').value = Number(expense.vat_rate) === 0 ? '0' : '0.05';
+        }
         document.getElementById('expDate').value = expense.date;
         document.getElementById('expBillNumber').value = expense.bill_number || '';
         document.getElementById('expDesc').value = expense.description || '';
+        updateExpenseAmountSummary();
 
         const expenseModal = document.getElementById('expenseModal');
         expenseModal.classList.add('open');
@@ -262,6 +271,10 @@
             syncFuelVehicleField();
             syncCompanyCardField();
         }
+
+        resetOcrUi();
+        document.getElementById('expenseForm')?.querySelectorAll('.ocr-filled').forEach(el => el.classList.remove('ocr-filled'));
+        updateExpenseAmountSummary();
 
         if (projectSelect && projectId) {
             projectSelect.value = projectId;

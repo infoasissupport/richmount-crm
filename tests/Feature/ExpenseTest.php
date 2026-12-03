@@ -361,6 +361,9 @@ TXT;
         $page = $this->get('/expenses');
         $page->assertOk();
         $page->assertSee('data-receipt-scan-url="' . route('expenses.scan') . '"', false);
+        $page->assertSee('data-store-url="' . route('expenses.store') . '"', false);
+        $page->assertSee('id="expMethod"', false);
+        $page->assertSee('id="expReceiptCurrent"', false);
 
         $vehicle = \App\Models\Vehicle::create([
             'name' => 'Fuel Van',

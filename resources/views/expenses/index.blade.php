@@ -12,7 +12,6 @@
 <section class="page-head" id="pageHead">
     <div>
         <h1>Expenses</h1>
-        <p class="sub">Cash in hand, cash and card expenses, internal transfers and customer cash payments.</p>
     </div>
     <div class="page-actions">
         @can('transfers.create')
@@ -93,106 +92,134 @@
         </div>
     </section>
 
-    {{-- Expense History Table with Status Tabs --}}
+    {{-- Expense History: same layout as the dashboard's Recent Leads table (search + icon filters, avatar cells, cards on mobile) --}}
     <section class="card" id="expensesTable">
-        <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-receipt"/></svg>
-                </span>
-                Expense History
-            </h2>
+        <header class="card-head recent-head">
+            <h2>Expense History</h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ route('expenses.index') }}" id="expenseFilterForm" class="recent-filters">
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="search" id="expenseSearch" placeholder="Search by expense no, vendor, engineer..." aria-label="Search expenses" value="{{ request('search') }}" onchange="document.getElementById('expenseFilterForm').submit()">
+                    </label>
 
-            <div class="card-actions">
-                <form method="GET" action="{{ route('expenses.index') }}" style="display: flex; gap: 8px;">
-                    <input type="hidden" name="tab" value="{{ $tab }}">
-                    <input class="input sm" type="search" name="search" placeholder="Search expenses..." value="{{ request('search') }}" style="width: 220px;">
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="tab" id="expenseTab" aria-label="Filter expenses" onchange="document.getElementById('expenseFilterForm').submit()">
+                            @foreach([
+                                'all' => 'All Expenses',
+                                'pending' => 'Pending',
+                                'approved' => 'Approved / Cleared',
+                                'rejected' => 'Rejected',
+                                'cash' => 'Cash Only',
+                                'card' => 'Card Only',
+                            ] as $tKey => $tLabel)
+                                <option value="{{ $tKey }}" {{ $tab === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
+                            @endforeach
+                        </select>
+                    </span>
                 </form>
             </div>
         </header>
 
-        {{-- Tabs --}}
-        <div class="table-tabs" style="display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding: 0 16px 8px 16px; margin-bottom: 12px; overflow-x: auto;">
-            @php
-                $expenseTabs = [
-                    'all' => 'All',
-                    'cash' => 'Cash',
-                    'card' => 'Card',
-                    'pending' => 'Pending',
-                    'approved' => 'Approved / Cleared',
-                    'rejected' => 'Rejected',
-                ];
-            @endphp
-            @foreach($expenseTabs as $tKey => $tLabel)
-                <a href="{{ route('expenses.index', ['tab' => $tKey, 'search' => request('search')]) }}"
-                   class="tab-link {{ $tab === $tKey ? 'active' : '' }}"
-                   style="padding: 6px 14px; font-size: 11.5px; border-radius: 6px; text-decoration: none; color: {{ $tab === $tKey ? '#fff' : 'var(--text)' }}; background: {{ $tab === $tKey ? 'var(--primary)' : 'var(--bg-subtle)' }}; font-weight: 500;">
-                    {{ $tLabel }}
-                </a>
-            @endforeach
-        </div>
+        @php
+            $initials = fn ($name) => \App\Support\Avatar::initials($name);
+            $avTone = fn ($name) => \App\Support\Avatar::tone($name);
+        @endphp
 
         <div class="table-wrap">
-            <table class="table" style="font-size: 11.5px;">
+            <table class="table cards" id="expenseHistoryTable">
                 <thead>
                     <tr>
+                        <th>Sl No</th>
                         <th>Exp No</th>
-                        <th>Date</th>
-                        <th>User / Engineer</th>
+                        <th>Submitted By</th>
                         <th>Project</th>
-                        <th>Category</th>
                         <th>Vendor</th>
                         <th>Type</th>
-                        <th>Vehicle</th>
                         <th class="num">Amount (AED)</th>
                         <th>Status</th>
-                        <th>Receipt</th>
+                        <th>
+                            Date
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+                        </th>
+                        <th class="ta-c">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($expenses as $exp)
-                        <tr>
-                            <td class="strong">{{ $exp->expense_number }}</td>
-                            <td>{{ $exp->date->format('d M Y') }}</td>
-                            <td><b>{{ $exp->user->name }}</b></td>
-                            <td>
-                                @if($exp->project)
-                                    <a href="{{ route('projects.show', $exp->project) }}" style="color: var(--primary); text-decoration: none;">
-                                        {{ $exp->project->project_number }}
-                                    </a>
-                                @else
-                                    <span style="color: var(--muted);">General / Overhead</span>
-                                @endif
+                        @php
+                            $canEditExpense = auth()->user()->can('update', $exp);
+                            $receiptUrl = $exp->receipt_file ? asset('storage/' . $exp->receipt_file) : null;
+                        @endphp
+                        <tr @if($canEditExpense) class="clickable" title="Click to edit {{ $exp->expense_number }}" data-expense='@json($exp->editPayload())' @endif>
+                            <td class="dt-no" data-label="Sl No">{{ $loop->iteration + ($expenses->currentPage() - 1) * $expenses->perPage() }}</td>
+                            <td class="strong" data-label="">{{ $exp->expense_number }}</td>
+                            <td data-label="Submitted By">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ $avTone($exp->user->name) }}" aria-hidden="true">{{ $initials($exp->user->name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $exp->user->name }}
+                                        <small>{{ $exp->branch?->name ?? '—' }}</small>
+                                    </span>
+                                </span>
                             </td>
-                            <td><span class="pill pill-gray">{{ ucfirst($exp->category) }}</span></td>
-                            <td>{{ $exp->vendor_name ?: '&mdash;' }}</td>
-                            <td>
-                                <span class="pill pill-{{ $exp->type === 'cash' ? 'blue' : 'purple' }}">
+                            <td data-label="Project">
+                                <span class="cell-text">
+                                    @if($exp->project)
+                                        <a href="{{ route('projects.show', $exp->project) }}" class="rl-link">{{ $exp->project->project_number }}</a>
+                                    @else
+                                        <span style="color: var(--muted);">General / Overhead</span>
+                                    @endif
+                                    <small>{{ ucfirst($exp->category) }}{{ $exp->vehicle ? ' · ' . $exp->vehicle->registration_number : '' }}</small>
+                                </span>
+                            </td>
+                            <td data-label="Vendor" title="{{ $exp->description }}">
+                                <span class="cell-text">
+                                    {{ $exp->vendor_name ?: '—' }}
+                                    @if($exp->bill_number)<small>Ref {{ $exp->bill_number }}</small>@endif
+                                </span>
+                            </td>
+                            <td data-label="Type">
+                                <span class="pill pill-{{ $exp->type === 'cash' ? 'blue' : 'purple' }} src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $exp->type === 'cash' ? 'wallet' : 'credit-card' }}"/></svg>
                                     {{ ucfirst($exp->type) }}
                                 </span>
                             </td>
-                            <td>{{ $exp->vehicle?->registration_number ?? '—' }}</td>
-                            <td class="num"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
-                            <td>
-                                <span class="pill pill-{{ $exp->statusTone() }}" title="{{ $exp->rejection_reason }}">
-                                    <i></i>{{ ucfirst($exp->status) }}
+                            <td class="num" data-label="Amount (AED)">
+                                <b>{{ number_format($exp->grand_total, 2) }}</b>
+                            </td>
+                            <td data-label="Status">
+                                <span class="pill pill-{{ $exp->statusTone() }}" title="{{ $exp->rejection_reason }}"><i></i>{{ ucfirst($exp->status) }}</span>
+                            </td>
+                            <td data-label="Date">
+                                <span class="cell-date">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                    {{ $exp->date->format('d M Y') }}
                                 </span>
                             </td>
-                            <td>
-                                @if($exp->receipt_file)
-                                    <a class="pill pill-gray" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" style="text-decoration:none;">
-                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                                        Receipt
-                                    </a>
-                                @else
-                                    <span style="color: var(--muted);">&mdash;</span>
-                                @endif
+                            <td class="ta-c cell-act">
+                                <span class="row-actions">
+                                    @if($receiptUrl)
+                                        <a href="{{ $receiptUrl }}" target="_blank" class="act view" title="View Receipt" aria-label="View receipt for {{ $exp->expense_number }}">
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                        </a>
+                                    @endif
+                                    @if($canEditExpense)
+                                        <button type="button" class="act edit" title="Edit Expense" aria-label="Edit {{ $exp->expense_number }}" data-edit-expense>
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                                        </button>
+                                    @endif
+                                    @if(!$receiptUrl && !$canEditExpense)
+                                        <span style="color: var(--muted);">—</span>
+                                    @endif
+                                </span>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="11" style="text-align: center; color: var(--muted); padding: 25px;">
-                                No expenses found for this selection.
+                            <td class="empty" colspan="10" style="padding: 24px; text-align: center; color: var(--muted);">
+                                {{ request('search') || $tab !== 'all' ? 'No expenses match your search criteria.' : 'No expenses recorded yet.' }}
                             </td>
                         </tr>
                     @endforelse
@@ -200,6 +227,7 @@
             </table>
         </div>
 
+        {{-- outside the scrolling table box, so it stays pinned under the rows --}}
         @if($expenses->total() > 0)
             {{ $expenses->withQueryString()->links() }}
         @endif
@@ -222,9 +250,6 @@
             @endcan
         </header>
 
-        <p class="lock-note" style="margin: 0 16px 12px 16px; font-size: 11.5px; color: var(--muted);">
-            Create Transfer &rarr; Pending &rarr; Accountant Approval &rarr; Approved &rarr; Cash in Hand updated. Submitted transfers can only be edited by the Accountant.
-        </p>
 
         <div class="table-wrap">
             <table class="table" style="font-size: 11.5px;">
@@ -300,9 +325,6 @@
                     Cash in Hand by Engineer
                 </h2>
             </header>
-            <p class="lock-note" style="margin: 0 16px 10px 16px; font-size: 11px; color: var(--muted);">
-                Opening cash + transfers in − cash expenses. Click view for the ledger.
-            </p>
 
             <div class="table-wrap">
                 <table class="table" style="font-size: 11.5px;">
@@ -528,6 +550,15 @@
 </div>
 
 <script>
+    // Expense History: clicking an editable row (or its pencil button) opens the shared Edit Expense popup
+    document.getElementById('expenseHistoryTable')?.addEventListener('click', function (event) {
+        const row = event.target.closest('tr[data-expense]');
+        if (!row) return;
+        const isEditButton = event.target.closest('[data-edit-expense]');
+        if (!isEditButton && event.target.closest('a, button, form, input, select, textarea')) return;
+        openEditExpenseModal(JSON.parse(row.dataset.expense));
+    });
+
     function openTransferModal() {
         document.getElementById('transferModal').style.display = 'grid';
     }

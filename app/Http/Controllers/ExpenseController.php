@@ -38,7 +38,7 @@ class ExpenseController extends Controller
 
         // 1. Expenses Query
         $expensesQuery = Expense::accessibleBy($user)
-            ->with(['project', 'branch', 'user', 'vehicle'])
+            ->with(['project', 'branch', 'user', 'vehicle', 'companyCard'])
             ->when($tab === 'cash', fn($q) => $q->where('type', 'cash'))
             ->when($tab === 'card', fn($q) => $q->where('type', 'card'))
             ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn($q) => $q->where('status', $tab))

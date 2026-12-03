@@ -92,6 +92,7 @@ class ExpenseService
                 'project_id' => $data['project_id'] ?? null,
                 'category' => $data['category'],
                 'vendor_name' => $data['vendor_name'] ?? null,
+                'vendor_trn' => $data['vendor_trn'] ?? $expense->vendor_trn,
                 'bill_number' => $data['bill_number'] ?? null,
                 'date' => $data['date'] ?? $expense->date,
                 'type' => $type,

@@ -12,7 +12,6 @@
 <section class="page-head" id="pageHead">
     <div>
         <h1>Finance & Approval Feed</h1>
-        <p class="sub">Central review hub for engineer petty cash expenses, internal transfers, and billing overview.</p>
     </div>
     <div class="page-actions">
         <a class="btn btn-ghost" href="{{ route('expenses.index') }}">
@@ -34,46 +33,26 @@
 
 <div class="dash-scroll">
     {{-- Financial KPIs --}}
-    <section class="kpi-grid four" id="kpis" aria-label="Key figures">
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon" style="background: rgba(234, 88, 12, 0.12); color: #ea580c;">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                </span>
-            </span>
+    <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
+        <div class="kpi static" style="--kpi-c: var(--amber); --kpi-soft: var(--amber-soft);">
             <span class="kpi-value">{{ $kpis['pending_approvals'] }}</span>
             <span class="kpi-label">Pending Approvals</span>
             <span class="kpi-note">Expenses & Transfers awaiting action</span>
         </div>
 
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg>
-                </span>
-            </span>
+        <div class="kpi static" style="--kpi-c: var(--primary); --kpi-soft: var(--primary-soft);">
             <span class="kpi-value">AED {{ number_format($kpis['total_expenses'], 2) }}</span>
             <span class="kpi-label">Total Cleared Expenses</span>
             <span class="kpi-note">Approved petty cash & card costs</span>
         </div>
 
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon" style="background: rgba(16, 185, 129, 0.12); color: #10b981;">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                </span>
-            </span>
+        <div class="kpi static" style="--kpi-c: var(--green); --kpi-soft: var(--green-soft);">
             <span class="kpi-value">AED {{ number_format($kpis['total_invoiced'], 2) }}</span>
             <span class="kpi-label">Total Invoiced</span>
             <span class="kpi-note">Sent & paid client invoices</span>
         </div>
 
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon" style="background: rgba(59, 130, 246, 0.12); color: #3b82f6;">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                </span>
-            </span>
+        <div class="kpi static" style="--kpi-c: var(--blue); --kpi-soft: var(--blue-soft);">
             <span class="kpi-value">{{ $kpis['awaiting_activation'] }}</span>
             <span class="kpi-label">Awaiting PO Activation</span>
             <span class="kpi-note">Won quotes pending PO recording</span>

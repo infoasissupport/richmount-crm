@@ -21,20 +21,6 @@
         </button>
         @endcan
 
-        @can('payments.create')
-        <button class="btn btn-ghost" type="button" onclick="openCustomerPaymentModal()">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-            Customer Payment
-        </button>
-        @endcan
-
-        @can('expenses.approve')
-        <a class="btn btn-ghost" href="{{ route('vehicles.index') }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
-            Manage Vehicles
-        </a>
-        @endcan
-
         @can('expenses.create')
         <button class="btn btn-primary" type="button" onclick="openExpenseModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
@@ -46,46 +32,26 @@
 
 <div class="dash-scroll">
     {{-- Key Figures --}}
-    <section class="kpi-grid four" id="kpis" aria-label="Key figures">
+    <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($kpis['cash_in_hand'], 2) }}</span>
             <span class="kpi-label">Cash in Hand</span>
             <span class="kpi-note">Across all engineers</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($kpis['cash_expense'], 2) }}</span>
             <span class="kpi-label">Cash Expenses</span>
             <span class="kpi-note">Petty cash spent</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-credit-card"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($kpis['card_expense'], 2) }}</span>
             <span class="kpi-label">Card Expenses</span>
             <span class="kpi-note">Company cards</span>
         </div>
 
         <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
-                </span>
-            </span>
             <span class="kpi-value">AED {{ number_format($kpis['transfers'], 2) }}</span>
             <span class="kpi-label">Total Transfers</span>
             <span class="kpi-note">Accountant float disbursed</span>
@@ -152,7 +118,7 @@
                             $canEditExpense = auth()->user()->can('update', $exp);
                             $receiptUrl = $exp->receipt_file ? asset('storage/' . $exp->receipt_file) : null;
                         @endphp
-                        <tr @if($canEditExpense) class="clickable" title="Click to edit {{ $exp->expense_number }}" data-expense='@json($exp->editPayload())' @endif>
+                        <tr class="clickable" title="Click to {{ $canEditExpense ? 'edit' : 'view' }} {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' @if($canEditExpense) data-expense='@json($exp->editPayload())' @endif>
                             <td class="dt-no" data-label="Sl No">{{ $loop->iteration + ($expenses->currentPage() - 1) * $expenses->perPage() }}</td>
                             <td class="strong" data-label="">{{ $exp->expense_number }}</td>
                             <td data-label="Submitted By">
@@ -200,18 +166,18 @@
                             </td>
                             <td class="ta-c cell-act">
                                 <span class="row-actions">
-                                    @if($receiptUrl)
-                                        <a href="{{ $receiptUrl }}" target="_blank" class="act view" title="View Receipt" aria-label="View receipt for {{ $exp->expense_number }}">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                        </a>
-                                    @endif
+                                    <button type="button" class="act view" title="View Expense" aria-label="View {{ $exp->expense_number }}" data-view-expense>
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                    </button>
                                     @if($canEditExpense)
                                         <button type="button" class="act edit" title="Edit Expense" aria-label="Edit {{ $exp->expense_number }}" data-edit-expense>
                                             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                         </button>
                                     @endif
-                                    @if(!$receiptUrl && !$canEditExpense)
-                                        <span style="color: var(--muted);">—</span>
+                                    @if($receiptUrl)
+                                        <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                                        </a>
                                     @endif
                                 </span>
                             </td>
@@ -313,8 +279,8 @@
         </div>
     </section>
 
-    {{-- Two-col grid: Left (Cash in Hand by Engineer), Right (Customer Payments) --}}
-    <div class="two-col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+    {{-- Cash in Hand by Engineer (full width) --}}
+    <div>
         {{-- Cash in Hand by Engineer --}}
         <section class="card" id="cashTable">
             <header class="card-head">
@@ -351,52 +317,6 @@
                                 </td>
                             </tr>
                         @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        {{-- Customer Payments Received --}}
-        <section class="card" id="paymentsTable">
-            <header class="card-head">
-                <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg>
-                    </span>
-                    Customer Payments
-                </h2>
-            </header>
-
-            <div class="table-wrap">
-                <table class="table" style="font-size: 11.5px;">
-                    <thead>
-                        <tr>
-                            <th>Ref</th>
-                            <th>Date</th>
-                            <th>Customer / Project</th>
-                            <th>Method</th>
-                            <th class="num">Amount (AED)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($payments as $pay)
-                            <tr>
-                                <td class="strong">{{ $pay->payment_reference }}</td>
-                                <td>{{ $pay->payment_date->format('d M Y') }}</td>
-                                <td>
-                                    <b>{{ $pay->invoice?->client_name ?? 'Client' }}</b><br>
-                                    <small style="color: var(--muted);">{{ $pay->invoice?->project?->project_number }}</small>
-                                </td>
-                                <td>{{ ucfirst(str_replace('_', ' ', $pay->payment_method)) }}</td>
-                                <td class="num"><b>{{ number_format($pay->amount, 2) }}</b></td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="5" style="text-align: center; color: var(--muted); padding: 20px;">
-                                    No customer payments recorded in this period.
-                                </td>
-                            </tr>
-                        @endforelse
                     </tbody>
                 </table>
             </div>
@@ -510,6 +430,32 @@
     </div>
 </div>
 
+{{-- View Expense Modal (read-only details, filled by openExpenseViewModal) --}}
+<div class="modal-wrap" id="expenseViewModal" style="display: none;" onclick="if(event.target === this) closeExpenseViewModal()">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="expenseViewTitle">
+        <div class="modal-head">
+            <div class="exp-view-head">
+                <h3 id="expenseViewTitle">Expense</h3>
+                <span id="expenseViewStatus" class="pill"></span>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeExpenseViewModal()" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <div class="modal-body">
+            <p id="expenseViewReason" class="exp-view-reason" hidden></p>
+            <div id="expenseViewSections"></div>
+        </div>
+        <div class="modal-foot">
+            <a id="expenseViewAttachment" class="btn btn-ghost" href="#" target="_blank" rel="noopener" hidden>
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                View Attachment
+            </a>
+            <button class="btn btn-primary" type="button" onclick="closeExpenseViewModal()">Close</button>
+        </div>
+    </div>
+</div>
+
 {{-- Engineer Cash Ledger Modal --}}
 <div class="modal-wrap" id="ledgerModal" style="display: none;">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="ledgerModalTitle">
@@ -551,13 +497,99 @@
 
 <script>
     // Expense History: clicking an editable row (or its pencil button) opens the shared Edit Expense popup
+    // Expense History: View button → details popup, Edit button → edit popup,
+    // clicking anywhere else on the row → edit when the expense can still be edited, otherwise view.
     document.getElementById('expenseHistoryTable')?.addEventListener('click', function (event) {
-        const row = event.target.closest('tr[data-expense]');
+        const row = event.target.closest('tr[data-expense-view]');
         if (!row) return;
-        const isEditButton = event.target.closest('[data-edit-expense]');
-        if (!isEditButton && event.target.closest('a, button, form, input, select, textarea')) return;
-        openEditExpenseModal(JSON.parse(row.dataset.expense));
+        if (event.target.closest('[data-view-expense]')) { openExpenseViewModal(row); return; }
+        if (event.target.closest('[data-edit-expense]')) { openEditExpenseModal(JSON.parse(row.dataset.expense)); return; }
+        if (event.target.closest('a, button, form, input, select, textarea')) return;
+        if (row.dataset.expense) openEditExpenseModal(JSON.parse(row.dataset.expense));
+        else openExpenseViewModal(row);
     });
+
+    // Fills the read-only View Expense popup (textContent only — values come from the database).
+    function openExpenseViewModal(row) {
+        const data = JSON.parse(row.dataset.expenseView);
+        const el = (tag, cls, text) => {
+            const node = document.createElement(tag);
+            if (cls) node.className = cls;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+        };
+
+        document.getElementById('expenseViewTitle').textContent = data.expense_number;
+        const status = document.getElementById('expenseViewStatus');
+        status.className = 'pill pill-' + data.status_tone;
+        status.replaceChildren(el('i'), document.createTextNode(data.status));
+
+        const reason = document.getElementById('expenseViewReason');
+        reason.hidden = !data.rejection_reason;
+        reason.textContent = data.rejection_reason ? 'Rejected: ' + data.rejection_reason : '';
+
+        const body = document.getElementById('expenseViewSections');
+        body.replaceChildren();
+        Object.entries(data.sections || {}).forEach(([title, rows]) => {
+            const section = el('div', 'exp-view-sec');
+            section.appendChild(el('div', 'form-sec', title));
+            const grid = el('dl', 'exp-view-grid');
+            rows.forEach(([label, value]) => {
+                const item = el('div', 'exp-view-item');
+                item.appendChild(el('dt', null, label));
+                item.appendChild(el('dd', null, value));
+                grid.appendChild(item);
+            });
+            section.appendChild(grid);
+            body.appendChild(section);
+        });
+
+        if (data.items && data.items.length) {
+            const section = el('div', 'exp-view-sec');
+            section.appendChild(el('div', 'form-sec', 'Line Items'));
+            const wrap = el('div', 'exp-view-items');
+            const table = el('table', 'table');
+            const head = el('tr');
+            ['Description', 'Qty', 'Rate', 'Gross', 'VAT', 'Amount'].forEach((h, i) => head.appendChild(el('th', i ? 'num' : null, h)));
+            table.appendChild(el('thead')).appendChild(head);
+            const tbody = table.appendChild(el('tbody'));
+            data.items.forEach(item => {
+                const tr = el('tr');
+                tr.appendChild(el('td', null, item.description));
+                [item.quantity, item.rate, item.gross, item.vat, item.amount].forEach(v => tr.appendChild(el('td', 'num', v)));
+                tbody.appendChild(tr);
+            });
+            wrap.appendChild(table);
+            section.appendChild(wrap);
+            body.appendChild(section);
+        }
+
+        const totals = el('div', 'exp-view-totals');
+        [['Subtotal', data.totals.subtotal], [data.totals.vat_label, data.totals.vat], ['Total', data.totals.total]].forEach(([label, value], i) => {
+            const line = el('div', i === 2 ? 'grand' : null);
+            line.appendChild(el('span', null, label));
+            line.appendChild(el('b', null, value));
+            totals.appendChild(line);
+        });
+        body.appendChild(totals);
+
+        if (data.description) {
+            const section = el('div', 'exp-view-sec');
+            section.appendChild(el('div', 'form-sec', 'Notes'));
+            section.appendChild(el('p', 'exp-view-note', data.description));
+            body.appendChild(section);
+        }
+
+        const attach = document.getElementById('expenseViewAttachment');
+        attach.hidden = !data.receipt_url;
+        if (data.receipt_url) attach.href = data.receipt_url;
+
+        document.getElementById('expenseViewModal').style.display = 'grid';
+    }
+
+    function closeExpenseViewModal() {
+        document.getElementById('expenseViewModal').style.display = 'none';
+    }
 
     function openTransferModal() {
         document.getElementById('transferModal').style.display = 'grid';

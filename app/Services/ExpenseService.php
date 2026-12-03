@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ExpenseService
 {
@@ -15,10 +16,17 @@ class ExpenseService
     public function createExpense(array $data, User $author): Expense
     {
         $expense = DB::transaction(function () use ($data, $author) {
-            $subtotal = (float) ($data['subtotal'] ?? 0);
             $vatRate = (float) ($data['vat_rate'] ?? 0.05);
-            $vatAmount = (float) ($data['vat_amount'] ?? round($subtotal * $vatRate, 2));
-            $grandTotal = (float) ($data['grand_total'] ?? ($subtotal + $vatAmount));
+            $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
+
+            if ($lines) {
+                // invoice lines are the source of truth for the totals
+                [$subtotal, $vatAmount, $grandTotal] = $this->sumLineItems($lines);
+            } else {
+                $subtotal = $this->requirePositiveSubtotal($data);
+                $vatAmount = (float) ($data['vat_amount'] ?? round($subtotal * $vatRate, 2));
+                $grandTotal = (float) ($data['grand_total'] ?? ($subtotal + $vatAmount));
+            }
 
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
             $status = $isAccountant && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
@@ -32,7 +40,11 @@ class ExpenseService
                 'category' => $data['category'] ?? 'materials',
                 'vendor_name' => $data['vendor_name'] ?? null,
                 'vendor_trn' => $data['vendor_trn'] ?? null,
+                'vendor_address' => $data['vendor_address'] ?? null,
                 'bill_number' => $data['bill_number'] ?? null,
+                'lpo_number' => $data['lpo_number'] ?? null,
+                'payment_terms' => $data['payment_terms'] ?? null,
+                'job_reference' => $data['job_reference'] ?? null,
                 'date' => $data['date'] ?? now()->toDateString(),
                 'type' => $data['type'] ?? 'cash',
                 'company_card_id' => ($data['type'] ?? 'cash') === 'card' ? ($data['company_card_id'] ?? null) : null,
@@ -47,6 +59,8 @@ class ExpenseService
                 'approved_by_id' => $status === 'approved' ? $author->id : null,
                 'approved_at' => $status === 'approved' ? now() : null,
             ]);
+
+            $expense->items()->createMany($lines);
 
             // If auto-approved and paid via cash, decrement user's cash balance
             if ($status === 'approved' && $expense->type === 'cash') {
@@ -81,14 +95,83 @@ class ExpenseService
     }
 
     /**
+     * Turn submitted invoice lines into stored rows: blank rows are dropped,
+     * gross = qty × rate, VAT = gross × the expense VAT rate, amount = gross + VAT.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildLineItems(array $items, float $vatRate): array
+    {
+        $lines = [];
+
+        foreach (array_values($items) as $item) {
+            $description = trim((string) ($item['description'] ?? ''));
+            $rate = (float) ($item['rate'] ?? 0);
+            if ($description === '' && $rate <= 0) {
+                continue;
+            }
+
+            $quantity = (float) ($item['quantity'] ?? 1) ?: 1.0;
+            $gross = round($quantity * $rate, 2);
+            $vat = round($gross * $vatRate, 2);
+
+            $lines[] = [
+                'description' => $description !== '' ? $description : 'Item',
+                'quantity' => $quantity,
+                'rate' => $rate,
+                'gross' => $gross,
+                'vat_amount' => $vat,
+                'amount' => $gross + $vat,
+                'sort_order' => count($lines),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array{0: float, 1: float, 2: float} subtotal, VAT, grand total
+     */
+    protected function sumLineItems(array $lines): array
+    {
+        $subtotal = round(array_sum(array_column($lines, 'gross')), 2);
+        $vat = round(array_sum(array_column($lines, 'vat_amount')), 2);
+
+        if ($subtotal <= 0) {
+            throw ValidationException::withMessages(['items' => 'The line items must add up to more than AED 0.00.']);
+        }
+
+        return [$subtotal, $vat, round($subtotal + $vat, 2)];
+    }
+
+    protected function requirePositiveSubtotal(array $data): float
+    {
+        $subtotal = (float) ($data['subtotal'] ?? 0);
+        if ($subtotal <= 0) {
+            throw ValidationException::withMessages(['subtotal' => 'Enter the amount or add at least one line item.']);
+        }
+
+        return $subtotal;
+    }
+
+    /**
      * Update a pending expense. Totals are recalculated from the new subtotal.
      */
     public function updateExpense(Expense $expense, array $data, User $editor): Expense
     {
         $expense = DB::transaction(function () use ($expense, $data, $editor) {
-            $subtotal = (float) $data['subtotal'];
             $vatRate = (float) ($data['vat_rate'] ?? $expense->vat_rate ?? 0.05);
-            $vatAmount = round($subtotal * $vatRate, 2);
+            $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
+
+            if ($lines) {
+                [$subtotal, $vatAmount, $grandTotal] = $this->sumLineItems($lines);
+            } else {
+                $subtotal = $this->requirePositiveSubtotal($data);
+                $vatAmount = round($subtotal * $vatRate, 2);
+                $grandTotal = $subtotal + $vatAmount;
+            }
             $type = $data['type'] ?? $expense->type;
 
             $expense->update([
@@ -96,19 +179,27 @@ class ExpenseService
                 'project_id' => $data['project_id'] ?? null,
                 'category' => $data['category'],
                 'vendor_name' => $data['vendor_name'] ?? null,
-                'vendor_trn' => $data['vendor_trn'] ?? $expense->vendor_trn,
+                'vendor_trn' => $data['vendor_trn'] ?? null,
+                'vendor_address' => $data['vendor_address'] ?? null,
                 'bill_number' => $data['bill_number'] ?? null,
+                'lpo_number' => $data['lpo_number'] ?? null,
+                'payment_terms' => $data['payment_terms'] ?? null,
+                'job_reference' => $data['job_reference'] ?? null,
                 'date' => $data['date'] ?? $expense->date,
                 'type' => $type,
                 'company_card_id' => $type === 'card' ? ($data['company_card_id'] ?? null) : null,
                 'subtotal' => $subtotal,
                 'vat_rate' => $vatRate,
                 'vat_amount' => $vatAmount,
-                'grand_total' => $subtotal + $vatAmount,
+                'grand_total' => $grandTotal,
                 'receipt_file' => $data['receipt_file'] ?? $expense->receipt_file,
                 'ocr_data' => $data['ocr_data'] ?? $expense->ocr_data,
                 'description' => $data['description'] ?? null,
             ]);
+
+            // the form always sends the full set of lines, so replace them
+            $expense->items()->delete();
+            $expense->items()->createMany($lines);
 
             AuditService::log('updated', $expense, "Edited expense {$expense->expense_number} (AED {$expense->grand_total}) by {$editor->name}");
 

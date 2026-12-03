@@ -12,12 +12,11 @@
 <section class="page-head" id="pageHead">
     <div>
         <h1>Settings</h1>
-        <p class="sub">Display preferences, quotation approval workflow configuration, and system information.</p>
     </div>
 </section>
 
 <div class="dash-scroll">
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; margin-bottom: 24px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; margin-bottom: 0;">
         {{-- Display Preferences --}}
         <section class="card" id="prefs">
             <header class="card-head">
@@ -28,7 +27,7 @@
                     Preferences
                 </h2>
             </header>
-            <div style="padding: 16px 20px;">
+            <div style="padding: 0;">
                 <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color, #f1f5f9);">
                     <div>
                         <strong>Collapse sidebar</strong>
@@ -63,7 +62,7 @@
                     Workflow &amp; Role Controls
                 </h2>
             </header>
-            <div style="padding: 16px 20px;">
+            <div style="padding: 0;">
                 <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color, #f1f5f9); gap: 16px;">
                     <div>
                         <strong>Current role</strong>
@@ -122,7 +121,7 @@
                 Company &amp; ERP Configuration
             </h2>
         </header>
-        <div style="padding: 16px 20px;">
+        <div style="padding: 0;">
             <dl class="kv" style="display: grid; grid-template-columns: 200px 1fr; row-gap: 12px; font-size: 13px;">
                 <dt style="color: var(--muted, #64748B); font-weight: 500;">Company</dt>
                 <dd><strong>Rich Mount Contracting LLC</strong></dd>

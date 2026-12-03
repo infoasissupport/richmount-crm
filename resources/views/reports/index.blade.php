@@ -133,7 +133,7 @@
                                 <td><b><a class="report-project-name" href="{{ route('reports.project', $row['project_id']) }}">{{ $row['name'] }}</a></b></td>
                                 <td>{{ $row['client'] }}</td>
                                 <td>{{ $row['branch'] }}</td>
-                                <td><span class="pill pill-info">{{ ucfirst($row['status']) }}</span></td>
+                                <td><span class="pill pill-{{ $row['status_tone'] ?? 'gray' }}"><i></i>{{ $row['status'] }}</span></td>
                                 <td class="num">{{ number_format($row['contract_value'], 2) }}</td>
                                 <td class="num">{{ number_format($row['total_invoiced'], 2) }}</td>
                                 <td class="num">{{ number_format($row['total_received'], 2) }}</td>

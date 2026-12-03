@@ -410,4 +410,131 @@ TXT;
         $this->assertEquals($card->id, $saved->company_card_id);
         $this->assertEquals('1648', $saved->ocr_data['card_last_four'] ?? null);
     }
+    public function test_receipt_scanner_reads_supplier_tax_invoice_references(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $invoice = "PURELINE FIBERGLASS LLC\nPO Box.98925, Abu Hail, Dubai, UAE\nTRN:100495802900003\nTAX INVOICE\n"
+            . "Invoice Date 21-Nov-2026\nInvoice No. PLF-5783/2026\nLPO No. 696\nTerms 0\nJob Details : P-5445\n";
+
+        $data = $this->postJson(route("expenses.scan"), ["ocr_text" => $invoice])->assertOk()->json("data");
+
+        $this->assertSame("100495802900003", $data["vendor_trn"]);
+        $this->assertSame("2026-11-21", $data["date"]);
+        $this->assertSame("PLF-5783/2026", $data["bill_number"]);
+        $this->assertSame("696", $data["lpo_number"]);
+        $this->assertSame("0", $data["payment_terms"]);
+        $this->assertSame("P-5445", $data["job_reference"]);
+    }
+
+    public function test_expense_saves_and_edits_invoice_reference_fields(): void
+    {
+        $engineer = User::where("role_name", "engineer")->first();
+        $this->actingAs($engineer);
+
+        $this->post("/expenses", [
+            "category" => "materials", "type" => "cash", "subtotal" => 1500, "date" => "2026-11-21",
+            "vendor_name" => "Pureline Fiberglass LLC", "vendor_trn" => "100495802900003",
+            "bill_number" => "PLF-5783/2026", "lpo_number" => "696", "payment_terms" => "0", "job_reference" => "P-5445",
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $expense = Expense::where("bill_number", "PLF-5783/2026")->firstOrFail();
+        $this->assertSame(["696", "0", "P-5445", "100495802900003"], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference, $expense->vendor_trn]);
+        $this->assertSame("696", $expense->editPayload()["lpo_number"]);
+
+        $this->put("/expenses/{$expense->id}", [
+            "category" => "materials", "type" => "cash", "subtotal" => 1500, "date" => "2026-11-21",
+            "lpo_number" => "700", "payment_terms" => "30 days", "job_reference" => "",
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertSame(["700", "30 days", null], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference]);
+    }
+
+    public function test_expense_line_items_drive_totals_and_are_replaced_on_edit(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $this->post('/expenses', [
+            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
+            'subtotal' => '1', // ignored: the lines decide the totals
+            'items' => [
+                ['description' => 'PVC Cylindrical Vertical Tank', 'quantity' => '1', 'rate' => '1500'],
+                ['description' => 'Delivery', 'quantity' => '2', 'rate' => '50'],
+                ['description' => '', 'quantity' => '1', 'rate' => ''], // blank row is dropped
+            ],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $expense = Expense::latest('id')->firstOrFail();
+        $this->assertEquals(1600.00, (float) $expense->subtotal);
+        $this->assertEquals(80.00, (float) $expense->vat_amount);
+        $this->assertEquals(1680.00, (float) $expense->grand_total);
+        $this->assertCount(2, $expense->items);
+        $this->assertEquals([1500.00, 75.00, 1575.00], [(float) $expense->items[0]->gross, (float) $expense->items[0]->vat_amount, (float) $expense->items[0]->amount]);
+        $this->assertSame('Delivery', $expense->editPayload()['items'][1]['description']);
+
+        // editing replaces the lines; removing them all falls back to the typed amount
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0',
+            'items' => [['description' => 'Tank only', 'quantity' => '1', 'rate' => '1500']],
+        ])->assertSessionHasNoErrors();
+        $expense->refresh();
+        $this->assertCount(1, $expense->items);
+        $this->assertEquals(1500.00, (float) $expense->grand_total);
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05', 'subtotal' => '200',
+        ])->assertSessionHasNoErrors();
+        $expense->refresh();
+        $this->assertCount(0, $expense->items);
+        $this->assertEquals(210.00, (float) $expense->grand_total);
+    }
+
+    public function test_expense_without_amount_or_lines_is_rejected(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $this->post('/expenses', [
+            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21',
+            'items' => [['description' => '', 'quantity' => '1', 'rate' => '']],
+        ])->assertSessionHasErrors('subtotal');
+    }
+
+    public function test_vendor_address_is_scanned_saved_and_editable(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $invoice = "PURELINE FIBERGLASS LLC\nZAKHIR BUSINESS CENTRE, OFFICE No.102, Near Abuhail Park\n"
+            . "PO Box.98925, Abu Hail, Dubai, UAE. Tel. +971 4 2659337\nTRN:100495802900003\nTAX INVOICE\n"
+            . "Bill To : RICH MOUNT CONTRACTING & INTERIORS L.L.C\nAL WASL BUILDING, OFFICE NO. 05,\n";
+
+        $address = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data.vendor_address');
+        $this->assertStringContainsString('ZAKHIR BUSINESS CENTRE', $address);
+        $this->assertStringContainsString('PO Box.98925', $address);
+        $this->assertStringNotContainsString('AL WASL', $address); // the customer's Bill To address is not the vendor's
+
+        $this->post('/expenses', [
+            'category' => 'materials', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
+            'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_address' => $address,
+        ])->assertSessionHasNoErrors();
+
+        $expense = Expense::latest('id')->firstOrFail();
+        $this->assertSame($address, $expense->vendor_address);
+        $this->assertSame($address, $expense->editPayload()['vendor_address']);
+    }
+
+    public function test_receipt_scanner_reads_invoice_line_items(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $invoice = "TAX INVOICE\nInvoice No. PLF-5783/2026\nSl# Description Qty. Rate Gross VAT Amount Inc. VAT\n"
+            . "1 PVC CYLINDRICAL VERTICAL TANK 1 1,500.00 1,500.00 75.00 1,575.00\nCapacity: 1000usg\n";
+
+        $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data');
+
+        $this->assertCount(1, $data['items']);
+        $this->assertSame('PVC CYLINDRICAL VERTICAL TANK', $data['items'][0]['description']);
+        $this->assertEquals([1, 1500, 1500, 75], [$data['items'][0]['quantity'], $data['items'][0]['rate'], $data['items'][0]['gross'], $data['items'][0]['vat_amount']]);
+        $this->assertEquals(1500, $data['subtotal']);
+    }
 }

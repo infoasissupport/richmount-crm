@@ -12,7 +12,6 @@
 <section class="page-head" id="pageHead">
     <div>
         <h1>Branches</h1>
-        <p class="sub">Every record carries its branch. Each branch has its own quotation format.</p>
     </div>
     <div class="page-actions">
         @can('branches.edit')
@@ -166,7 +165,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="branchModalTitle">New Branch</h3>
-                <p>Configure branch details and quotation template</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeBranchModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>

@@ -72,20 +72,34 @@ class ReceiptScannerService
 
         [$vendorName, $vendorBrand] = $this->extractVendor($lines, $normalized);
         $vendorTrn = $this->extractTrn($normalized);
+        $vendorAddress = $this->extractVendorAddress($lines, $vendorName);
         $category = $this->detectCategory($normalized, $vendorBrand);
         $date = $this->extractDate($normalized);
         $billNumber = $this->extractBillNumber($normalized);
+        [$lpoNumber, $paymentTerms, $jobReference] = $this->extractInvoiceReferences($normalized);
         [$paymentMethod, $cardLastFour] = $this->extractPaymentMethod($normalized);
         $vehicleNumber = $this->extractVehicleNumber($normalized, $lines);
         $amounts = $this->extractAmounts($normalized, $lines);
+        $items = $this->extractLineItems($lines);
+
+        // no readable totals block: fall back to the sum of the item lines
+        if ($items && empty($amounts['subtotal'])) {
+            $amounts['subtotal'] = round(array_sum(array_column($items, 'gross')), 2);
+            $amounts['vat_amount'] ??= round(array_sum(array_column($items, 'vat_amount')), 2);
+            $amounts['grand_total'] ??= round($amounts['subtotal'] + $amounts['vat_amount'], 2);
+        }
         $description = $this->buildDescription($lines, $normalized, $category, $vendorName, $vehicleNumber, $cardLastFour);
 
         return [
             'vendor_name' => $vendorName,
             'vendor_trn' => $vendorTrn,
+            'vendor_address' => $vendorAddress,
             'category' => $category,
             'date' => $date,
             'bill_number' => $billNumber,
+            'lpo_number' => $lpoNumber,
+            'payment_terms' => $paymentTerms,
+            'job_reference' => $jobReference,
             'type' => $paymentMethod,
             'card_last_four' => $cardLastFour,
             'vehicle_number' => $vehicleNumber,
@@ -93,6 +107,7 @@ class ReceiptScannerService
             'vat_amount' => $amounts['vat_amount'],
             'vat_rate' => $amounts['vat_rate'],
             'grand_total' => $amounts['grand_total'],
+            'items' => $items,
             'description' => $description,
             'raw_text' => mb_substr($normalized, 0, 4000),
         ];
@@ -314,8 +329,8 @@ class ReceiptScannerService
             }
         }
 
-        // 3. Textual month (e.g., 21 Oct 2026, Nov 06, 2026)
-        if (preg_match('/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s,\-]+(20\d{2})\b/i', $text, $m)) {
+        // 3. Textual month (e.g., 21 Oct 2026, 21-Nov-2026, 21/Nov/2026)
+        if (preg_match('/\b(\d{1,2})[\s\-\/\.]+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s,\-\/\.]+(20\d{2})\b/i', $text, $m)) {
             $parsed = strtotime("{$m[1]} {$m[2]} {$m[3]}");
             if ($parsed !== false) {
                 return date('Y-m-d', $parsed);
@@ -330,6 +345,112 @@ class ReceiptScannerService
         }
 
         return null;
+    }
+
+    /**
+     * The supplier's address block: the lines printed under the vendor name, up to the TRN /
+     * "Tax Invoice" / "Bill To" line. Only lines that look like an address are kept.
+     *
+     * @param  array<int, string>  $lines
+     */
+    protected function extractVendorAddress(array $lines, ?string $vendorName): ?string
+    {
+        $start = 0;
+        if ($vendorName) {
+            foreach ($lines as $i => $line) {
+                if (stripos($line, $vendorName) !== false) {
+                    $start = $i + 1;
+                    break;
+                }
+            }
+        }
+
+        $addressHint = '/\b(P\.?\s?O\.?\s*BOX|OFFICE|BUILDING|BLDG|TOWER|STREET|ST\.|ROAD|RD\.?|AREA|SHOP|WAREHOUSE|FLOOR|NEAR|PARK|BRANCH|CENTRE|CENTER|DUBAI|SHARJAH|ABU\s*DHABI|AJMAN|AL\s*AIN|RAS\s*AL\s*KHAIMAH|FUJAIRAH|UMM\s*AL|U\.?A\.?E\.?|TEL|PH(?:ONE)?|MOB|FAX|EMAIL|E-MAIL|WEB|WWW\.)\b/i';
+        $stop = '/\b(TRN|TAX\s+INVOICE|INVOICE|BILL\s+TO|RECEIPT|CUSTOMER|DATE)\b/i';
+
+        $address = [];
+        foreach (array_slice($lines, $start, 8) as $line) {
+            if (preg_match($stop, $line)) {
+                break;
+            }
+            if (preg_match($addressHint, $line)) {
+                $address[] = trim($line, " \t,;|");
+            }
+        }
+
+        return $address ? mb_substr(implode("\n", $address), 0, 500) : null;
+    }
+
+    /**
+     * Invoice item rows such as "1 PVC CYLINDRICAL VERTICAL TANK 1 1,500.00 1,500.00 75.00 1,575.00"
+     * (Sl, Description, Qty, Rate, Gross, VAT, Amount Inc. VAT).
+     * A row only counts when its numbers agree (qty × rate = gross and gross + VAT = amount), so totals
+     * lines are ignored. Fuel-slip lines ("Diesel 45.20 3.15 142.38") are VAT-inclusive and deliberately not read.
+     *
+     * @param  array<int, string>  $lines
+     * @return array<int, array{description: string, quantity: float, rate: float, gross: float, vat_amount: float}>
+     */
+    protected function extractLineItems(array $lines): array
+    {
+        $money = '(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})|\d+\.\d{1,2})';
+        $pattern = '/^(?:\d{1,3}[\s.)]+)?(.{3,}?)\s+(\d{1,6}(?:\.\d{1,3})?)\s+' . $money . '\s+' . $money . '\s+' . $money . '\s+' . $money . '\s*$/';
+        $num = fn (string $v) => (float) str_replace(',', '', $v);
+
+        $items = [];
+        foreach ($lines as $line) {
+            if (! preg_match($pattern, $line, $m)) {
+                continue;
+            }
+
+            $description = trim($m[1], " \t-:|");
+            [$quantity, $rate, $gross, $vat, $amount] = [$num($m[2]), $num($m[3]), $num($m[4]), $num($m[5]), $num($m[6])];
+
+            if (! preg_match('/[A-Za-z]{3}/', $description)
+                || preg_match('/\b(TOTAL|SUBTOTAL|BALANCE)\b/i', $description)
+                || $quantity <= 0
+                || abs($quantity * $rate - $gross) > 0.05
+                || abs($gross + $vat - $amount) > 0.05) {
+                continue;
+            }
+
+            $items[] = [
+                'description' => mb_substr($description, 0, 255),
+                'quantity' => $quantity,
+                'rate' => $rate,
+                'gross' => $gross,
+                'vat_amount' => $vat,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * LPO No., payment Terms and Job Details as printed on UAE supplier tax invoices.
+     * "PO Box" is deliberately not treated as an LPO.
+     *
+     * @return array{0: ?string, 1: ?string, 2: ?string}
+     */
+    protected function extractInvoiceReferences(string $text): array
+    {
+        $lpo = null;
+        if (preg_match('/\b(?:L\.?P\.?O\.?|LOCAL\s+PURCHASE\s+ORDER|PURCHASE\s+ORDER)\s*(?:NO|NUM|NUMBER|#)?[:.\s]*([A-Z0-9][A-Z0-9\-\/]{0,30})\b/i', $text, $m)
+            && preg_match('/\d/', $m[1])) {
+            $lpo = trim($m[1]);
+        }
+
+        $terms = null;
+        if (preg_match('/\b(?:PAYMENT\s+)?TERMS\s*[:.]?\s*(\d{1,3}(?:\s*DAYS?)?|NET\s*\d{1,3}(?:\s*DAYS?)?|CASH|CREDIT|C\.?O\.?D\.?|IMMEDIATE|ADVANCE)\b/i', $text, $m)) {
+            $terms = trim($m[1]);
+        }
+
+        $job = null;
+        if (preg_match('/\bJOB\s*(?:DETAILS?|NO|NUMBER|REF(?:ERENCE)?|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9\-\/]{1,30})\b/i', $text, $m)
+            && preg_match('/\d/', $m[1])) {
+            $job = trim($m[1]);
+        }
+
+        return [$lpo, $terms, $job];
     }
 
     protected function extractBillNumber(string $text): ?string
@@ -694,9 +815,13 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
 {
   "vendor_name": string|null,
   "vendor_trn": string|null,
+  "vendor_address": string|null,
   "category": "materials"|"transport"|"labor"|"meals"|"tools"|"fuel"|"permits"|"miscellaneous",
   "date": "YYYY-MM-DD"|null,
   "bill_number": string|null,
+  "lpo_number": string|null,
+  "payment_terms": string|null,
+  "job_reference": string|null,
   "type": "cash"|"card",
   "card_last_four": string|null,
   "vehicle_number": string|null,
@@ -704,6 +829,7 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
   "vat_amount": number|null,
   "vat_rate": 0.05|0,
   "grand_total": number|null,
+  "items": [{"description": string, "quantity": number, "rate": number, "gross": number, "vat_amount": number|null, "amount": number|null}],
   "description": string|null
 }
 Notes:
@@ -711,6 +837,9 @@ Notes:
 - "subtotal" must be the pre-VAT amount (excluding 5% VAT). If receipt only prints Total incl. 5% VAT and VAT amount, subtract VAT amount from Total.
 - For fuel receipts (Emarat, ENOC, ADNOC, EPPCO), set category="fuel" and extract vehicle_number (e.g. "87910", "29980") and fuel summary in description.
 - If paid by bank/card/Visa/Mastercard, set type="card" and extract 4-digit card_last_four if visible.
+- "items" lists every product/service row of the invoice table (Description, Qty, Rate, Gross, VAT, Amount Inc. VAT); use [] when the receipt has no item table (e.g. fuel slips).
+- "vendor_address" is the supplier's own address block under its name (office, PO Box, area, city, phone/email), one line per printed line; never the "Bill To" customer address.
+- "bill_number" is the Invoice No. / Receipt No. "lpo_number" is the LPO No. (never the PO Box). "payment_terms" is the Terms value as printed (e.g. "0", "30 days"). "job_reference" is the Job Details / Job No. value (e.g. "P-5445").
 PROMPT;
 
         $geminiKey = config('services.gemini.key');
@@ -792,9 +921,23 @@ PROMPT;
         return [
             'vendor_name' => $decoded['vendor_name'] ?? null,
             'vendor_trn' => $decoded['vendor_trn'] ?? null,
+            'vendor_address' => isset($decoded['vendor_address']) ? mb_substr((string) $decoded['vendor_address'], 0, 500) : null,
             'category' => $decoded['category'] ?? 'materials',
             'date' => $decoded['date'] ?? null,
             'bill_number' => $decoded['bill_number'] ?? null,
+            'lpo_number' => isset($decoded['lpo_number']) ? (string) $decoded['lpo_number'] : null,
+            'payment_terms' => isset($decoded['payment_terms']) ? (string) $decoded['payment_terms'] : null,
+            'job_reference' => isset($decoded['job_reference']) ? (string) $decoded['job_reference'] : null,
+            'items' => collect(is_array($decoded['items'] ?? null) ? $decoded['items'] : [])
+                ->filter(fn ($item) => is_array($item) && (! empty($item['description']) || (float) ($item['rate'] ?? 0) > 0))
+                ->map(fn ($item) => [
+                    'description' => mb_substr((string) ($item['description'] ?? ''), 0, 255),
+                    'quantity' => (float) ($item['quantity'] ?? 1) ?: 1.0,
+                    'rate' => round((float) ($item['rate'] ?? 0), 2),
+                    'gross' => round((float) ($item['gross'] ?? 0), 2),
+                    'vat_amount' => isset($item['vat_amount']) ? round((float) $item['vat_amount'], 2) : null,
+                ])
+                ->take(100)->values()->all(),
             'type' => in_array($decoded['type'] ?? 'cash', ['cash', 'card'], true) ? $decoded['type'] : 'cash',
             'card_last_four' => $decoded['card_last_four'] ?? null,
             'vehicle_number' => $decoded['vehicle_number'] ?? null,

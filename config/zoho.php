@@ -22,6 +22,8 @@ return [
 
     'accounts_url' => env('ZOHO_ACCOUNTS_URL', 'https://accounts.zoho.com'),
     'api_url' => env('ZOHO_API_URL', 'https://www.zohoapis.com/books/v3'),
+    'redirect_uri' => env('ZOHO_REDIRECT_URI'),
+    'scope' => env('ZOHO_SCOPE', 'ZohoBooks.fullaccess.all'),
 
     /*
     |--------------------------------------------------------------------------

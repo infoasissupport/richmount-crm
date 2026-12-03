@@ -121,4 +121,176 @@ class ZohoSyncTest extends TestCase
         $res2 = $this->post('/zoho/sync');
         $res2->assertForbidden();
     }
+
+    public function test_oauth_connect_callback_and_disconnect_flow(): void
+    {
+        config()->set('zoho.mock_driver', false);
+        config()->set('zoho.client_id', '1000.TESTCLIENT');
+        config()->set('zoho.client_secret', 'secret_123');
+
+        $accountant = User::where('role_name', 'accountant')->first();
+        $this->actingAs($accountant);
+
+        // 1. Disconnected state renders Connect Zoho Books card
+        $this->get('/zoho')
+            ->assertOk()
+            ->assertSee('Connect Zoho Books');
+
+        // 2. Connect redirects to Zoho OAuth URL
+        $connectRes = $this->post('/zoho/connect', [
+            'client_id' => '1000.TESTCLIENT',
+            'client_secret' => 'secret_123',
+        ]);
+        $connectRes->assertRedirect();
+        $this->assertStringContainsString('https://accounts.zoho.com/oauth/v2/auth', (string) $connectRes->headers->get('Location'));
+
+        // 3. Callback exchanges code for tokens & fetches organizations
+        \Illuminate\Support\Facades\Http::fake([
+            'https://accounts.zoho.com/oauth/v2/token' => \Illuminate\Support\Facades\Http::response([
+                'access_token' => 'live_access_123',
+                'refresh_token' => 'live_refresh_456',
+                'api_domain' => 'https://www.zohoapis.com',
+                'expires_in' => 3600,
+            ], 200),
+            'https://www.zohoapis.com/books/v3/organizations*' => \Illuminate\Support\Facades\Http::response([
+                'code' => 0,
+                'organizations' => [
+                    ['organization_id' => '99887766', 'name' => 'Rich Mount Contracting LLC', 'is_default_org' => true],
+                    ['organization_id' => '11223344', 'name' => 'Rich Mount Abu Dhabi'],
+                ],
+            ], 200),
+        ]);
+
+        $callbackRes = $this->get('/zoho/callback?code=auth_code_xyz&accounts-server=https://accounts.zoho.com');
+        $callbackRes->assertRedirect(route('zoho.index'));
+
+        $conn = \App\Models\ZohoConnection::first();
+        $this->assertNotNull($conn);
+        $this->assertEquals('99887766', $conn->organization_id);
+        $this->assertEquals('Rich Mount Contracting LLC', $conn->organization_name);
+        $this->assertEquals('live_refresh_456', $conn->refresh_token);
+
+        // 4. Switch organization
+        $this->post('/zoho/organization', ['organization_id' => '11223344'])
+            ->assertRedirect(route('zoho.index'));
+        $this->assertEquals('11223344', $conn->fresh()->organization_id);
+
+        // 5. Disconnect removes token record
+        $this->post('/zoho/disconnect')->assertRedirect(route('zoho.index'));
+        $this->assertNull(\App\Models\ZohoConnection::first());
+    }
+
+    public function test_live_zoho_sync_creates_petty_cash_account_transfer_project_vendor_expense_and_invoice(): void
+    {
+        config()->set('zoho.mock_driver', false);
+
+        \App\Models\ZohoConnection::create([
+            'client_id' => '1000.TESTCLIENT',
+            'client_secret' => 'secret_123',
+            'access_token' => 'live_access_token',
+            'refresh_token' => 'live_refresh_token',
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'organization_id' => '99887766',
+            'organization_name' => 'Rich Mount Contracting LLC',
+            'token_expires_at' => now()->addHour(),
+        ]);
+
+        \Illuminate\Support\Facades\Http::fake([
+            'https://www.zohoapis.com/books/v3/chartofaccounts*' => function (\Illuminate\Http\Client\Request $request) {
+                if ($request->method() === 'GET') {
+                    return \Illuminate\Support\Facades\Http::response([
+                        'code' => 0,
+                        'chartofaccounts' => [
+                            ['account_id' => 'acc_bank_1', 'account_name' => 'Emirates NBD Bank', 'account_type' => 'bank', 'is_active' => true],
+                            ['account_id' => 'acc_petty_parent', 'account_name' => 'Petty Cash', 'account_type' => 'cash', 'is_active' => true],
+                            ['account_id' => 'acc_exp_fuel', 'account_name' => 'Automobile & Fuel Expense', 'account_type' => 'expense', 'is_active' => true],
+                            ['account_id' => 'acc_exp_gen', 'account_name' => 'General Materials', 'account_type' => 'cost_of_goods_sold', 'is_active' => true],
+                        ],
+                    ], 200);
+                }
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'code' => 0,
+                    'chart_of_account' => [
+                        'account_id' => 'acc_petty_eng_1',
+                        'account_name' => $request['account_name'],
+                        'account_type' => 'cash',
+                    ],
+                ], 201);
+            },
+            'https://www.zohoapis.com/books/v3/contacts*' => function (\Illuminate\Http\Client\Request $request) {
+                if ($request->method() === 'GET') {
+                    return \Illuminate\Support\Facades\Http::response(['code' => 0, 'contacts' => []], 200);
+                }
+                $type = $request['contact_type'] ?? 'customer';
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'code' => 0,
+                    'contact' => [
+                        'contact_id' => $type === 'vendor' ? 'zh_ven_101' : 'zh_cust_202',
+                        'contact_name' => $request['contact_name'],
+                    ],
+                ], 201);
+            },
+            'https://www.zohoapis.com/books/v3/settings/taxes*' => \Illuminate\Support\Facades\Http::response([
+                'code' => 0,
+                'taxes' => [
+                    ['tax_id' => 'tax_vat_5', 'tax_name' => 'Standard Rate (5%)', 'tax_percentage' => 5],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/projects*' => function (\Illuminate\Http\Client\Request $request) {
+                if ($request->method() === 'GET') {
+                    return \Illuminate\Support\Facades\Http::response(['code' => 0, 'projects' => []], 200);
+                }
+
+                return \Illuminate\Support\Facades\Http::response([
+                    'code' => 0,
+                    'project' => ['project_id' => 'zh_live_prj_303', 'project_name' => $request['project_name']],
+                ], 201);
+            },
+            'https://www.zohoapis.com/books/v3/banktransactions*' => \Illuminate\Support\Facades\Http::response([
+                'code' => 0,
+                'banktransaction' => ['transaction_id' => 'zh_live_trf_404'],
+            ], 201),
+            'https://www.zohoapis.com/books/v3/expenses*' => \Illuminate\Support\Facades\Http::response([
+                'code' => 0,
+                'expense' => ['expense_id' => 'zh_live_exp_505'],
+            ], 201),
+            'https://www.zohoapis.com/books/v3/invoices*' => \Illuminate\Support\Facades\Http::response([
+                'code' => 0,
+                'invoice' => ['invoice_id' => 'zh_live_inv_606'],
+            ], 201),
+        ]);
+
+        $zohoService = app(ZohoService::class);
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        $accountId = $zohoService->ensurePettyCashAccount($engineer);
+        $this->assertEquals('acc_petty_eng_1', $accountId);
+        $this->assertEquals('acc_petty_eng_1', $engineer->fresh()->zoho_petty_cash_account_id);
+
+        $project = Project::firstOrFail();
+        $project->update(['zoho_project_id' => null]);
+        $prjLog = $zohoService->syncProject($project->fresh());
+        $this->assertEquals('synced', $prjLog->status);
+        $this->assertEquals('zh_live_prj_303', $project->fresh()->zoho_project_id);
+
+        $transfer = \App\Models\Transfer::where('status', 'approved')->firstOrFail();
+        $trfLog = $zohoService->syncTransfer($transfer);
+        $this->assertEquals('synced', $trfLog->status);
+        $this->assertEquals('zh_live_trf_404', $transfer->fresh()->zoho_transfer_id);
+
+        $expense = Expense::where('status', 'approved')->firstOrFail();
+        $expense->update(['zoho_expense_id' => null, 'user_id' => $engineer->id, 'type' => 'cash']);
+        $expLog = $zohoService->syncExpense($expense->fresh());
+        $this->assertEquals('synced', $expLog->status);
+        $this->assertEquals('zh_live_exp_505', $expense->fresh()->zoho_expense_id);
+
+        $invoice = Invoice::firstOrFail();
+        $invoice->update(['zoho_invoice_id' => null]);
+        $invLog = $zohoService->syncInvoice($invoice->fresh());
+        $this->assertEquals('synced', $invLog->status);
+        $this->assertEquals('zh_live_inv_606', $invoice->fresh()->zoho_invoice_id);
+    }
 }

@@ -2,7 +2,7 @@
     $companyCards = $companyCards ?? \App\Models\CompanyCard::active()->orderBy('card_name')->get();
 @endphp
 
-<div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-card-store-url="{{ route('company-cards.store') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
+<div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-card-store-url="{{ route('company-cards.store') }}" data-receipt-scan-url="{{ route('expenses.scan') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
     <div class="modal modal-lg project-expense-form" role="dialog" aria-modal="true" aria-labelledby="expenseModalTitle">
         <div class="modal-head">
             <div>
@@ -19,9 +19,10 @@
             </button>
         </div>
 
-        <form id="expenseForm" action="{{ route('expenses.store') }}" data-store-url="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data">
+        <form action="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" id="expenseForm">
             @csrf
-            <input type="hidden" name="_method" id="expMethod" value="PUT" disabled>
+            <input type="hidden" id="expVendorTrn" name="vendor_trn" value="">
+            <input type="hidden" id="expOcrData" name="ocr_data" value="">
             <div class="modal-body">
                 <div class="form-grid">
                     <div class="field">
@@ -122,24 +123,26 @@
                     <div class="field span-2">
                         <label class="label" for="expReceipt">Receipt</label>
                         <div class="receipt-row">
-                            <input class="input" id="expReceipt" name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg" aria-describedby="expReceiptHint">
-                            <button class="btn btn-soft btn-sm" type="button" onclick="document.getElementById('expReceipt').click()">
+                            <input class="input" id="expReceipt" name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" aria-describedby="expReceiptHint">
+                            <button class="btn btn-soft btn-sm" id="expScanBtn" type="button" onclick="handleScanReceiptClick()">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
                                 Scan Receipt
                             </button>
                         </div>
-                        <span class="hint" id="expReceiptHint">Receipt processing is simulated in this prototype.</span>
-                        <span class="hint" id="expReceiptCurrent" hidden></span>
+                        <span class="hint" id="expReceiptHint">Upload a receipt image or PDF — fields auto-fill automatically when scanned.</span>
                     </div>
+
+                    <div class="ocr-steps full" id="expOcrSteps" hidden>
+                        <span data-s="1">1. Upload</span>
+                        <span data-s="2">2. Reading</span>
+                        <span data-s="3">3. Extracting</span>
+                        <span data-s="4">4. Review</span>
+                    </div>
+                    <div class="info-box full" id="expOcrNote" hidden></div>
 
                     <div class="field">
                         <label class="label" for="expVendor">Vendor</label>
-                        <input class="input" id="expVendor" name="vendor_name" type="text" placeholder="e.g. Danube Building Materials">
-                    </div>
-
-                    <div class="field">
-                        <label class="label req" for="expSubtotal">Amount (AED)</label>
-                        <input class="input" id="expSubtotal" name="subtotal" type="number" step="0.01" min="0.01" required placeholder="0.00">
+                        <input class="input" id="expVendor" name="vendor_name" type="text" placeholder="e.g. Danube Building Materials, Emarat, ENOC">
                     </div>
 
                     <div class="field">
@@ -148,6 +151,25 @@
                     </div>
 
                     <div class="field">
+                        <label class="label req" for="expSubtotal">Amount Excl. VAT (AED)</label>
+                        <input class="input" id="expSubtotal" name="subtotal" type="number" step="0.01" min="0.01" required placeholder="0.00">
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="expVatRate">VAT Rate</label>
+                        <select class="select" id="expVatRate" name="vat_rate">
+                            <option value="0.05" selected>5% UAE VAT</option>
+                            <option value="0">0% Exempt / Zero-rated</option>
+                        </select>
+                    </div>
+
+                    <div class="sum-box" id="expAmountSummary" hidden>
+                        <div><span>Subtotal (Excl. VAT)</span><span id="expSumSubtotal">AED 0.00</span></div>
+                        <div><span id="expSumVatLabel">VAT (5%)</span><span id="expSumVat">AED 0.00</span></div>
+                        <div class="total"><span>Grand Total (Incl. VAT)</span><span id="expSumTotal">AED 0.00</span></div>
+                    </div>
+
+                    <div class="field span-2">
                         <label class="label" for="expBillNumber">Receipt Reference</label>
                         <input class="input" id="expBillNumber" name="bill_number" type="text" placeholder="Invoice / Receipt No.">
                     </div>
@@ -426,6 +448,439 @@
         } finally {
             addExpenseCardButton.disabled = false;
         }
+    }
+
+    const expenseForm = document.getElementById('expenseForm');
+    const expReceiptInput = document.getElementById('expReceipt');
+    const expScanBtn = document.getElementById('expScanBtn');
+    const expOcrSteps = document.getElementById('expOcrSteps');
+    const expOcrNote = document.getElementById('expOcrNote');
+    const expVendorInput = document.getElementById('expVendor');
+    const expVendorTrnInput = document.getElementById('expVendorTrn');
+    const expOcrDataInput = document.getElementById('expOcrData');
+    const expSubtotalInput = document.getElementById('expSubtotal');
+    const expVatRateSelect = document.getElementById('expVatRate');
+    const expDateInput = document.getElementById('expDate');
+    const expBillNumberInput = document.getElementById('expBillNumber');
+    const expDescInput = document.getElementById('expDesc');
+    const expAmountSummary = document.getElementById('expAmountSummary');
+    const expSumSubtotal = document.getElementById('expSumSubtotal');
+    const expSumVatLabel = document.getElementById('expSumVatLabel');
+    const expSumVat = document.getElementById('expSumVat');
+    const expSumTotal = document.getElementById('expSumTotal');
+
+    const scanIconSvg = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>';
+    const refreshIconSvg = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>';
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, function (ch) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+    }
+
+    function updateExpenseAmountSummary() {
+        if (!expSubtotalInput || !expVatRateSelect || !expAmountSummary) return;
+        const subtotal = parseFloat(expSubtotalInput.value);
+        if (!Number.isFinite(subtotal) || subtotal <= 0) {
+            expAmountSummary.hidden = true;
+            return;
+        }
+        const vatRate = parseFloat(expVatRateSelect.value || '0');
+        const vat = Math.round(subtotal * vatRate * 100) / 100;
+        const total = subtotal + vat;
+
+        expSumSubtotal.textContent = 'AED ' + subtotal.toFixed(2);
+        expSumVatLabel.textContent = vatRate > 0 ? 'VAT (' + (vatRate * 100).toFixed(0) + '%)' : 'VAT (0%)';
+        expSumVat.textContent = 'AED ' + vat.toFixed(2);
+        expSumTotal.textContent = 'AED ' + total.toFixed(2);
+        expAmountSummary.hidden = false;
+    }
+
+    if (expSubtotalInput) expSubtotalInput.addEventListener('input', updateExpenseAmountSummary);
+    if (expVatRateSelect) expVatRateSelect.addEventListener('change', updateExpenseAmountSummary);
+
+    if (expenseForm) {
+        expenseForm.addEventListener('input', function (event) {
+            if (event.target && event.target.classList) {
+                event.target.classList.remove('ocr-filled');
+            }
+        });
+        expenseForm.addEventListener('change', function (event) {
+            if (event.target && event.target !== expReceiptInput && event.target.classList) {
+                event.target.classList.remove('ocr-filled');
+            }
+        });
+    }
+
+    function setOcrStep(stepNumber) {
+        if (!expOcrSteps) return;
+        expOcrSteps.hidden = false;
+        expOcrSteps.querySelectorAll('[data-s]').forEach(function (el) {
+            const s = Number(el.dataset.s);
+            el.classList.toggle('done', s < stepNumber);
+            el.classList.toggle('current', s === stepNumber);
+        });
+    }
+
+    function showOcrNote(toneClass, html) {
+        if (!expOcrNote) return;
+        expOcrNote.className = 'info-box full' + (toneClass ? ' ' + toneClass : '');
+        expOcrNote.innerHTML = scanIconSvg + '<span>' + html + '</span>';
+        expOcrNote.hidden = false;
+    }
+
+    function resetOcrUi() {
+        if (expOcrSteps) expOcrSteps.hidden = true;
+        if (expOcrNote) expOcrNote.hidden = true;
+        if (expScanBtn) {
+            expScanBtn.disabled = false;
+            expScanBtn.innerHTML = scanIconSvg + ' Scan Receipt';
+        }
+    }
+
+    function loadExternalScript(src, globalCheck) {
+        if (globalCheck()) return Promise.resolve();
+        window.__loadedVendorScripts = window.__loadedVendorScripts || {};
+        if (window.__loadedVendorScripts[src]) return window.__loadedVendorScripts[src];
+
+        window.__loadedVendorScripts[src] = new Promise(function (resolve, reject) {
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = resolve;
+            script.onerror = function () { reject(new Error('Failed to load OCR library: ' + src)); };
+            document.head.appendChild(script);
+        });
+
+        return window.__loadedVendorScripts[src];
+    }
+
+    async function preprocessReceiptImage(file) {
+        const objectUrl = URL.createObjectURL(file);
+        try {
+            const img = await new Promise(function (resolve, reject) {
+                const image = new Image();
+                image.onload = function () { resolve(image); };
+                image.onerror = function () { reject(new Error('Could not read receipt image.')); };
+                image.src = objectUrl;
+            });
+
+            // Upscale low-resolution thermal receipt photos (target ~1500px wide, capped at 2600px max dim)
+            let scale = Math.min(2.5, Math.max(1, 1500 / Math.max(1, img.width)));
+            if (Math.max(img.width, img.height) * scale > 2600) {
+                scale = 2600 / Math.max(img.width, img.height);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if ('filter' in ctx) {
+                ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.06)';
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                ctx.filter = 'none';
+            } else {
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const d = imgData.data;
+                const factor = 1.45;
+                for (let i = 0; i < d.length; i += 4) {
+                    const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const enhanced = Math.max(0, Math.min(255, (gray - 128) * factor + 135));
+                    d[i] = d[i + 1] = d[i + 2] = enhanced;
+                }
+                ctx.putImageData(imgData, 0, 0);
+            }
+
+            return canvas;
+        } finally {
+            URL.revokeObjectURL(objectUrl);
+        }
+    }
+
+    async function extractTextFromPdfFile(file) {
+        await loadExternalScript(
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+            function () { return typeof window.pdfjsLib !== 'undefined'; }
+        );
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const buffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const page = await pdf.getPage(1);
+
+        const textContent = await page.getTextContent();
+        const embeddedText = (textContent.items || []).map(function (item) { return item.str; }).join(' ').trim();
+        if (embeddedText.length >= 25) {
+            return { text: embeddedText, canvas: null };
+        }
+
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+        return { text: '', canvas: canvas };
+    }
+
+    async function extractClientOcrText(file) {
+        let ocrTarget = null;
+        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+
+        if (isPdf) {
+            const pdfResult = await extractTextFromPdfFile(file);
+            if (pdfResult.text) {
+                return pdfResult.text;
+            }
+            ocrTarget = pdfResult.canvas;
+        } else {
+            ocrTarget = await preprocessReceiptImage(file);
+        }
+
+        await loadExternalScript(
+            'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js',
+            function () { return typeof window.Tesseract !== 'undefined'; }
+        );
+
+        const worker = await window.Tesseract.createWorker('eng', 1, {
+            logger: function (m) {
+                if (m.status === 'recognizing text' && typeof m.progress === 'number' && expScanBtn) {
+                    expScanBtn.innerHTML = '<span class="spin"></span>Reading ' + Math.round(m.progress * 100) + '%…';
+                }
+            },
+        });
+
+        try {
+            const result = await worker.recognize(ocrTarget);
+            return result?.data?.text || '';
+        } finally {
+            await worker.terminate();
+        }
+    }
+
+    function applyScannedReceiptData(data, fileName) {
+        const filledLabels = [];
+        const notes = [];
+
+        function markFilled(el, label) {
+            if (!el) return;
+            el.classList.add('ocr-filled');
+            if (label) filledLabels.push(label);
+        }
+
+        // 1. Expense Category & Vehicle matching
+        if (data.category && expenseCategorySelect) {
+            const hasOption = Array.from(expenseCategorySelect.options).some(function (opt) { return opt.value === data.category; });
+            if (hasOption) {
+                expenseCategorySelect.value = data.category;
+                syncFuelVehicleField();
+                markFilled(expenseCategorySelect, 'expense type');
+            }
+        }
+
+        if (data.category === 'fuel' && vehicleSelect) {
+            if (data.vehicle_id) {
+                vehicleSelect.value = String(data.vehicle_id);
+                if (newVehicleField) newVehicleField.hidden = true;
+                markFilled(vehicleSelect, 'vehicle (' + (data.vehicle_registration || data.vehicle_number) + ')');
+            } else if (data.vehicle_number && newVehicleField && newVehicleInput) {
+                vehicleSelect.value = '';
+                newVehicleField.hidden = false;
+                newVehicleInput.value = data.vehicle_number;
+                if (newVehicleMessage) {
+                    newVehicleMessage.textContent = 'Detected vehicle "' + data.vehicle_number + '" — click Add to save it to Vehicles.';
+                }
+                notes.push('Vehicle #' + escapeHtml(data.vehicle_number) + ' detected (click <b>Add</b> to save)');
+            }
+        }
+
+        // 2. Payment Method (Cash / Company Card) & Saved Card matching
+        if (data.type === 'card' || data.type === 'cash') {
+            const radio = document.querySelector('#expenseModal input[name="type"][value="' + data.type + '"]');
+            if (radio) {
+                radio.checked = true;
+                syncCompanyCardField();
+                filledLabels.push('payment method (' + (data.type === 'card' ? 'Company Card' : 'Cash') + ')');
+            }
+        }
+
+        if (data.type === 'card' && companyCardSelect) {
+            if (data.company_card_id) {
+                companyCardSelect.value = String(data.company_card_id);
+                if (newCardField) newCardField.hidden = true;
+                markFilled(companyCardSelect, 'company card');
+            } else if (data.card_last_four && newCardField && newCardLastFourInput) {
+                companyCardSelect.value = '';
+                newCardField.hidden = false;
+                newCardLastFourInput.value = data.card_last_four;
+                if (newCardMessage) {
+                    newCardMessage.textContent = 'Detected card ending in ' + data.card_last_four + ' — enter a name and click Add to save it.';
+                }
+                notes.push('Card •••• ' + escapeHtml(data.card_last_four) + ' detected');
+            }
+        }
+
+        // 3. Vendor & TRN
+        if (data.vendor_name && expVendorInput) {
+            expVendorInput.value = data.vendor_name;
+            markFilled(expVendorInput, 'vendor');
+        }
+        if (expVendorTrnInput) {
+            expVendorTrnInput.value = data.vendor_trn || '';
+        }
+
+        // 4. VAT Rate & Amount
+        if (expVatRateSelect && data.vat_rate !== undefined && data.vat_rate !== null) {
+            expVatRateSelect.value = Number(data.vat_rate) === 0 ? '0' : '0.05';
+        }
+        if (data.subtotal !== null && data.subtotal !== undefined && Number(data.subtotal) > 0 && expSubtotalInput) {
+            expSubtotalInput.value = Number(data.subtotal).toFixed(2);
+            markFilled(expSubtotalInput, 'amount');
+        }
+        updateExpenseAmountSummary();
+
+        // 5. Date & Receipt Reference & Description
+        if (data.date && expDateInput) {
+            expDateInput.value = data.date;
+            markFilled(expDateInput, 'date');
+        }
+        if (data.bill_number && expBillNumberInput) {
+            expBillNumberInput.value = data.bill_number;
+            markFilled(expBillNumberInput, 'reference');
+        }
+        if (data.description && expDescInput) {
+            expDescInput.value = data.description;
+            markFilled(expDescInput, 'description');
+        }
+
+        if (expOcrDataInput) {
+            expOcrDataInput.value = JSON.stringify({
+                vendor_name: data.vendor_name ?? null,
+                vendor_trn: data.vendor_trn ?? null,
+                vehicle_number: data.vehicle_number ?? null,
+                card_last_four: data.card_last_four ?? null,
+                grand_total: data.grand_total ?? null,
+                vat_amount: data.vat_amount ?? null,
+                bill_number: data.bill_number ?? null,
+            });
+        }
+
+        setOcrStep(4);
+
+        if (filledLabels.length > 0) {
+            const totalPart = data.grand_total ? ' (Total AED ' + Number(data.grand_total).toFixed(2) + ')' : '';
+            const extraNotes = notes.length ? ' · ' + notes.join(' · ') : '';
+            showOcrNote(
+                'ok',
+                'Extracted from <b>' + escapeHtml(fileName) + '</b>: ' + escapeHtml(filledLabels.join(', ')) + totalPart + extraNotes + '. <b>Review and adjust any field before submitting.</b>'
+            );
+        } else {
+            showOcrNote(
+                'bad',
+                'Could not clearly read fields from <b>' + escapeHtml(fileName) + '</b>. Please fill the fields manually or upload a clearer photo.'
+            );
+        }
+    }
+
+    function handleScanReceiptClick() {
+        if (!expReceiptInput) return;
+        if (!expReceiptInput.files || expReceiptInput.files.length === 0) {
+            expReceiptInput.click();
+            return;
+        }
+        scanExpenseReceipt();
+    }
+
+    async function scanExpenseReceipt() {
+        if (!expReceiptInput || !expReceiptInput.files || expReceiptInput.files.length === 0) {
+            return;
+        }
+        const file = expReceiptInput.files[0];
+        const scanUrl = expenseModalEl?.dataset.receiptScanUrl;
+        if (!scanUrl) return;
+
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || window.csrfToken || '';
+
+        setOcrStep(1);
+        expScanBtn.disabled = true;
+        expScanBtn.innerHTML = '<span class="spin"></span>Reading…';
+        showOcrNote('', 'Scanning <b>' + escapeHtml(file.name) + '</b>…');
+
+        try {
+            // Step 1: Try backend endpoint first (Vision AI or server CLI OCR if configured)
+            const uploadForm = new FormData();
+            uploadForm.append('receipt', file);
+
+            const initialRes = await fetch(scanUrl, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: uploadForm,
+            });
+            const initialJson = await initialRes.json();
+
+            if (!initialRes.ok) {
+                throw new Error(initialJson.message || 'Receipt scan failed.');
+            }
+
+            let extracted = initialJson.data || null;
+
+            // Step 2: Client-side OCR fallback via preprocessed Canvas + Tesseract.js / PDF.js
+            if (initialJson.needs_client_ocr) {
+                setOcrStep(2);
+                const ocrText = await extractClientOcrText(file);
+                if (!ocrText || ocrText.trim().length < 4) {
+                    throw new Error('No readable text detected in this receipt image. Please enter the details manually.');
+                }
+
+                setOcrStep(3);
+                expScanBtn.innerHTML = '<span class="spin"></span>Extracting…';
+
+                const parseRes = await fetch(scanUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ ocr_text: ocrText }),
+                });
+                const parseJson = await parseRes.json();
+                if (!parseRes.ok || !parseJson.data) {
+                    throw new Error(parseJson.message || 'Could not parse extracted receipt text.');
+                }
+                extracted = parseJson.data;
+            }
+
+            if (!extracted) {
+                throw new Error('Could not extract receipt fields.');
+            }
+
+            applyScannedReceiptData(extracted, file.name);
+        } catch (error) {
+            setOcrStep(3);
+            showOcrNote('bad', escapeHtml(error?.message || 'Receipt scanning failed. Please fill the fields manually.'));
+        } finally {
+            expScanBtn.disabled = false;
+            expScanBtn.innerHTML = refreshIconSvg + ' Re-scan';
+        }
+    }
+
+    if (expReceiptInput) {
+        expReceiptInput.addEventListener('change', function () {
+            if (!expReceiptInput.files || expReceiptInput.files.length === 0) {
+                resetOcrUi();
+                return;
+            }
+            scanExpenseReceipt();
+        });
     }
 
     if (document.getElementById('expenseModal')?.dataset.autoOpen === '1') {

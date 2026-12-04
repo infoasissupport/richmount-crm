@@ -255,7 +255,14 @@
                             <td class="num">
                                 <b>{{ number_format($tr->amount, 2) }}</b>
                                 @if($tr->wasCorrected())
-                                    <div style="font-size: 10px; color: var(--muted);" title="Corrected by {{ $tr->correctedBy?->name }} on {{ $tr->corrected_at?->format('d M Y, h:i A') }}: {{ $tr->correction_reason }}">
+                                    <div
+                                        style="font-size: 10px; color: var(--muted);"
+                                        title="Corrected by {{ $tr->correctedBy?->name }} on {{ $tr->corrected_at?->format('d M Y, h:i A') }}: {{ $tr->correction_reason }}"
+                                        @if($tr->corrected_at)
+                                            data-local-dt-iso="{{ $tr->corrected_at->toIso8601String() }}"
+                                            data-local-dt-title="Corrected by {{ $tr->correctedBy?->name }} on {dt}: {{ $tr->correction_reason }}"
+                                        @endif
+                                    >
                                         was <s>{{ number_format($tr->original_amount, 2) }}</s>
                                     </div>
                                 @endif

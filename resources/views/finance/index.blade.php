@@ -273,7 +273,7 @@
                                     Verified
                                 </span>
                                 <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">
-                                    {{ $exp->verifiedBy?->name ?? '—' }} · {{ $exp->verified_at->format('d M Y, h:i A') }}
+                                    {{ $exp->verifiedBy?->name ?? '—' }} · <time data-local-dt="datetime" datetime="{{ $exp->verified_at->toIso8601String() }}">{{ $exp->verified_at->format('d M Y, h:i A') }}</time>
                                 </div>
                             </td>
                             <td class="ta-c">
@@ -343,7 +343,10 @@
                                 <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
                                 @if($tr->receiverApprovedBy)
                                     <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">
-                                        Accepted by {{ $tr->receiverApprovedBy->name }} · {{ $tr->receiver_approved_at?->format('d M Y, h:i A') }}
+                                        Accepted by {{ $tr->receiverApprovedBy->name }}
+                                        @if($tr->receiver_approved_at)
+                                            · <time data-local-dt="datetime" datetime="{{ $tr->receiver_approved_at->toIso8601String() }}">{{ $tr->receiver_approved_at->format('d M Y, h:i A') }}</time>
+                                        @endif
                                     </div>
                                 @endif
                                 @if($tr->notes)

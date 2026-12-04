@@ -255,7 +255,7 @@
                         <span class="ev-dot"></span>
                         <div>
                             <strong>{{ $act->text }}</strong>
-                            <small>{{ $act->created_at->format('d M Y · h:i A') }} &bull; {{ $act->user?->name ?? 'System' }}</small>
+                            <small><time data-local-dt="dot" datetime="{{ $act->created_at->toIso8601String() }}">{{ $act->created_at->format('d M Y · h:i A') }}</time> &bull; {{ $act->user?->name ?? 'System' }}</small>
                         </div>
                     </li>
                 @empty

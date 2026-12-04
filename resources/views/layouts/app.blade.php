@@ -124,7 +124,9 @@
             if (topbar?.classList.toggle('search-open')) input.focus();
         });
     })();
-
+</script>
+@include('partials.local-datetime')
+<script>
     // Global keyboard shortcut Ctrl + K / Cmd + K
     document.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key === 'k') {

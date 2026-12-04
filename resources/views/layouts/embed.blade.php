@@ -34,6 +34,7 @@
     <script>
         window.csrfToken = '{{ csrf_token() }}';
     </script>
+    @include('partials.local-datetime')
     @stack('scripts')
 </body>
 </html>

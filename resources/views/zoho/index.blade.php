@@ -111,7 +111,11 @@
                 @endif
                 <span title="Last sync">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                    {{ $status['last_sync'] ? 'Last sync ' . $status['last_sync']->format('d M Y, h:i A') : 'Not synced yet' }}
+                    @if($status['last_sync'])
+                        Last sync <time data-local-dt="datetime" datetime="{{ $status['last_sync']->toIso8601String() }}">{{ $status['last_sync']->format('d M Y, h:i A') }}</time>
+                    @else
+                        Not synced yet
+                    @endif
                 </span>
             </div>
         </div>
@@ -353,8 +357,8 @@
                                 <span class="cell-date">
                                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
                                     <span class="cell-text">
-                                        {{ $log->created_at->format('d M Y') }}
-                                        <small>{{ $log->created_at->format('h:i A') }}</small>
+                                        <time data-local-dt="date" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y') }}</time>
+                                        <small><time data-local-dt="time" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('h:i A') }}</time></small>
                                     </span>
                                 </span>
                             </td>

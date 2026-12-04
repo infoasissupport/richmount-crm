@@ -245,7 +245,7 @@
                 <tbody>
                     @forelse($auditLogs as $log)
                         <tr>
-                            <td>{{ $log->created_at->format('d M Y · h:i A') }}</td>
+                            <td><time data-local-dt="dot" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y · h:i A') }}</time></td>
                             <td class="strong">{{ $log->user?->name ?? 'System' }}</td>
                             <td>
                                 <span class="pill pill-{{ in_array($log->action, ['created', 'approved', 'login']) ? 'green' : (in_array($log->action, ['deleted', 'rejected']) ? 'red' : 'blue') }}">

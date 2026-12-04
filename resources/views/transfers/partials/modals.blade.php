@@ -292,9 +292,9 @@
             $id('trdTitle').textContent = t.isAllocation ? 'Cash Allocation Details' : 'Internal Transfer Details';
             $id('trdAllocation').style.display = t.isAllocation ? '' : 'none';
             setText('trdInitiatedBy', t.initiatedBy);
-            setText('trdSubmittedAt', t.submittedAt);
+            setText('trdSubmittedAt', (t.submittedAtIso && window.formatLocalDateTime(t.submittedAtIso, 'datetime')) || t.submittedAt);
             setText('trdOriginalAmount', aed(t.original));
-            setText('trdReceivedAt', t.receivedAt || (t.status === 'rejected' ? 'Rejected' : 'Not yet confirmed'));
+            setText('trdReceivedAt', (t.receivedAtIso && window.formatLocalDateTime(t.receivedAtIso, 'datetime')) || t.receivedAt || (t.status === 'rejected' ? 'Rejected' : 'Not yet confirmed'));
             $id('trdApproveLabel').textContent = t.isAllocation ? 'Confirm Cash Received' : 'Approve Transfer';
             $id('trdRejectLabel').textContent = t.isAllocation ? 'Reject Cash Transfer' : 'Reject Transfer';
 
@@ -309,7 +309,7 @@
                 who.textContent = h.by ? h.by + (h.role ? ' (' + h.role + ')' : '') : '';
                 const when = document.createElement('span');
                 when.style.color = 'var(--muted)';
-                when.textContent = h.at || '';
+                when.textContent = (h.atIso && window.formatLocalDateTime(h.atIso, 'datetime')) || h.at || '';
                 head.append(who, when);
                 const what = document.createElement('div');
                 what.style.color = 'var(--text-2)';

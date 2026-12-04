@@ -124,7 +124,7 @@
             if (topbar?.classList.toggle('search-open')) input.focus();
         });
     })();
-
+</script>
 @include('partials.local-datetime')
 <script>
     // Global keyboard shortcut Ctrl + K / Cmd + K

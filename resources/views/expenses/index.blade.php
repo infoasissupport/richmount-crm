@@ -208,14 +208,23 @@
                 </span>
                 Internal Transfers
             </h2>
-            @can('transfers.create')
+            @if(auth()->user()->can('transfers.create') && ! auth()->user()->isAccountant())
             <button class="btn btn-primary btn-sm" type="button" onclick="openTransferModal()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                 New Transfer
             </button>
-            @endcan
+            @endif
         </header>
 
+        @if($transfersAwaitingMyApproval->isNotEmpty())
+            <div class="info-box" style="margin: 0 0 12px; grid-column: auto;">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+                <span>
+                    <b>{{ $transfersAwaitingMyApproval->count() }} {{ Str::plural('transfer', $transfersAwaitingMyApproval->count()) }} awaiting your approval</b>
+                    (AED {{ number_format($transfersAwaitingMyApproval->sum('amount'), 2) }}). Approve to send it to the Accountant for final verification, or reject to cancel it.
+                </span>
+            </div>
+        @endif
 
         <div class="table-wrap">
             <table class="table" style="font-size: 11.5px;">
@@ -223,8 +232,8 @@
                     <tr>
                         <th>Transfer No</th>
                         <th>Date</th>
-                        <th>From Account</th>
-                        <th>Recipient Engineer</th>
+                        <th>Sender</th>
+                        <th>Receiver Engineer</th>
                         <th>Method</th>
                         <th class="num">Amount (AED)</th>
                         <th>Status</th>
@@ -233,38 +242,35 @@
                 </thead>
                 <tbody>
                     @forelse($transfers as $tr)
-                        <tr>
+                        @php
+                            $transferDetails = $tr->detailsPayload(auth()->user());
+                            $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true) && $tr->status !== 'approved';
+                        @endphp
+                        <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @if($needsMyAction) style="background: var(--amber-soft, #fff7e6);" @endif>
                             <td class="strong">{{ $tr->transfer_number }}</td>
                             <td>{{ $tr->date->format('d M Y') }}</td>
-                            <td>{{ $tr->fromUser?->name ?? 'Main Company Cash' }}</td>
+                            <td>{{ $transferDetails['from'] }}</td>
                             <td><b>{{ $tr->toUser->name }}</b></td>
                             <td>{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</td>
-                            <td class="num"><b>{{ number_format($tr->amount, 2) }}</b></td>
-                            <td><span class="pill pill-{{ $tr->statusTone() }}">{{ ucfirst($tr->status) }}</span></td>
-                            <td class="ta-c">
-                                @if($tr->status === 'pending')
-                                    @can('transfers.approve')
-                                        <div style="display: flex; gap: 4px; justify-content: center;">
-                                            <form action="{{ route('finance.transfers.approve', $tr) }}" method="POST" style="display:inline;">
-                                                @csrf
-                                                <button class="btn btn-success btn-sm" type="submit">Approve</button>
-                                            </form>
-                                            <button class="btn btn-ghost btn-sm" type="button" onclick="openRejectTransferModal({{ json_encode($tr) }})">Reject</button>
-                                            @can('transfers.edit')
-                                                <button class="act edit" type="button" onclick="openEditTransferModal({{ json_encode($tr) }})" title="Edit Transfer">
-                                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                                                </button>
-                                            @endcan
-                                        </div>
-                                    @else
-                                        <span class="lock-note" style="color: var(--muted); font-size: 11px;">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lock"/></svg>
-                                            Pending Approval
-                                        </span>
-                                    @endcan
-                                @else
-                                    <span style="color: var(--muted);">&mdash;</span>
+                            <td class="num">
+                                <b>{{ number_format($tr->amount, 2) }}</b>
+                                @if($tr->wasCorrected())
+                                    <div style="font-size: 10px; color: var(--muted);" title="Corrected by {{ $tr->correctedBy?->name }} on {{ $tr->corrected_at?->format('d M Y, h:i A') }}: {{ $tr->correction_reason }}">
+                                        was <s>{{ number_format($tr->original_amount, 2) }}</s>
+                                    </div>
                                 @endif
+                            </td>
+                            <td>
+                                <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
+                                @if($needsMyAction)
+                                    <div style="font-size: 10px; color: var(--amber, #b97508); font-weight: 600; margin-top: 2px;">Your action needed</div>
+                                @endif
+                            </td>
+                            <td class="ta-c">
+                                <button class="btn btn-ghost btn-sm" type="button" onclick='openTransferDetails(@json($transferDetails))' title="View details{{ $needsMyAction ? ' & take action' : '' }}" aria-label="View {{ $tr->transfer_number }}">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                    {{ $needsMyAction ? 'View & Action' : 'View' }}
+                                </button>
                             </td>
                         </tr>
                     @empty
@@ -338,10 +344,13 @@
 {{-- New Transfer Modal --}}
 <div class="modal-wrap" id="transferModal" style="display: none;">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="transferModalTitle">
+        @php
+            // Accounts and Admins allocate cash from the Main Float / Company; engineers transfer their own cash.
+            $isCashAllocationForm = ! auth()->user()->isEngineer();
+        @endphp
         <div class="modal-head">
             <div>
-                <h3 id="transferModalTitle">Internal Petty Cash Transfer</h3>
-                <p>Disburse petty cash float to project engineer</p>
+                <h3 id="transferModalTitle">{{ $isCashAllocationForm ? 'Engineer Cash Allocation' : 'Engineer Cash Transfer' }}</h3>
             </div>
             <button class="icon-btn" type="button" onclick="closeTransferModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -351,38 +360,53 @@
         <form action="{{ route('transfers.store') }}" method="POST">
             @csrf
             <div class="modal-body">
+                @if($isCashAllocationForm)
+                    <div class="info-box" style="margin-bottom: 12px;">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>
+                        <span>The engineer must confirm receipt before the cash is added to their petty cash balance.</span>
+                    </div>
+                @endif
                 <div class="form-grid">
-                    <div class="field span-2">
-                        <label class="label req" for="trToUser">Recipient Engineer</label>
+                    <div class="field">
+                        <label class="label req" for="trFromUser">{{ $isCashAllocationForm ? 'Transfer From' : 'Transfer From (Sender Engineer)' }}</label>
+                        <select class="select" id="trFromUser" name="from_user_id" onchange="onTransferSenderChange()" @unless($isCashAllocationForm) required @endunless>
+                            @if($isCashAllocationForm)
+                                <option value="" selected>Main Float / Company</option>
+                            @else
+                                @foreach($engineers as $eng)
+                                    <option value="{{ $eng->id }}" @selected(old('from_user_id', auth()->id()) == $eng->id)>{{ $eng->name }}</option>
+                                @endforeach
+                            @endif
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label class="label req" for="trToUser">{{ $isCashAllocationForm ? 'Transfer To' : 'Transfer To (Receiver Engineer)' }}</label>
                         <select class="select" id="trToUser" name="to_user_id" required>
-                            @foreach($engineers as $eng)
-                                <option value="{{ $eng->id }}">{{ $eng->name }} (Balance: AED {{ number_format($eng->cash_balance, 2) }})</option>
+                            <option value="" disabled @selected(! old('to_user_id'))>Select Engineer</option>
+                            @foreach($transferRecipients as $eng)
+                                <option value="{{ $eng->id }}" @selected(old('to_user_id') == $eng->id)>{{ $eng->name }}</option>
                             @endforeach
                         </select>
                     </div>
 
-                    <div class="field span-2">
+                    <div class="field">
                         <label class="label req" for="trAmt">Transfer Amount (AED)</label>
-                        <input class="input" id="trAmt" name="amount" type="number" step="1" min="1" required placeholder="e.g. 5000">
+                        <input class="input" id="trAmt" name="amount" type="number" step="0.01" min="1" required placeholder="Enter amount" value="{{ old('amount') }}">
                     </div>
 
                     <div class="field">
-                        <label class="label req" for="trMethod">Method</label>
+                        <label class="label req" for="trMethod">Transfer Method</label>
                         <select class="select" id="trMethod" name="payment_method" required>
-                            <option value="cash">Cash in Envelope</option>
-                            <option value="bank_transfer">Direct Bank Transfer</option>
-                            <option value="cheque">Company Cheque</option>
+                            <option value="cash" @selected(old('payment_method') === 'cash')>Cash in Envelope</option>
+                            <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Direct Bank Transfer</option>
+                            <option value="cheque" @selected(old('payment_method') === 'cheque')>Company Cheque</option>
                         </select>
-                    </div>
-
-                    <div class="field">
-                        <label class="label" for="trRef">Reference Number</label>
-                        <input class="input" id="trRef" name="reference_number" type="text" placeholder="e.g. CHQ-9902">
                     </div>
 
                     <div class="field span-2">
                         <label class="label" for="trNotes">Notes & Remarks</label>
-                        <textarea class="textarea" id="trNotes" name="notes" rows="2" placeholder="Weekly petty cash replenishment..."></textarea>
+                        <textarea class="textarea" id="trNotes" name="notes" rows="2" placeholder="Enter transfer details...">{{ old('notes') }}</textarea>
                     </div>
                 </div>
             </div>
@@ -391,44 +415,15 @@
                 <button class="btn btn-ghost" type="button" onclick="closeTransferModal()">Cancel</button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                    Submit Transfer
+                    {{ $isCashAllocationForm ? 'Send to Engineer' : 'Submit Transfer' }}
                 </button>
             </div>
         </form>
     </div>
 </div>
 
-{{-- Reject Transfer Modal --}}
-<div class="modal-wrap" id="rejectTransferModal" style="display: none;">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rejectTrTitle">
-        <div class="modal-head">
-            <div>
-                <h3 id="rejectTrTitle">Reject Transfer</h3>
-                <p>Provide revision reason to engineer</p>
-            </div>
-            <button class="icon-btn" type="button" onclick="closeRejectTransferModal()" aria-label="Close">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-            </button>
-        </div>
-
-        <form id="rejectTransferForm" action="" method="POST">
-            @csrf
-            <div class="modal-body">
-                <div class="field">
-                    <label class="label req" for="trReason">Rejection Reason</label>
-                    <textarea class="textarea" id="trReason" name="reason" rows="3" required placeholder="e.g. Previous cash float of AED 4,500 must be cleared first before issuing new transfer."></textarea>
-                </div>
-            </div>
-
-            <div class="modal-foot">
-                <button class="btn btn-ghost" type="button" onclick="closeRejectTransferModal()">Cancel</button>
-                <button class="btn btn-primary" type="submit" style="background: var(--danger, #dc2626);">
-                    Reject Transfer
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
+{{-- Internal Transfer details + approve / reject / verify / adjust popups --}}
+@include('transfers.partials.modals')
 
 {{-- View Expense Modal (read-only details, filled by openExpenseViewModal) --}}
 <div class="modal-wrap" id="expenseViewModal" style="display: none;" onclick="if(event.target === this) closeExpenseViewModal()">
@@ -593,17 +588,28 @@
 
     function openTransferModal() {
         document.getElementById('transferModal').style.display = 'grid';
+        onTransferSenderChange();
+    }
+
+    @if($errors->hasAny(['from_user_id', 'to_user_id']))
+    document.addEventListener('DOMContentLoaded', openTransferModal);
+    @endif
+
+    // Stop the sender being picked as their own receiver.
+    function onTransferSenderChange() {
+        const sender = document.getElementById('trFromUser');
+        const receiver = document.getElementById('trToUser');
+
+        Array.from(receiver.options).forEach(function (option) {
+            if (!option.value) return;
+            option.hidden = option.disabled = option.value === sender.value;
+        });
+        if (receiver.value && receiver.value === sender.value) {
+            receiver.value = '';
+        }
     }
     function closeTransferModal() {
         document.getElementById('transferModal').style.display = 'none';
-    }
-
-    function openRejectTransferModal(transfer) {
-        document.getElementById('rejectTransferForm').action = '/finance/transfers/' + transfer.id + '/reject';
-        document.getElementById('rejectTransferModal').style.display = 'grid';
-    }
-    function closeRejectTransferModal() {
-        document.getElementById('rejectTransferModal').style.display = 'none';
     }
 
     function showLedger(userId, userName) {

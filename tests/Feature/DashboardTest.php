@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Lead;
+use App\Models\Quotation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -75,15 +76,15 @@ class DashboardTest extends TestCase
         $response = $this->get('/');
         $response->assertOk();
 
-        // Dashboard shows approved and awarded quotations for accountant
-        $response->assertSee('Approved & Awarded Quotations', false);
+        // The accountant dashboard lists only awarded (won) quotations, not leads
+        $response->assertSee('Awarded &amp; Won Quotations', false);
         $response->assertDontSee('Recent Leads');
 
-        $recentQuotes = $response->viewData('recentQuotations');
-        $this->assertNotNull($recentQuotes);
+        $awardedQuotes = $response->viewData('awardedQuotations');
+        $this->assertNotNull($awardedQuotes);
 
-        foreach ($recentQuotes as $quote) {
-            $this->assertContains($quote->status, ['approved', 'awarded']);
+        foreach ($awardedQuotes as $quote) {
+            $this->assertSame('awarded', $quote->status);
         }
 
         // Accountant cannot view /leads or any lead details page
@@ -97,7 +98,7 @@ class DashboardTest extends TestCase
         // Accountant on quotations page only sees approved and awarded quotes
         $quotesResponse = $this->get(route('quotations.index'));
         $quotesResponse->assertOk();
-        $accessibleQuotes = \App\Models\Quotation::accessibleBy($accountant)->get();
+        $accessibleQuotes = Quotation::accessibleBy($accountant)->get();
         foreach ($accessibleQuotes as $q) {
             $this->assertContains($q->status, ['approved', 'awarded']);
         }
@@ -156,7 +157,7 @@ class DashboardTest extends TestCase
             'success',
             'data' => [
                 'kpis' => [
-                    '*' => ['key', 'label', 'value', 'icon', 'note', 'href']
+                    '*' => ['key', 'label', 'value', 'icon', 'note', 'href'],
                 ],
                 'pipeline' => [
                     'new' => ['id', 'name', 'count', 'items', 'foot_label'],
@@ -166,10 +167,10 @@ class DashboardTest extends TestCase
                 ],
                 'recent_leads' => [
                     'data' => [
-                        '*' => ['id', 'lead_number', 'customer_name', 'status']
-                    ]
-                ]
-            ]
+                        '*' => ['id', 'lead_number', 'customer_name', 'status'],
+                    ],
+                ],
+            ],
         ]);
     }
 }

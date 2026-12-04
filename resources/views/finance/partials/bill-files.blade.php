@@ -1,0 +1,32 @@
+{{-- Submitter's receipt, the physical bill scanned by Accounts, and the compact upload control for the physical bill. --}}
+<div style="display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap;">
+    @if($exp->receipt_file)
+        <a href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" class="btn btn-ghost btn-sm" title="View receipt uploaded by {{ $exp->user?->name ?? 'submitter' }}">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+            Receipt
+        </a>
+    @else
+        <span class="btn btn-ghost btn-sm" title="{{ $exp->user?->name ?? 'The submitter' }} did not upload a receipt with this expense" style="opacity: .55; cursor: default; pointer-events: none;">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+            No Receipt
+        </span>
+    @endif
+
+    @if($exp->physical_bill_file)
+        <a href="{{ asset('storage/' . $exp->physical_bill_file) }}" target="_blank" class="btn btn-ghost btn-sm" title="View attached physical bill" style="color: var(--green); border-color: var(--green);">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
+            View Bill
+        </a>
+    @endif
+
+    @can('attachPhysicalBill', $exp)
+        <form action="{{ route('finance.expenses.physical-bill', $exp) }}" method="POST" enctype="multipart/form-data" style="display: inline;">
+            @csrf
+            <label class="btn btn-ghost btn-sm" title="{{ $exp->physical_bill_file ? 'Replace the attached physical bill' : 'Attach physical bill (PDF or image)' }}" style="cursor: pointer;">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg>
+                {{ $exp->physical_bill_file ? 'Replace' : 'Attach Bill' }}
+                <input type="file" name="physical_bill" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden data-plain onchange="if (this.files.length) this.form.submit()">
+            </label>
+        </form>
+    @endcan
+</div>

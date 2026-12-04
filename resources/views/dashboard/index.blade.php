@@ -46,32 +46,21 @@
     @include('partials.kpi-cards', ['kpis' => $kpis])
 
     @if($user->isAccountant())
-    <!-- Approved & Awarded Quotations for Accountant -->
+    <!-- Awarded (won) quotations for the Accountant -->
     <section class="bottom-grid fill">
         <article class="card">
             <header class="card-head recent-head">
-                <h2>Approved &amp; Awarded Quotations</h2>
+                <h2>Awarded &amp; Won Quotations</h2>
                 <div class="head-actions">
                     <form method="GET" action="{{ route('dashboard') }}" id="recentFilterForm" class="recent-filters">
                         <input type="hidden" name="pipeline_period" value="{{ $pipelinePeriod }}">
-                        
+
                         <label class="search-input recent-search">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                                 <use href="#i-search"/>
                             </svg>
                             <input type="search" name="search" id="recentSearch" placeholder="Search by quote no, client, subject..." aria-label="Search quotations" value="{{ request('search') }}" onchange="document.getElementById('recentFilterForm').submit()">
                         </label>
-
-                        <span class="select-wrap mini with-icon">
-                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-                                <use href="#i-filter"/>
-                            </svg>
-                            <select name="status" id="recentStatus" aria-label="Filter by status" onchange="document.getElementById('recentFilterForm').submit()">
-                                <option value="">All Status</option>
-                                <option value="approved" {{ strtolower((string) request('status')) === 'approved' ? 'selected' : '' }}>Approved</option>
-                                <option value="awarded" {{ strtolower((string) request('status')) === 'awarded' ? 'selected' : '' }}>Awarded</option>
-                            </select>
-                        </span>
 
                         <span class="select-wrap mini with-icon">
                             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -90,12 +79,12 @@
             </header>
 
             @include('quotations.partials.dashboard-table', [
-                'quotations' => $recentQuotations,
-                'emptyText' => request('search') || request('status') ? 'No quotations match your search criteria.' : 'No approved or awarded quotations found in the selected period.',
+                'quotations' => $awardedQuotations,
+                'emptyText' => request('search') ? 'No awarded quotations match your search.' : 'No awarded quotations in the selected period.',
             ])
 
-            @if($recentQuotations && $recentQuotations->total() > 0)
-                {{ $recentQuotations->links() }}
+            @if($awardedQuotations->total() > 0)
+                {{ $awardedQuotations->links() }}
             @endif
         </article>
     </section>

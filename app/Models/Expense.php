@@ -35,12 +35,15 @@ class Expense extends Model
         'vat_amount',
         'grand_total',
         'receipt_file',
+        'physical_bill_file',
         'ocr_data',
         'description',
         'status',
         'rejection_reason',
         'approved_by_id',
         'approved_at',
+        'verified_by_id',
+        'verified_at',
         'zoho_expense_id',
         'zoho_status',
     ];
@@ -48,6 +51,7 @@ class Expense extends Model
     protected $casts = [
         'date' => 'date',
         'approved_at' => 'datetime',
+        'verified_at' => 'datetime',
         'subtotal' => 'decimal:2',
         'vat_rate' => 'decimal:4',
         'vat_amount' => 'decimal:2',
@@ -84,7 +88,7 @@ class Expense extends Model
             $seq = 1;
         }
 
-        return $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 
     public function project(): BelongsTo
@@ -122,6 +126,27 @@ class Expense extends Model
         return $this->belongsTo(User::class, 'approved_by_id');
     }
 
+    public function verifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by_id');
+    }
+
+    /**
+     * Approved or rejected bills that Accounts has not yet confirmed.
+     */
+    public function scopeAwaitingVerification(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['approved', 'rejected'])->whereNull('verified_at');
+    }
+
+    /**
+     * Bills that Accounts has confirmed and verified.
+     */
+    public function scopeVerified(Builder $query): Builder
+    {
+        return $query->whereNotNull('verified_at');
+    }
+
     public function statusTone(): string
     {
         return match ($this->status) {
@@ -146,7 +171,7 @@ class Expense extends Model
             'vehicle_id' => $this->vehicle_id,
             'vehicle_label' => $this->vehicle?->registration_number,
             'project_id' => $this->project_id,
-            'project_label' => $this->project ? $this->project->project_number . ' · ' . $this->project->name : null,
+            'project_label' => $this->project ? $this->project->project_number.' · '.$this->project->name : null,
             'type' => $this->type,
             'company_card_id' => $this->company_card_id,
             'company_card_label' => $this->companyCard?->displayLabel(),
@@ -166,7 +191,7 @@ class Expense extends Model
                 'rate' => (float) $item->rate,
             ])->values()->all(),
             'description' => $this->description,
-            'receipt_url' => $this->receipt_file ? asset('storage/' . $this->receipt_file) : null,
+            'receipt_url' => $this->receipt_file ? asset('storage/'.$this->receipt_file) : null,
         ];
     }
 
@@ -176,7 +201,7 @@ class Expense extends Model
      */
     public function viewPayload(): array
     {
-        $money = fn ($value) => 'AED ' . number_format((float) $value, 2);
+        $money = fn ($value) => 'AED '.number_format((float) $value, 2);
         $vatRate = (float) ($this->vat_rate ?? 0.05);
 
         $expense = array_filter([
@@ -184,10 +209,10 @@ class Expense extends Model
             ['Branch', $this->branch?->name],
             ['Date', $this->date?->format('d M Y')],
             ['Category', $this->category ? ucwords(str_replace('_', ' ', $this->category)) : null],
-            ['Project', $this->project ? $this->project->project_number . ' · ' . $this->project->name : null],
+            ['Project', $this->project ? $this->project->project_number.' · '.$this->project->name : null],
             ['Vehicle', $this->vehicle?->registration_number],
-            ['Payment', $this->type === 'card' ? 'Company Card' . ($this->companyCard ? ' · ' . $this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],
-            ['Approved By', $this->approvedBy ? $this->approvedBy->name . ($this->approved_at ? ' · ' . $this->approved_at->format('d M Y') : '') : null],
+            ['Payment', $this->type === 'card' ? 'Company Card'.($this->companyCard ? ' · '.$this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],
+            ['Approved By', $this->approvedBy ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '') : null],
         ], fn ($row) => filled($row[1]));
 
         $invoice = array_filter([
@@ -205,7 +230,7 @@ class Expense extends Model
             'status' => ucfirst($this->status),
             'status_tone' => $this->statusTone(),
             'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,
-            'receipt_url' => $this->receipt_file ? asset('storage/' . $this->receipt_file) : null,
+            'receipt_url' => $this->receipt_file ? asset('storage/'.$this->receipt_file) : null,
             'sections' => array_filter([
                 'Expense' => array_values($expense),
                 'Invoice' => array_values($invoice),
@@ -220,7 +245,7 @@ class Expense extends Model
             ])->values()->all(),
             'totals' => [
                 'subtotal' => $money($this->subtotal),
-                'vat_label' => 'VAT (' . rtrim(rtrim(number_format($vatRate * 100, 2, '.', ''), '0'), '.') . '%)',
+                'vat_label' => 'VAT ('.rtrim(rtrim(number_format($vatRate * 100, 2, '.', ''), '0'), '.').'%)',
                 'vat' => $money($this->vat_amount),
                 'total' => $money($this->grand_total),
             ],

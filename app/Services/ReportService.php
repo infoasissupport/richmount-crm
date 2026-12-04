@@ -136,6 +136,7 @@ class ReportService
             'client' => $project->client_name,
             'branch' => $project->branch?->short_name ?? $project->branch?->name,
             'status' => $project->statusLabel(),
+            'status_tone' => $project->statusTone(),
             'contract_value' => $contractValue,
             'total_invoiced' => $totalInvoiced,
             'total_received' => $totalReceived,

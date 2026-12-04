@@ -13,14 +13,6 @@
     <div>
         <h1>Quotations</h1>
     </div>
-    <div class="page-actions">
-        @can('quotes.create')
-        <button class="btn btn-primary" type="button" onclick="openCreateQuoteModal()">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-            Create Quotation
-        </button>
-        @endcan
-    </div>
 </section>
 
 <div class="dash-scroll">

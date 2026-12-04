@@ -84,62 +84,82 @@
     </section>
     @endif
 
-    {{-- Connection Status & Mini-stats --}}
-    <section class="card" id="zohoStatus" style="padding: 16px;">
-        <div class="zoho-status" style="justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <span class="zs-dot" style="{{ $status['connected'] ? 'background: #10b981;' : 'background: #ef4444;' }}"></span>
-                <div>
-                    <strong>{{ $status['connected'] ? 'Connected to Zoho Books' : 'Awaiting Zoho Books Authorization' }}</strong>
-                    <small style="display: block;">
-                        {{ $status['organization_name'] }}
-                        @if($status['organization_id']) (Org ID: {{ $status['organization_id'] }}) @endif
-                        &bull;
-                        {{ $status['is_mock'] ? 'Demonstration integration layer (mock enabled)' : ($status['connected'] ? 'Live OAuth2 API connected' : 'Not connected') }}
-                        &bull;
-                        Last sync: {{ $status['last_sync'] ? $status['last_sync']->format('d M Y, h:i A') : 'Not synced yet' }}
-                    </small>
-                </div>
-            </div>
+    {{-- Connection status banner --}}
+    @php
+        $zohoMode = $status['is_mock'] ? ['Demo mode', 'amber'] : ($status['connected'] ? ['Live', 'green'] : ['Not connected', 'red']);
+    @endphp
+    <section class="card zoho-conn {{ $status['connected'] ? 'is-on' : 'is-off' }}" id="zohoStatus">
+        <span class="zc-icon" aria-hidden="true">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-{{ $status['connected'] ? 'check-circle' : 'alert' }}"/></svg>
+        </span>
 
-            @if($status['connected'] && !$status['is_mock'] && !empty($status['organizations']))
-                @can('zoho.sync')
-                <form action="{{ route('zoho.organization') }}" method="POST" style="display: flex; align-items: center; gap: 8px;">
-                    @csrf
-                    <select name="organization_id" class="select sm" aria-label="Select Zoho Organization" onchange="this.form.submit()" style="min-width: 220px;">
+        <div class="zc-body">
+            <div class="zc-title">
+                <h2>{{ $status['connected'] ? 'Connected to Zoho Books' : 'Awaiting Zoho Books Authorization' }}</h2>
+                <span class="pill pill-{{ $zohoMode[1] }}"><i></i>{{ $zohoMode[0] }}</span>
+            </div>
+            <div class="zc-meta">
+                <span title="Organization">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                    {{ $status['organization_name'] ?: '—' }}
+                </span>
+                @if($status['organization_id'])
+                    <span title="Organization ID">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
+                        Org ID {{ $status['organization_id'] }}
+                    </span>
+                @endif
+                <span title="Last sync">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
+                    {{ $status['last_sync'] ? 'Last sync ' . $status['last_sync']->format('d M Y, h:i A') : 'Not synced yet' }}
+                </span>
+            </div>
+        </div>
+
+        @if($status['connected'] && !$status['is_mock'] && !empty($status['organizations']))
+            @can('zoho.sync')
+            <form action="{{ route('zoho.organization') }}" method="POST" class="zc-org">
+                @csrf
+                <label class="label" for="zohoOrgSelect">Organization</label>
+                <span class="select-wrap">
+                    <select name="organization_id" id="zohoOrgSelect" class="select sm" onchange="this.form.submit()">
                         @foreach($status['organizations'] as $org)
                             <option value="{{ $org['organization_id'] }}" {{ ($org['organization_id'] ?? '') === $status['organization_id'] ? 'selected' : '' }}>
                                 {{ $org['name'] ?? $org['organization_id'] }}
                             </option>
                         @endforeach
                     </select>
-                </form>
-                @endcan
-            @endif
+                </span>
+            </form>
+            @endcan
+        @endif
+    </section>
+
+    {{-- Sync figures (same KPI cards as Expenses / Finance; colour follows meaning, not position) --}}
+    <section class="kpi-grid four value-colored zoho-kpis" aria-label="Zoho sync figures">
+        <div class="kpi static" style="--kpi-c: var(--green); --kpi-soft: var(--green-soft);">
+            <span class="kpi-value">{{ number_format($status['synced_count']) }}</span>
+            <span class="kpi-label">Synced</span>
+            <span class="kpi-note">Records in Zoho Books</span>
         </div>
 
-        <div class="mini-stats" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; margin-bottom: 0;">
-            <div style="background: var(--bg-subtle); padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
-                <small style="color: var(--muted); font-size: 11px; text-transform: uppercase;">Synced</small>
-                <strong style="display: block; font-size: 20px; font-weight: 700; color: #10b981;">{{ $status['synced_count'] }}</strong>
-            </div>
+        <div class="kpi static" style="--kpi-c: var(--amber); --kpi-soft: var(--amber-soft);">
+            <span class="kpi-value">{{ number_format($status['pending_count']) }}</span>
+            <span class="kpi-label">Pending Sync</span>
+            <span class="kpi-note">Queued to send</span>
+        </div>
 
-            <div style="background: var(--bg-subtle); padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
-                <small style="color: var(--muted); font-size: 11px; text-transform: uppercase;">Pending Sync</small>
-                <strong style="display: block; font-size: 20px; font-weight: 700; color: #f59e0b;">{{ $status['pending_count'] }}</strong>
-            </div>
+        @php $hasFailures = $status['failed_count'] > 0; @endphp
+        <div class="kpi static" style="{{ $hasFailures ? '--kpi-c: var(--red); --kpi-soft: var(--red-soft);' : '--kpi-c: var(--muted); --kpi-soft: var(--gray-soft);' }}">
+            <span class="kpi-value">{{ number_format($status['failed_count']) }}</span>
+            <span class="kpi-label">Failed</span>
+            <span class="kpi-note">{{ $hasFailures ? 'Retry from the sync log below' : 'No errors' }}</span>
+        </div>
 
-            <div class="{{ $status['failed_count'] > 0 ? 'bad' : '' }}" style="background: var(--bg-subtle); padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
-                <small style="color: var(--muted); font-size: 11px; text-transform: uppercase;">Failed</small>
-                <strong style="display: block; font-size: 20px; font-weight: 700; color: {{ $status['failed_count'] > 0 ? '#ef4444' : 'var(--text)' }};">
-                    {{ $status['failed_count'] }}
-                </strong>
-            </div>
-
-            <div style="background: var(--bg-subtle); padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
-                <small style="color: var(--muted); font-size: 11px; text-transform: uppercase;">Petty Cash Accounts</small>
-                <strong style="display: block; font-size: 20px; font-weight: 700; color: var(--primary);">{{ $status['petty_cash_accounts_count'] }}</strong>
-            </div>
+        <div class="kpi static" style="--kpi-c: var(--primary); --kpi-soft: var(--primary-soft);">
+            <span class="kpi-value">{{ number_format($status['petty_cash_accounts_count']) }}</span>
+            <span class="kpi-label">Petty Cash Accounts</span>
+            <span class="kpi-note">One per engineer</span>
         </div>
     </section>
 
@@ -249,96 +269,117 @@
     </section>
     @endif
 
-    {{-- Sync Logs Table --}}
-    <section class="card fill" id="zohoLog" >
-        <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
-                </span>
-                Sync Log
-            </h2>
+    {{-- Sync Log: same layout as the dashboard's Recent Leads table (search + icon filter, icon pills, cards on mobile) --}}
+    <section class="card fill" id="zohoLog">
+        <header class="card-head recent-head">
+            <h2>Sync Log</h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ route('zoho.index') }}" id="zohoLogFilterForm" class="recent-filters">
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="search" id="zohoLogSearch" placeholder="Search by reference, entity, message..." aria-label="Search sync log" value="{{ request('search') }}" onchange="document.getElementById('zohoLogFilterForm').submit()">
+                    </label>
 
-            <div class="card-actions">
-                <form method="GET" action="{{ route('zoho.index') }}" style="display: flex; gap: 8px;">
-                    <input type="hidden" name="tab" value="{{ $tab }}">
-                    <input class="input sm" type="search" name="search" placeholder="Search reference, entity..." value="{{ request('search') }}" style="width: 220px;">
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="tab" id="zohoLogTab" aria-label="Filter by sync status" onchange="document.getElementById('zohoLogFilterForm').submit()">
+                            @foreach([
+                                'all' => 'All Status',
+                                'failed' => 'Failed (' . $status['failed_count'] . ')',
+                                'queued' => 'Pending Sync (' . $status['pending_count'] . ')',
+                                'synced' => 'Synced (' . $status['synced_count'] . ')',
+                            ] as $tKey => $tLabel)
+                                <option value="{{ $tKey }}" {{ $tab === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
+                            @endforeach
+                        </select>
+                    </span>
                 </form>
             </div>
         </header>
 
-        {{-- Tabs --}}
-        <div class="table-tabs" style="display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding: 0 16px 8px 16px; margin-bottom: 12px;">
-            @php
-                $syncTabs = [
-                    'all' => 'All',
-                    'failed' => 'Failed (' . $status['failed_count'] . ')',
-                    'queued' => 'Pending Sync (' . $status['pending_count'] . ')',
-                    'synced' => 'Synced (' . $status['synced_count'] . ')',
-                ];
-            @endphp
-            @foreach($syncTabs as $tKey => $tLabel)
-                <a href="{{ route('zoho.index', ['tab' => $tKey, 'search' => request('search')]) }}"
-                   class="tab-link {{ $tab === $tKey ? 'active' : '' }}"
-                   style="padding: 6px 14px; font-size: 11.5px; border-radius: 6px; text-decoration: none; color: {{ $tab === $tKey ? '#fff' : 'var(--text)' }}; background: {{ $tab === $tKey ? 'var(--primary)' : 'var(--bg-subtle)' }}; font-weight: 500;">
-                    {{ $tLabel }}
-                </a>
-            @endforeach
-        </div>
+        @php
+            // entity → [icon, pill colour]
+            $entityStyles = [
+                'invoice' => ['invoice', 'blue'],
+                'expense' => ['receipt', 'purple'],
+                'project' => ['briefcase', 'primary'],
+                'transfer' => ['refresh', 'amber'],
+                'vendor' => ['building', 'green'],
+                'account' => ['wallet', 'pink'],
+            ];
+            $statusLabels = ['queued' => 'Pending', 'syncing' => 'Syncing', 'synced' => 'Synced', 'failed' => 'Failed'];
+        @endphp
 
         <div class="table-wrap">
-            <table class="table" style="font-size: 11.5px;">
+            <table class="table cards" id="zohoLogTable">
                 <thead>
                     <tr>
-                        <th>Time</th>
-                        <th>Entity</th>
+                        <th>Sl No</th>
                         <th>Reference</th>
-                        <th>Action</th>
+                        <th>Entity</th>
                         <th>Status</th>
                         <th>Message</th>
-                        <th class="ta-c">Retry</th>
+                        <th>
+                            Date
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+                        </th>
+                        <th class="ta-c">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($logs as $log)
+                        @php [$entityIcon, $entityTone] = $entityStyles[$log->entity_type] ?? ['refresh', 'gray']; @endphp
                         <tr>
-                            <td>{{ $log->created_at->format('d M Y h:i A') }}</td>
-                            <td>
-                                <span class="pill pill-info" style="font-size: 10px; text-transform: uppercase;">
-                                    {{ $log->entity_type }}
+                            <td class="dt-no" data-label="Sl No">{{ $logs->firstItem() + $loop->index }}</td>
+                            <td data-label="">
+                                <span class="cell-text">
+                                    <b>{{ $log->reference ?: '—' }}</b>
+                                    <small>{{ ucfirst(str_replace('_', ' ', $log->action)) }}</small>
                                 </span>
                             </td>
-                            <td class="strong">{{ $log->reference }}</td>
-                            <td>{{ ucfirst(str_replace('_', ' ', $log->action)) }}</td>
-                            <td>
-                                <span class="pill pill-{{ $log->statusTone() }}">
-                                    {{ ucfirst($log->status) }}
+                            <td data-label="Entity">
+                                <span class="pill pill-{{ $entityTone }} src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $entityIcon }}"/></svg>
+                                    {{ ucfirst($log->entity_type) }}
                                 </span>
                             </td>
-                            <td style="max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted);" title="{{ $log->message }}">
-                                {{ $log->message ?: '—' }}
+                            <td data-label="Status">
+                                <span class="pill pill-{{ $log->statusTone() }}"><i></i>{{ $statusLabels[$log->status] ?? ucfirst($log->status) }}</span>
                             </td>
-                            <td class="ta-c">
-                                @if($log->status === 'failed')
-                                    @can('zoho.sync')
-                                    <form action="{{ route('zoho.retry', $log) }}" method="POST" style="display:inline;">
-                                        @csrf
-                                        <button class="btn btn-soft btn-sm" type="submit" title="Retry synchronization">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
-                                            Retry
-                                        </button>
-                                    </form>
+                            <td data-label="Message" title="{{ $log->message }}">
+                                <span class="cell-text zoho-log-msg">{{ $log->message ?: '—' }}</span>
+                            </td>
+                            <td data-label="Date">
+                                <span class="cell-date">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                    <span class="cell-text">
+                                        {{ $log->created_at->format('d M Y') }}
+                                        <small>{{ $log->created_at->format('h:i A') }}</small>
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="ta-c cell-act">
+                                <span class="row-actions">
+                                    @if($log->status === 'failed')
+                                        @can('zoho.sync')
+                                            <form action="{{ route('zoho.retry', $log) }}" method="POST" style="display:inline;">
+                                                @csrf
+                                                <button class="act edit" type="submit" title="Retry sync" aria-label="Retry sync of {{ $log->reference }}">
+                                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
+                                                </button>
+                                            </form>
+                                        @else
+                                            <span style="color: var(--muted); font-size: 11px;">Awaiting retry</span>
+                                        @endcan
                                     @else
-                                    <span style="color: var(--muted); font-size: 10px;">Failed</span>
-                                    @endcan
-                                @else
-                                    <span style="color: var(--muted); font-size: 11px;">—</span>
-                                @endif
+                                        <span style="color: var(--muted);">—</span>
+                                    @endif
+                                </span>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="ta-c" style="padding: 32px; color: var(--muted);">
+                            <td class="empty" colspan="7" style="padding: 24px; text-align: center; color: var(--muted);">
                                 No sync log entries match the selected filter.
                             </td>
                         </tr>
@@ -347,6 +388,7 @@
             </table>
         </div>
 
+        {{-- outside the scrolling table box, so it stays pinned under the rows --}}
         @if($logs->total() > 0)
             {{ $logs->withQueryString()->links() }}
         @endif

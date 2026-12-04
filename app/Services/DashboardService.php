@@ -148,23 +148,23 @@ class DashboardService
             return [
                 $kpi('leads', 'Total Leads', 'users',
                     fn ($a, $b) => (clone $leadQuery)->whereBetween('created_at', [$a, $b])->count(),
-                    false, route('leads.index')),
+                    false, route('leads.index'), 'New enquiries this period'),
                 $kpi('quotes', 'Quotations', 'file-text',
                     fn ($a, $b) => (clone $quoteQuery)->whereBetween('quote_date', $this->dateBounds($a, $b))->count(),
-                    false, route('quotations.index')),
+                    false, route('quotations.index'), 'Quotes issued this period'),
                 $kpi('active_projects', 'Active Projects', 'briefcase',
                     fn ($a, $b) => (clone $projectQuery)
                         ->where('status', '!=', 'closed')
                         ->where('created_at', '<=', $b)
                         ->where(fn ($q) => $q->whereNull('actual_end_date')->orWhere('actual_end_date', '>=', $a->toDateString()))
                         ->count(),
-                    false, route('projects.index')),
+                    false, route('projects.index'), 'Open and in progress'),
                 $kpi('expenses', 'Total Expenses', 'wallet',
                     fn ($a, $b) => (float) (clone $expenseQuery)->where('status', '!=', 'rejected')->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
-                    true, route('expenses.index')),
+                    true, route('expenses.index'), 'Excluding rejected claims'),
                 $kpi('invoiced', 'Total Invoiced', 'invoice',
                     fn ($a, $b) => (float) Invoice::accessibleBy($user)->whereNotIn('status', ['draft', 'void'])->whereBetween('invoice_date', $this->dateBounds($a, $b))->sum('grand_total'),
-                    true, route('finance.index')),
+                    true, route('finance.index'), 'Client billings issued'),
             ];
         }
 
@@ -307,7 +307,7 @@ class DashboardService
         return [
             $this->periodKpi($period, 'leads', 'Total Leads', 'users',
                 fn ($a, $b) => (clone $leadQuery)->whereBetween('created_at', [$a, $b])->count(),
-                false, route('leads.index')),
+                false, route('leads.index'), 'New enquiries this period'),
             ...$this->quotationStageKpis($user, $period),
         ];
     }
@@ -325,7 +325,7 @@ class DashboardService
             return [
                 $this->periodKpi($period, 'quotes', 'Total Quotations', 'file-text',
                     fn ($a, $b) => (clone $quoteQuery)->whereBetween('quote_date', $dates($a, $b))->count(),
-                    false, route('quotations.index')),
+                    false, route('quotations.index'), 'Quotes issued this period'),
                 $this->periodKpi($period, 'approved_quotes', 'Approved Quotes', 'check-circle',
                     fn ($a, $b) => (clone $quoteQuery)->where('status', 'approved')->whereBetween('quote_date', $dates($a, $b))->count(),
                     false, route('quotations.index', ['tab' => 'approved'])),
@@ -338,7 +338,7 @@ class DashboardService
         return [
             $this->periodKpi($period, 'quotes', 'Quotations', 'file-text',
                 fn ($a, $b) => (clone $quoteQuery)->whereBetween('quote_date', $this->dateBounds($a, $b))->count(),
-                false, route('quotations.index')),
+                false, route('quotations.index'), 'Quotes issued this period'),
             ...$this->quotationStageKpis($user, $period),
         ];
     }
@@ -396,7 +396,7 @@ class DashboardService
      * One KPI tile for the period: $calc($from, $to) gives the value; the badge compares it with
      * the same period last year (no badge for "all time", "No data last year" when there is nothing to compare).
      */
-    protected function periodKpi(string $period, string $key, string $label, string $icon, callable $calc, bool $money, string $href): array
+    protected function periodKpi(string $period, string $key, string $label, string $icon, callable $calc, bool $money, string $href, ?string $description = null): array
     {
         $from = $this->periodStart($period);
         $to = now();
@@ -404,12 +404,12 @@ class DashboardService
         $current = $calc($from, $to);
         $previous = $hasTrend ? $calc($from->copy()->subYear(), $to->copy()->subYear()) : 0;
         $trend = null;
-        $note = null;
+        $note = $description;
 
         if ($hasTrend && $previous) {
             $pct = ($current - $previous) / abs($previous) * 100;
             $trend = ['direction' => $pct >= 0 ? 'up' : 'down', 'pct' => (int) round(abs($pct))];
-        } elseif ($hasTrend) {
+        } elseif ($hasTrend && $description === null) {
             $note = 'No data last year';
         }
 

@@ -869,4 +869,94 @@ class ProjectTest extends TestCase
             'company_card_id' => $cardId,
         ]);
     }
+
+    public function test_work_completion_report_saves_details_and_common_photos(): void
+    {
+        Storage::fake('public');
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'certificate_date' => '2026-09-08',
+            'work_description' => 'Security cabin handed over.',
+            'property' => 'Nad Al Sheba Community',
+            'location' => 'Nad Al Sheba',
+            'work_summary' => 'Construction of security cabin – 95% work completed',
+            'job_types' => ['electrical', 'civil'],
+            'checklist' => [
+                'as_per_quotation' => ['answer' => 'yes'],
+                'warranty_cert' => ['answer' => 'na', 'comment' => ''],
+                'not_a_check_point' => ['answer' => 'yes'],
+            ],
+            'scope_items' => ['Construction of security cabin', '', 'Fit-out of guard room'],
+            'rm_representative_name' => 'Ashbin Alikutty',
+            'rm_manager_name' => 'Alais Muhammed Ali',
+            'photo_layout' => 'grid',
+            'photos' => [UploadedFile::fake()->image('a.png', 40, 30), UploadedFile::fake()->image('b.png', 30, 40), UploadedFile::fake()->image('c.png')],
+        ])->assertRedirect();
+
+        $wcc = $project->fresh()->latestWorkCompletionCertificate;
+        $this->assertSame('Nad Al Sheba Community', $wcc->property);
+        $this->assertSame(['electrical', 'civil'], $wcc->job_types);
+        $this->assertSame(['Construction of security cabin', 'Fit-out of guard room'], $wcc->scope_items);
+        $this->assertArrayNotHasKey('not_a_check_point', $wcc->checklist);
+        $this->assertSame('na', $wcc->checklistRows()[6]['answer']);
+        $this->assertSame('grid', $wcc->photo_layout);
+        $this->assertCount(3, $wcc->photos);
+        $this->assertSame(['photo'], $wcc->photos->pluck('position')->unique()->values()->all());
+        Storage::disk('public')->assertExists($wcc->photos->first()->file_path);
+
+        $pdf = $this->get(route('wcc.pdf', $wcc));
+        $pdf->assertOk();
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+        $this->assertStringContainsString('Work_Completion_Report_', $pdf->headers->get('content-disposition'));
+    }
+
+    public function test_work_completion_report_saves_before_and_after_photo_pairs(): void
+    {
+        Storage::fake('public');
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'Before / after handover.',
+            'photo_layout' => 'before_after',
+            'photo_pairs' => [
+                ['before' => UploadedFile::fake()->image('b1.png'), 'after' => UploadedFile::fake()->image('a1.png'), 'caption' => 'Guard room'],
+                ['caption' => 'empty row is skipped'],
+                ['after' => UploadedFile::fake()->image('a3.png')],
+            ],
+            // grid photos are ignored in the before / after layout
+            'photos' => [UploadedFile::fake()->image('ignored.png')],
+        ])->assertRedirect();
+
+        $wcc = $project->fresh()->latestWorkCompletionCertificate;
+        $this->assertSame('before_after', $wcc->photo_layout);
+        $this->assertCount(3, $wcc->photos);
+        $pairs = $wcc->photoPairs();
+        $this->assertCount(2, $pairs);
+        $this->assertSame('Guard room', $pairs[0]['before']->caption);
+        $this->assertNotNull($pairs[0]['after']);
+        $this->assertNull($pairs[1]['before']);
+        $this->assertNotNull($pairs[1]['after']);
+
+        $this->get(route('wcc.pdf', $wcc))->assertOk();
+    }
+
+    public function test_work_completion_report_rejects_non_image_photos(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'Notes',
+            'photo_layout' => 'grid',
+            'photos' => [UploadedFile::fake()->createWithContent('report.pdf', '%PDF-1.4')],
+        ])->assertSessionHasErrors('photos.0');
+
+        $this->assertNotSame('completed', $project->fresh()->status);
+    }
 }

@@ -160,20 +160,40 @@ class ProjectService
     public function completeWork(Project $project, array $data, User $user): Project
     {
         return DB::transaction(function () use ($project, $data, $user) {
+            $checklist = collect($data['checklist'] ?? [])
+                ->only(array_keys(\App\Models\WorkCompletionCertificate::CHECKLIST))
+                ->map(fn ($row) => ['answer' => $row['answer'] ?? null, 'comment' => $row['comment'] ?? null])
+                ->all();
+            $scopeItems = array_values(array_filter(array_map('trim', $data['scope_items'] ?? []), 'strlen'));
+
             $wcc = $project->workCompletionCertificates()->create([
                 'certificate_number' => \App\Models\WorkCompletionCertificate::nextCertificateNumber(),
                 'certificate_date' => $data['certificate_date'] ?? now()->toDateString(),
                 'completion_date' => $data['completion_date'] ?? now()->toDateString(),
                 'work_description' => $data['work_description'] ?? ($project->name . ' - All scope of works executed in accordance with approved specifications.'),
+                'property' => $data['property'] ?? null,
+                'location' => $data['location'] ?? null,
+                'work_summary' => $data['work_summary'] ?? null,
+                'job_types' => array_values($data['job_types'] ?? []),
+                'job_type_other' => $data['job_type_other'] ?? null,
+                'checklist' => $checklist ?: null,
+                'scope_items' => $scopeItems ?: null,
+                'inspector_comments' => $data['inspector_comments'] ?? null,
+                'photo_layout' => $data['photo_layout'] ?? 'grid',
                 'retention_pct' => $data['retention_pct'] ?? 10.00,
                 'retention_amount' => $data['retention_amount'] ?? round($project->contract_value * 0.10, 2),
                 'engineer_id' => $user->id,
+                'rm_representative_name' => $data['rm_representative_name'] ?? $user->name,
+                'rm_manager_name' => $data['rm_manager_name'] ?? null,
                 'client_representative_name' => $data['client_representative_name'] ?? null,
                 'client_representative_title' => $data['client_representative_title'] ?? null,
+                'client_manager_name' => $data['client_manager_name'] ?? null,
                 'client_signed_at' => !empty($data['client_representative_name']) ? now() : null,
                 'status' => 'signed',
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            $this->storeCompletionPhotos($wcc, $data);
 
             $project->update([
                 'status' => 'completed',
@@ -192,5 +212,45 @@ class ProjectService
 
             return $project;
         });
+    }
+
+    /**
+     * Saves the report's site photos. "grid" layout: photos[] printed two per row.
+     * "before_after" layout: photo_pairs[n][before|after] printed side by side (Before left, After right).
+     */
+    protected function storeCompletionPhotos(\App\Models\WorkCompletionCertificate $wcc, array $data): void
+    {
+        $sort = 0;
+        $store = function ($file, string $position, int $pair = 0, ?string $caption = null) use ($wcc, &$sort) {
+            if (! $file instanceof \Illuminate\Http\UploadedFile) {
+                return;
+            }
+            $wcc->photos()->create([
+                'file_path' => $file->store('completion_photos', 'public'),
+                'position' => $position,
+                'pair_index' => $pair,
+                'caption' => $caption,
+                'sort_order' => $sort++,
+            ]);
+        };
+
+        if (($data['photo_layout'] ?? 'grid') === 'before_after') {
+            $pair = 0;
+            foreach ($data['photo_pairs'] ?? [] as $row) {
+                if (empty($row['before']) && empty($row['after'])) {
+                    continue;
+                }
+                $caption = filled($row['caption'] ?? null) ? trim($row['caption']) : null;
+                $store($row['before'] ?? null, 'before', $pair, $caption);
+                $store($row['after'] ?? null, 'after', $pair, $caption);
+                $pair++;
+            }
+
+            return;
+        }
+
+        foreach ($data['photos'] ?? [] as $file) {
+            $store($file, 'photo');
+        }
     }
 }

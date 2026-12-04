@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Expense extends Model
@@ -21,7 +22,11 @@ class Expense extends Model
         'category',
         'vendor_name',
         'vendor_trn',
+        'vendor_address',
         'bill_number',
+        'lpo_number',
+        'payment_terms',
+        'job_reference',
         'date',
         'type',
         'company_card_id',
@@ -107,6 +112,11 @@ class Expense extends Model
         return $this->belongsTo(CompanyCard::class);
     }
 
+    public function items(): HasMany
+    {
+        return $this->hasMany(ExpenseItem::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function approvedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by_id');
@@ -142,12 +152,79 @@ class Expense extends Model
             'company_card_label' => $this->companyCard?->displayLabel(),
             'vendor_name' => $this->vendor_name,
             'vendor_trn' => $this->vendor_trn,
+            'vendor_address' => $this->vendor_address,
             'subtotal' => $this->subtotal,
             'vat_rate' => (float) ($this->vat_rate ?? 0.05),
             'date' => $this->date->format('Y-m-d'),
             'bill_number' => $this->bill_number,
+            'lpo_number' => $this->lpo_number,
+            'payment_terms' => $this->payment_terms,
+            'job_reference' => $this->job_reference,
+            'items' => $this->items->map(fn (ExpenseItem $item) => [
+                'description' => $item->description,
+                'quantity' => (float) $item->quantity,
+                'rate' => (float) $item->rate,
+            ])->values()->all(),
             'description' => $this->description,
             'receipt_url' => $this->receipt_file ? asset('storage/' . $this->receipt_file) : null,
+        ];
+    }
+
+    /**
+     * Read-only details for the Expense History "View" popup (expenses.index → openExpenseViewModal).
+     * Eager-load project, branch, user, vehicle, companyCard, items and approvedBy before calling this in a loop.
+     */
+    public function viewPayload(): array
+    {
+        $money = fn ($value) => 'AED ' . number_format((float) $value, 2);
+        $vatRate = (float) ($this->vat_rate ?? 0.05);
+
+        $expense = array_filter([
+            ['Submitted By', $this->user?->name],
+            ['Branch', $this->branch?->name],
+            ['Date', $this->date?->format('d M Y')],
+            ['Category', $this->category ? ucwords(str_replace('_', ' ', $this->category)) : null],
+            ['Project', $this->project ? $this->project->project_number . ' · ' . $this->project->name : null],
+            ['Vehicle', $this->vehicle?->registration_number],
+            ['Payment', $this->type === 'card' ? 'Company Card' . ($this->companyCard ? ' · ' . $this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],
+            ['Approved By', $this->approvedBy ? $this->approvedBy->name . ($this->approved_at ? ' · ' . $this->approved_at->format('d M Y') : '') : null],
+        ], fn ($row) => filled($row[1]));
+
+        $invoice = array_filter([
+            ['Vendor', $this->vendor_name],
+            ['Vendor TRN', $this->vendor_trn],
+            ['Vendor Address', $this->vendor_address],
+            ['Invoice / Receipt No.', $this->bill_number],
+            ['LPO No.', $this->lpo_number],
+            ['Terms', $this->payment_terms],
+            ['Job Details', $this->job_reference],
+        ], fn ($row) => filled($row[1]));
+
+        return [
+            'expense_number' => $this->expense_number,
+            'status' => ucfirst($this->status),
+            'status_tone' => $this->statusTone(),
+            'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,
+            'receipt_url' => $this->receipt_file ? asset('storage/' . $this->receipt_file) : null,
+            'sections' => array_filter([
+                'Expense' => array_values($expense),
+                'Invoice' => array_values($invoice),
+            ]),
+            'items' => $this->items->map(fn (ExpenseItem $item) => [
+                'description' => $item->description,
+                'quantity' => rtrim(rtrim(number_format((float) $item->quantity, 2, '.', ''), '0'), '.'),
+                'rate' => number_format((float) $item->rate, 2),
+                'gross' => number_format((float) $item->gross, 2),
+                'vat' => number_format((float) $item->vat_amount, 2),
+                'amount' => number_format((float) $item->amount, 2),
+            ])->values()->all(),
+            'totals' => [
+                'subtotal' => $money($this->subtotal),
+                'vat_label' => 'VAT (' . rtrim(rtrim(number_format($vatRate * 100, 2, '.', ''), '0'), '.') . '%)',
+                'vat' => $money($this->vat_amount),
+                'total' => $money($this->grand_total),
+            ],
+            'description' => $this->description,
         ];
     }
 }

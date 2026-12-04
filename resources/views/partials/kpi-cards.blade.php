@@ -1,27 +1,27 @@
 {{--
-    KPI tiles (dashboard, Lead Management). Needs $kpis from DashboardService (key, label, value, icon, trend, href).
+    KPI tiles (dashboard, Lead Management, Quotations). Needs $kpis from DashboardService (key, label, value, icon, note, trend, href).
     Optional: $gridClass, e.g. "four" for a four-column row.
+    Same look as the Finance / Zoho / Projects figures: no icon, the number carries the card's colour
+    (colours come from the card's position, see .kpi:nth-child in style.css).
 --}}
-<section class="kpi-grid {{ $gridClass ?? '' }}" id="kpis" aria-label="Key figures">
+<section class="kpi-grid value-colored {{ $gridClass ?? '' }}" id="kpis" aria-label="Key figures">
     @foreach($kpis as $kpi)
         <a class="kpi" href="{{ $kpi['href'] }}" data-kpi="{{ $kpi['key'] }}" title="Open {{ $kpi['label'] }}">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#i-{{ $kpi['icon'] }}"/>
-                    </svg>
-                </span>
-                @if(!empty($kpi['trend']))
+            @if(!empty($kpi['trend']))
+                <span class="kpi-top kpi-top-trend">
                     <span class="kpi-trend {{ $kpi['trend']['direction'] }}" title="vs same period last year">
                         <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                             <use href="#i-arrow-{{ $kpi['trend']['direction'] }}"/>
                         </svg>
                         {{ $kpi['trend']['pct'] }}%
                     </span>
-                @endif
-            </span>
+                </span>
+            @endif
             <span class="kpi-value">{{ $kpi['value'] }}</span>
             <span class="kpi-label">{{ $kpi['label'] }}</span>
+            @if(!empty($kpi['note']))
+                <span class="kpi-note">{{ $kpi['note'] }}</span>
+            @endif
         </a>
     @endforeach
 </section>

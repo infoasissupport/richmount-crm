@@ -24,47 +24,157 @@
 </section>
 
 <div class="dash-scroll">
-    {{-- Key Figures --}}
-    <section class="kpi-grid four" id="kpis" aria-label="Key figures">
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                </span>
-            </span>
-            <span class="kpi-value">{{ $kpis['active_projects'] }}</span>
-            <span class="kpi-label">Active Projects</span>
-        </div>
-
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                </span>
-            </span>
+    {{-- Key figures in lifecycle order: awaiting activation → active → completed → invoiced --}}
+    <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
+        <div class="kpi static" style="--kpi-c: var(--amber); --kpi-soft: var(--amber-soft);">
             <span class="kpi-value">{{ $kpis['awaiting_activation'] }}</span>
             <span class="kpi-label">Awaiting Activation</span>
+            <span class="kpi-note">Won quotes waiting for project / PO</span>
         </div>
 
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                </span>
-            </span>
+        <div class="kpi static" style="--kpi-c: var(--blue); --kpi-soft: var(--blue-soft);">
+            <span class="kpi-value">{{ $kpis['active_projects'] }}</span>
+            <span class="kpi-label">Active Projects</span>
+            <span class="kpi-note">Open and in progress</span>
+        </div>
+
+        <div class="kpi static" style="--kpi-c: var(--green); --kpi-soft: var(--green-soft);">
             <span class="kpi-value">{{ $kpis['completed_projects'] }}</span>
             <span class="kpi-label">Completed Projects</span>
+            <span class="kpi-note">Work completed and closed</span>
         </div>
 
-        <div class="kpi static">
-            <span class="kpi-top">
-                <span class="kpi-icon">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-                </span>
-            </span>
+        <div class="kpi static" style="--kpi-c: var(--primary); --kpi-soft: var(--primary-soft);">
             <span class="kpi-value">AED {{ number_format($kpis['total_invoiced'], 0) }}</span>
             <span class="kpi-label">Total Invoiced</span>
+            <span class="kpi-note">Across all projects</span>
         </div>
+    </section>
+
+    {{-- All Projects Table with status tabs --}}
+    <section class="card fill" id="projectsTable" >
+        <header class="card-head recent-head">
+            <h2>
+                <span class="head-ic">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
+                </span>
+                All Projects
+            </h2>
+
+            <div class="head-actions">
+                <form method="GET" action="{{ route('projects.index') }}" class="recent-filters">
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="search" placeholder="Search projects..." value="{{ request('search') }}" aria-label="Search projects" onchange="this.form.submit()">
+                    </label>
+
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="tab" aria-label="Filter projects by status" onchange="this.form.submit()">
+                            <option value="all" {{ $tab === 'all' ? 'selected' : '' }}>All Statuses</option>
+                            <option value="popending" {{ $tab === 'popending' ? 'selected' : '' }}>PO Pending</option>
+                            <option value="open" {{ $tab === 'open' ? 'selected' : '' }}>Open</option>
+                            <option value="inprogress" {{ $tab === 'inprogress' ? 'selected' : '' }}>In Progress</option>
+                            <option value="onhold" {{ $tab === 'onhold' ? 'selected' : '' }}>On Hold</option>
+                            <option value="completed" {{ $tab === 'completed' ? 'selected' : '' }}>Work Completed</option>
+                            <option value="invoicepending" {{ $tab === 'invoicepending' ? 'selected' : '' }}>Invoice Pending</option>
+                            <option value="closed" {{ $tab === 'closed' ? 'selected' : '' }}>Closed</option>
+                        </select>
+                    </span>
+                </form>
+            </div>
+        </header>
+
+        <div class="table-wrap page">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Project Number</th>
+                        <th>Project Name / Subject</th>
+                        <th>Client</th>
+                        <th>Branch</th>
+                        <th>Engineer</th>
+                        <th>Client PO</th>
+                        <th class="num">Contract Value (AED)</th>
+                        <th>Status</th>
+                        <th class="ta-c">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($projects as $idx => $p)
+                        <tr>
+                            <td>{{ $projects->firstItem() + $idx }}</td>
+                            <td class="strong">
+                                <a href="{{ route('projects.show', $p) }}" style="color: var(--primary); text-decoration: none;">
+                                    {{ $p->project_number }}
+                                </a>
+                            </td>
+                            <td>
+                                <strong>{{ $p->name }}</strong>
+                            </td>
+                            <td>{{ $p->client_name }}</td>
+                            <td><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
+                            <td>{{ $p->assignedEngineer?->name ?? 'Unassigned' }}</td>
+                            <td>
+                                @if($p->client_po_number)
+                                    <span class="pill pill-blue">PO #{{ $p->client_po_number }}</span>
+                                @else
+                                    <span style="color: var(--muted); font-size: 11px;">Waiting</span>
+                                @endif
+                            </td>
+                            <td class="num"><b>{{ number_format($p->contract_value, 2) }}</b></td>
+                            <td>
+                                <span class="pill pill-{{ $p->statusTone() }}">
+                                    <i></i>{{ $p->statusLabel() }}
+                                </span>
+                            </td>
+                            <td class="ta-c">
+                                <span class="row-actions">
+                                    <a class="act view" href="{{ route('projects.show', $p) }}" title="View Project" aria-label="View project {{ $p->project_number }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                    </a>
+                                    @can('projects.open')
+                                    @if(!$p->client_po_number && $p->status !== 'closed')
+                                    <button class="act" type="button" title="Add Client PO" aria-label="Add Client PO for {{ $p->project_number }}" onclick="openRecordPoModal({{ json_encode($p) }})">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
+                                    </button>
+                                    @endif
+                                    @endcan
+                                    @can('update', $p)
+                                    <button class="act edit" type="button" title="Edit Project" aria-label="Edit project {{ $p->project_number }}" onclick="openEditProjectModal(this)"
+                                        data-project-id="{{ $p->id }}"
+                                        data-project-number="{{ $p->project_number }}"
+                                        data-project-name="{{ $p->name }}"
+                                        data-client-name="{{ $p->client_name }}"
+                                        data-branch-id="{{ $p->branch_id }}"
+                                        data-engineer-id="{{ $p->engineer_id }}"
+                                        data-contract-value="{{ $p->contract_value }}"
+                                        data-start-date="{{ $p->start_date?->format('Y-m-d') }}"
+                                        data-expected-end-date="{{ $p->expected_end_date?->format('Y-m-d') }}"
+                                        data-description="{{ $p->description }}"
+                                        data-client-po-number="{{ $p->client_po_number }}"
+                                        data-status-label="{{ $p->statusLabel() }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                                    </button>
+                                    @endcan
+                                </span>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="10" style="text-align: center; color: var(--muted); padding: 30px;">
+                                No projects found matching your criteria.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        @if($projects->total() > 0)
+            {{ $projects->withQueryString()->links() }}
+        @endif
     </section>
 
     {{-- Activation Table: Awaiting Project / PO --}}
@@ -197,132 +307,6 @@
 
         {{ $projectsAwaitingPo->withQueryString()->links() }}
     </section>
-
-    {{-- All Projects Table with status tabs --}}
-    <section class="card fill" id="projectsTable" >
-        <header class="card-head recent-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
-                </span>
-                All Projects
-            </h2>
-
-            <div class="head-actions">
-                <form method="GET" action="{{ route('projects.index') }}" class="recent-filters">
-                    <label class="search-input recent-search">
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                        <input type="search" name="search" placeholder="Search projects..." value="{{ request('search') }}" aria-label="Search projects" onchange="this.form.submit()">
-                    </label>
-
-                    <span class="select-wrap mini with-icon">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
-                        <select name="tab" aria-label="Filter projects by status" onchange="this.form.submit()">
-                            <option value="all" {{ $tab === 'all' ? 'selected' : '' }}>All Statuses</option>
-                            <option value="popending" {{ $tab === 'popending' ? 'selected' : '' }}>PO Pending</option>
-                            <option value="open" {{ $tab === 'open' ? 'selected' : '' }}>Open</option>
-                            <option value="inprogress" {{ $tab === 'inprogress' ? 'selected' : '' }}>In Progress</option>
-                            <option value="onhold" {{ $tab === 'onhold' ? 'selected' : '' }}>On Hold</option>
-                            <option value="completed" {{ $tab === 'completed' ? 'selected' : '' }}>Work Completed</option>
-                            <option value="invoicepending" {{ $tab === 'invoicepending' ? 'selected' : '' }}>Invoice Pending</option>
-                            <option value="closed" {{ $tab === 'closed' ? 'selected' : '' }}>Closed</option>
-                        </select>
-                    </span>
-                </form>
-            </div>
-        </header>
-
-        <div class="table-wrap page">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Project Number</th>
-                        <th>Project Name / Subject</th>
-                        <th>Client</th>
-                        <th>Branch</th>
-                        <th>Engineer</th>
-                        <th>Client PO</th>
-                        <th class="num">Contract Value (AED)</th>
-                        <th>Status</th>
-                        <th class="ta-c">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($projects as $idx => $p)
-                        <tr>
-                            <td>{{ $projects->firstItem() + $idx }}</td>
-                            <td class="strong">
-                                <a href="{{ route('projects.show', $p) }}" style="color: var(--primary); text-decoration: none;">
-                                    {{ $p->project_number }}
-                                </a>
-                            </td>
-                            <td>
-                                <strong>{{ $p->name }}</strong>
-                            </td>
-                            <td>{{ $p->client_name }}</td>
-                            <td><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
-                            <td>{{ $p->assignedEngineer?->name ?? 'Unassigned' }}</td>
-                            <td>
-                                @if($p->client_po_number)
-                                    <span class="pill pill-blue">PO #{{ $p->client_po_number }}</span>
-                                @else
-                                    <span style="color: var(--muted); font-size: 11px;">Waiting</span>
-                                @endif
-                            </td>
-                            <td class="num"><b>{{ number_format($p->contract_value, 2) }}</b></td>
-                            <td>
-                                <span class="pill pill-{{ $p->statusTone() }}">
-                                    <i></i>{{ $p->statusLabel() }}
-                                </span>
-                            </td>
-                            <td class="ta-c">
-                                <span class="row-actions">
-                                    <a class="act view" href="{{ route('projects.show', $p) }}" title="View Project" aria-label="View project {{ $p->project_number }}">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                    </a>
-                                    @can('projects.open')
-                                    @if(!$p->client_po_number && $p->status !== 'closed')
-                                    <button class="act" type="button" title="Add Client PO" aria-label="Add Client PO for {{ $p->project_number }}" onclick="openRecordPoModal({{ json_encode($p) }})">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-                                    </button>
-                                    @endif
-                                    @endcan
-                                    @can('update', $p)
-                                    <button class="act edit" type="button" title="Edit Project" aria-label="Edit project {{ $p->project_number }}" onclick="openEditProjectModal(this)"
-                                        data-project-id="{{ $p->id }}"
-                                        data-project-number="{{ $p->project_number }}"
-                                        data-project-name="{{ $p->name }}"
-                                        data-client-name="{{ $p->client_name }}"
-                                        data-branch-id="{{ $p->branch_id }}"
-                                        data-engineer-id="{{ $p->engineer_id }}"
-                                        data-contract-value="{{ $p->contract_value }}"
-                                        data-start-date="{{ $p->start_date?->format('Y-m-d') }}"
-                                        data-expected-end-date="{{ $p->expected_end_date?->format('Y-m-d') }}"
-                                        data-description="{{ $p->description }}"
-                                        data-client-po-number="{{ $p->client_po_number }}"
-                                        data-status-label="{{ $p->statusLabel() }}">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                                    </button>
-                                    @endcan
-                                </span>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="10" style="text-align: center; color: var(--muted); padding: 30px;">
-                                No projects found matching your criteria.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-
-        @if($projects->total() > 0)
-            {{ $projects->withQueryString()->links() }}
-        @endif
-    </section>
 </div>
 
 {{-- Edit Project Modal --}}
@@ -331,7 +315,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="editProjectTitle">Edit Project</h3>
-                <p>Update project details</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeEditProjectModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -343,6 +326,9 @@
             @method('PUT')
             <div class="modal-body">
                 <div class="form-grid">
+                    {{-- Project --}}
+                    <div class="form-sec span-2">Project</div>
+
                     <div class="field span-2">
                         <label class="label req" for="editProjectName">Project Name / Subject</label>
                         <input class="input" id="editProjectName" name="name" type="text" required maxlength="200">
@@ -361,6 +347,9 @@
                             @endforeach
                         </select>
                     </div>
+
+                    {{-- Contract & team --}}
+                    <div class="form-sec span-2">Contract &amp; Team</div>
 
                     <div class="field">
                         <label class="label req" for="editProjectValue">Contract Value (AED)</label>
@@ -383,6 +372,14 @@
                     </div>
 
                     <div class="field">
+                        <label class="label" for="editProjectStatus">Current Status</label>
+                        <input class="input" id="editProjectStatus" type="text" disabled>
+                    </div>
+
+                    {{-- Schedule --}}
+                    <div class="form-sec span-2">Schedule</div>
+
+                    <div class="field">
                         <label class="label" for="editProjectStartDate">Target Start Date</label>
                         <input class="input" id="editProjectStartDate" name="start_date" type="date">
                     </div>
@@ -392,10 +389,8 @@
                         <input class="input" id="editProjectEndDate" name="expected_end_date" type="date">
                     </div>
 
-                    <div class="field">
-                        <span class="label">Current Status</span>
-                        <input class="input" id="editProjectStatus" type="text" disabled>
-                    </div>
+                    {{-- Scope --}}
+                    <div class="form-sec span-2">Scope</div>
 
                     <div class="field span-2">
                         <label class="label" for="editProjectDescription">Scope of Work & Notes</label>

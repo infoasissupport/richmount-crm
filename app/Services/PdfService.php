@@ -62,7 +62,7 @@ class PdfService
      */
     public function generateWorkCompletionCertificatePdf(\App\Models\WorkCompletionCertificate $wcc): Response
     {
-        $wcc->load(['project.branch', 'project.lead', 'engineer']);
+        $wcc->load(['project.branch', 'project.lead', 'project.quotation', 'engineer', 'photos']);
 
         $pdf = Pdf::loadView('pdf.work_completion_certificate', [
             'wcc' => $wcc,
@@ -73,7 +73,20 @@ class PdfService
 
         $pdf->setPaper('a4', 'portrait');
 
-        return $pdf->download("WCC_{$wcc->certificate_number}.pdf");
+        // "Page X of Y" bottom-right on every page (dompdf can't count total pages from CSS).
+        $pdf->render();
+        $dompdf = $pdf->getDomPDF();
+        $canvas = $dompdf->getCanvas();
+        $canvas->page_text(
+            $canvas->get_width() - 92,
+            $canvas->get_height() - 34,
+            'Page {PAGE_NUM} of {PAGE_COUNT}',
+            $dompdf->getFontMetrics()->getFont('Helvetica'),
+            8.5,
+            [0.27, 0.27, 0.27]
+        );
+
+        return $pdf->download("Work_Completion_Report_{$wcc->certificate_number}.pdf");
     }
 
     /**

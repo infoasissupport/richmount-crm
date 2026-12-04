@@ -94,11 +94,16 @@ class CashAllocationTest extends TestCase
         $this->assertSame('Main Float / Company', $details['from']);
         $this->assertSame($this->accountant->name, $details['initiatedBy']);
         $this->assertNotNull($details['receivedAt']);
+        $this->assertSame($transfer->created_at->toIso8601String(), $details['submittedAtIso']);
+        $this->assertSame($transfer->receiver_approved_at->toIso8601String(), $details['receivedAtIso']);
+        $this->assertSame($transfer->receiver_approved_at->toIso8601String(), $details['acceptedAtIso']);
 
         $confirmation = collect($details['history'])->firstWhere('action', 'approved');
         $this->assertSame($this->engineer->name, $confirmation['by']);
         $this->assertSame('Envelope received at site office.', $confirmation['remarks']);
         $this->assertSame('Approved', $confirmation['to']);
+        $this->assertNotEmpty($confirmation['atIso']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)$/', $confirmation['atIso']);
     }
 
     public function test_engineer_rejecting_leaves_their_balance_unchanged(): void
@@ -154,5 +159,13 @@ class CashAllocationTest extends TestCase
         $this->actingAs($this->accountant)->get('/finance')
             ->assertOk()
             ->assertViewHas('pendingTransfers', fn ($transfers) => ! $transfers->contains('id', $transfer->id));
+    }
+
+    public function test_expenses_page_includes_local_datetime_formatter(): void
+    {
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('window.formatLocalDateTime', false)
+            ->assertSee('submittedAtIso', false);
     }
 }

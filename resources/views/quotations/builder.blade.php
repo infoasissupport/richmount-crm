@@ -190,7 +190,7 @@
             @else
                 <div class="autosave" id="autosave" aria-live="polite" style="font-size: 11px; color: #888;">
                     @if($quote && $quote->auto_saved_at)
-                        Last saved: {{ $quote->auto_saved_at->format('h:i:s A') }}
+                        Last saved: <time data-local-dt="time_sec" datetime="{{ $quote->auto_saved_at->toIso8601String() }}">{{ $quote->auto_saved_at->format('h:i:s A') }}</time>
                     @endif
                 </div>
             @endif
@@ -742,7 +742,7 @@
                                 <span class="ev-dot"></span>
                                 <div>
                                     <strong>{{ $hist->text }}</strong>
-                                    <small>{{ $hist->created_at->format('d M · h:i A') }} &bull; {{ $hist->user?->name ?? 'System' }}</small>
+                                    <small><time data-local-dt="short" datetime="{{ $hist->created_at->toIso8601String() }}">{{ $hist->created_at->format('d M · h:i A') }}</time> &bull; {{ $hist->user?->name ?? 'System' }}</small>
                                 </div>
                             </li>
                         @empty
@@ -2055,8 +2055,11 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                     if (pillEl) pillEl.innerHTML = '<i></i>Draft';
                 }
 
-                if (autoEl && (data.saved_at || data.auto_saved_at)) {
-                    autoEl.textContent = 'Auto-saved at ' + (data.saved_at || data.auto_saved_at);
+                if (autoEl && (data.saved_at_iso || data.saved_at || data.auto_saved_at)) {
+                    const savedText = (data.saved_at_iso && window.formatLocalDateTime && window.formatLocalDateTime(data.saved_at_iso, 'time_sec'))
+                        || data.saved_at
+                        || data.auto_saved_at;
+                    autoEl.textContent = 'Auto-saved at ' + savedText;
                 }
             }
         })

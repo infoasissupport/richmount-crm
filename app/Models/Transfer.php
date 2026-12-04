@@ -193,8 +193,12 @@ class Transfer extends Model
             'isAllocation' => $isAllocation,
             'initiatedBy' => $this->createdBy?->name ?? ($isAllocation ? $this->fromUser?->name : null),
             'submittedAt' => $this->created_at?->format('d M Y, h:i A'),
+            'submittedAtIso' => $this->created_at?->toIso8601String(),
             'receivedAt' => $isAllocation && $this->status === 'approved'
                 ? ($this->receiver_approved_at ?? $this->approved_at)?->format('d M Y, h:i A')
+                : null,
+            'receivedAtIso' => $isAllocation && $this->status === 'approved'
+                ? ($this->receiver_approved_at ?? $this->approved_at)?->toIso8601String()
                 : null,
             'to' => $this->toUser?->name,
             'toBranch' => $this->toUser?->branch?->name,
@@ -215,11 +219,13 @@ class Transfer extends Model
             'toBalance' => $showBalances ? (float) $this->toUser?->cash_balance : null,
             'acceptedBy' => $this->receiverApprovedBy?->name,
             'acceptedAt' => $this->receiver_approved_at?->format('d M Y, h:i A'),
+            'acceptedAtIso' => $this->receiver_approved_at?->toIso8601String(),
             'history' => $this->auditLogs->map(fn (AuditLog $log) => [
                 'action' => $log->action,
                 'by' => $log->user?->name ?? 'System',
                 'role' => $log->new_values['role'] ?? $log->user?->role_label,
                 'at' => $log->created_at?->format('d M Y, h:i A'),
+                'atIso' => $log->created_at?->toIso8601String(),
                 'from' => isset($log->old_values['status']) ? self::labelForStatus($log->old_values['status']) : null,
                 'to' => isset($log->new_values['status']) ? self::labelForStatus($log->new_values['status']) : null,
                 'remarks' => $log->new_values['remarks'] ?? null,

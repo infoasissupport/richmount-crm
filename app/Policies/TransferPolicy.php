@@ -14,7 +14,7 @@ class TransferPolicy
 
     public function view(User $user, Transfer $transfer): bool
     {
-        if (!$user->can('transfers.view')) {
+        if (! $user->can('transfers.view')) {
             return false;
         }
 
@@ -30,13 +30,63 @@ class TransferPolicy
         return $user->can('transfers.create');
     }
 
+    /**
+     * Accounts may adjust pending company-float transfers. Engineer-to-engineer transfers are corrected
+     * only through Accountant verification, and every transfer is locked once approved.
+     */
     public function update(User $user, Transfer $transfer): bool
     {
-        return $user->can('transfers.edit') && $transfer->status === 'pending';
+        return $user->can('transfers.edit')
+            && $transfer->status === 'pending'
+            && ! $transfer->isEngineerToEngineer();
     }
 
+    /**
+     * Approval of a pending transfer. A cash allocation is confirmed only by the engineer receiving it.
+     * Otherwise Accounts (or an Admin with the permission) may approve, and so may the receiving
+     * engineer of an engineer-to-engineer transfer.
+     */
     public function approve(User $user, Transfer $transfer): bool
     {
-        return $user->can('transfers.approve') && $transfer->status === 'pending';
+        if ($transfer->status !== 'pending') {
+            return false;
+        }
+
+        if ($transfer->isCashAllocation()) {
+            return $transfer->to_user_id === $user->id;
+        }
+
+        if ($transfer->isEngineerToEngineer() && $transfer->to_user_id === $user->id) {
+            return true;
+        }
+
+        return $user->can('transfers.approve');
+    }
+
+    /**
+     * Accountant verification, optional amount correction and final approval
+     * of an engineer-to-engineer transfer the receiver has already approved.
+     */
+    public function verify(User $user, Transfer $transfer): bool
+    {
+        return $transfer->status === Transfer::STATUS_RECEIVER_APPROVED
+            && $user->can('transfers.approve');
+    }
+
+    /**
+     * Approved transfers stay locked for normal editing; Accounts corrects them only through an
+     * adjustment, which moves the difference and keeps the history.
+     */
+    public function adjust(User $user, Transfer $transfer): bool
+    {
+        return $transfer->status === 'approved' && $user->can('transfers.edit');
+    }
+
+    /**
+     * Whoever may act on the transfer at its current stage may also reject it.
+     */
+    public function reject(User $user, Transfer $transfer): bool
+    {
+        return $this->approve($user, $transfer) || $this->verify($user, $transfer);
     }
 }

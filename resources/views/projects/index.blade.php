@@ -14,12 +14,12 @@
         <h1>Projects</h1>
     </div>
     <div class="page-actions">
-        @can('projects.create')
+        @if(auth()->user()->can('projects.create') && ! auth()->user()->isAccountant())
         <button class="btn btn-primary" type="button" onclick="openNewProjectModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
             New Project
         </button>
-        @endcan
+        @endif
     </div>
 </section>
 
@@ -103,7 +103,7 @@
                 </thead>
                 <tbody>
                     @forelse($projects as $idx => $p)
-                        <tr>
+                        <tr @can('update', $p) class="row-edit-trigger" style="cursor: pointer;" title="Click to edit project" @endcan>
                             <td>{{ $projects->firstItem() + $idx }}</td>
                             <td class="strong">
                                 <a href="{{ route('projects.show', $p) }}" style="color: var(--primary); text-decoration: none;">
@@ -178,6 +178,7 @@
     </section>
 
     {{-- Activation Table: Awaiting Project / PO --}}
+    @unless(auth()->user()->isAccountant())
     <section class="card" id="activationTable">
         <header class="card-head">
             <h2>
@@ -307,6 +308,7 @@
 
         {{ $projectsAwaitingPo->withQueryString()->links() }}
     </section>
+    @endunless
 </div>
 
 {{-- Edit Project Modal --}}
@@ -595,6 +597,13 @@
     });
     document.addEventListener('scroll', closeProjectActionMenu, { passive: true, capture: true });
     window.addEventListener('resize', closeProjectActionMenu);
+
+    document.addEventListener('click', function (event) {
+        const row = event.target.closest('tr.row-edit-trigger');
+        if (!row || event.target.closest('a, button, input, select, textarea, label')) return;
+        const editButton = row.querySelector('.act.edit');
+        if (editButton) openEditProjectModal(editButton);
+    });
 
     function openEditProjectModal(button) {
         const project = button.dataset;

@@ -10,7 +10,6 @@
                 <th class="num">Total (AED)</th>
                 <th>Status</th>
                 <th>Date</th>
-                <th class="ta-c">Action</th>
             </tr>
         </thead>
         <tbody>
@@ -71,34 +70,10 @@
                             {{ $q->quote_date ? $q->quote_date->format('d M Y') : '—' }}
                         </span>
                     </td>
-                    <td class="ta-c" data-label="Action">
-                        <span class="row-actions">
-                            <a class="act view" href="{{ route('quotations.builder', ['id' => $q->id, 'preview' => 1]) }}" title="View Quotation" aria-label="View {{ $q->quote_number }}">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                            </a>
-                            <a class="act" href="{{ route('quotations.pdf', $q) }}" title="Download PDF" aria-label="Download PDF for {{ $q->quote_number }}">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-                            </a>
-                            @if($q->status === 'awarded')
-                                @if($q->project)
-                                    <a class="act" href="{{ route('projects.show', $q->project) }}" title="Open Project" aria-label="Open Project for {{ $q->quote_number }}">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                                    </a>
-                                @elseif(auth()->user()->can('projects.create'))
-                                    <form method="POST" action="{{ route('projects.create-from-quote', $q) }}" style="display: inline;">
-                                        @csrf
-                                        <button type="submit" class="act" title="Create Project" aria-label="Create Project from {{ $q->quote_number }}" style="border: none; background: none; cursor: pointer; color: var(--primary);">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                                        </button>
-                                    </form>
-                                @endif
-                            @endif
-                        </span>
-                    </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="9" class="empty">
+                    <td colspan="8" class="empty">
                         {{ $emptyText ?? 'No approved or awarded quotations found.' }}
                     </td>
                 </tr>

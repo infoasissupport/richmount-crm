@@ -26,8 +26,9 @@ class DashboardController extends Controller
         $kpis = $this->dashboardService->getKpis($user, $period);
         $pipeline = $this->dashboardService->getPipeline($user, $pipelinePeriod);
         $recentLeads = $this->dashboardService->getRecentLeads($user, $request->only(['search', 'status', 'period']));
-        $recentQuotations = $user->isAccountant()
-            ? $this->dashboardService->getRecentQuotations($user, $request->only(['search', 'status', 'period']))
+        // The Accountant's dashboard lists only awarded (won) quotations
+        $awardedQuotations = $user->isAccountant()
+            ? $this->dashboardService->getRecentQuotations($user, ['status' => 'awarded'] + $request->only(['search', 'period']))
             : null;
         $branches = Branch::active()->get();
 
@@ -38,7 +39,9 @@ class DashboardController extends Controller
                     'kpis' => $kpis,
                     'pipeline' => $pipeline,
                     'recent_leads' => $recentLeads,
-                    'recent_quotations' => $recentQuotations,
+                    'recent_quotations' => $user->isAccountant()
+                        ? $this->dashboardService->getRecentQuotations($user, $request->only(['search', 'status', 'period']))
+                        : null,
                 ],
             ]);
         }
@@ -62,7 +65,7 @@ class DashboardController extends Controller
             'kpis',
             'pipeline',
             'recentLeads',
-            'recentQuotations',
+            'awardedQuotations',
             'period',
             'pipelinePeriod',
             'engineers',

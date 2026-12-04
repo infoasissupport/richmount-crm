@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\CompanyCard;
 use App\Models\Expense;
 use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\ExpenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class ExpenseTest extends TestCase
@@ -105,6 +109,52 @@ class ExpenseTest extends TestCase
         $this->assertEquals('pending', $transfer->status);
     }
 
+    public function test_transfer_records_the_disbursing_engineer(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail());
+        [$sender, $recipient] = User::where('role_name', 'engineer')->take(2)->get();
+
+        $this->post('/transfers', [
+            'from_user_id' => $sender->id,
+            'to_user_id' => $recipient->id,
+            'amount' => 750,
+            'payment_method' => 'cash',
+            'notes' => 'Engineer to engineer float handover',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $transfer = Transfer::where('notes', 'Engineer to engineer float handover')->firstOrFail();
+        $this->assertEquals($sender->id, $transfer->from_user_id);
+        $this->assertEquals($recipient->id, $transfer->to_user_id);
+    }
+
+    public function test_engineer_can_choose_same_branch_engineers_as_transfer_receiver(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->where('all_branches', false)->firstOrFail();
+        $this->actingAs($engineer);
+
+        $response = $this->get('/expenses');
+
+        $response->assertOk();
+        $response->assertViewHas('transferRecipients', function ($recipients) use ($engineer) {
+            $expected = User::where('role_name', 'engineer')->where('branch_id', $engineer->branch_id)->pluck('id')->sort()->values();
+
+            return $recipients->pluck('id')->sort()->values()->all() === $expected->all();
+        });
+    }
+
+    public function test_transfer_rejects_same_disbursing_and_receiving_engineer(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail());
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        $this->post('/transfers', [
+            'from_user_id' => $engineer->id,
+            'to_user_id' => $engineer->id,
+            'amount' => 750,
+            'payment_method' => 'cash',
+        ])->assertSessionHasErrors('from_user_id');
+    }
+
     public function test_reports_index_returns_all_tabs_correctly(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();
@@ -139,7 +189,7 @@ class ExpenseTest extends TestCase
 
     private function makePendingExpense(User $owner): Expense
     {
-        return app(\App\Services\ExpenseService::class)->createExpense([
+        return app(ExpenseService::class)->createExpense([
             'category' => 'materials',
             'type' => 'card',
             'vendor_name' => 'Original Vendor',
@@ -211,7 +261,7 @@ class ExpenseTest extends TestCase
             ->get('/finance')
             ->assertOk()
             ->assertSee('onPendingExpenseRowClick', false)
-            ->assertSee('Click to edit ' . $expense->expense_number, false)
+            ->assertSee('Click to edit '.$expense->expense_number, false)
             ->assertSee('id="expenseForm"', false);
     }
 
@@ -228,9 +278,9 @@ class ExpenseTest extends TestCase
             'success',
             'data' => [
                 'data' => [
-                    '*' => ['id', 'expense_number', 'vendor_name', 'grand_total', 'status']
-                ]
-            ]
+                    '*' => ['id', 'expense_number', 'vendor_name', 'grand_total', 'status'],
+                ],
+            ],
         ]);
     }
 
@@ -239,20 +289,20 @@ class ExpenseTest extends TestCase
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $vehicle = \App\Models\Vehicle::create([
+        $vehicle = Vehicle::create([
             'name' => 'Site Pickup',
             'registration_number' => 'DXB A 87910',
             'is_active' => true,
         ]);
 
-        $card = \App\Models\CompanyCard::create([
+        $card = CompanyCard::create([
             'card_name' => 'ENBD Fleet Card',
             'last_four' => '7965',
             'is_active' => true,
         ]);
 
         // 1. Emarat Fuel Receipt
-        $emaratText = <<<TXT
+        $emaratText = <<<'TXT'
 Emarat
 Dana
 04-2613658
@@ -296,7 +346,7 @@ TXT;
             ->assertJsonPath('data.grand_total', 215.01);
 
         // 2. ENOC Fuel Receipt
-        $enocText = <<<TXT
+        $enocText = <<<'TXT'
 Tax Invoice
 ENOC RETAIL LLC
 P.O.BOX:5589,DUBAI,UAE
@@ -344,7 +394,7 @@ TXT;
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $file = \Illuminate\Http\UploadedFile::fake()->image('receipt.jpg', 600, 900);
+        $file = UploadedFile::fake()->image('receipt.jpg', 600, 900);
 
         $response = $this->post(route('expenses.scan'), [
             'receipt' => $file,
@@ -360,18 +410,18 @@ TXT;
 
         $page = $this->get('/expenses');
         $page->assertOk();
-        $page->assertSee('data-receipt-scan-url="' . route('expenses.scan') . '"', false);
-        $page->assertSee('data-store-url="' . route('expenses.store') . '"', false);
+        $page->assertSee('data-receipt-scan-url="'.route('expenses.scan').'"', false);
+        $page->assertSee('data-store-url="'.route('expenses.store').'"', false);
         $page->assertSee('id="expMethod"', false);
         $page->assertSee('id="expReceiptCurrent"', false);
 
-        $vehicle = \App\Models\Vehicle::create([
+        $vehicle = Vehicle::create([
             'name' => 'Fuel Van',
             'registration_number' => 'DXB B 29980',
             'is_active' => true,
         ]);
 
-        $card = \App\Models\CompanyCard::create([
+        $card = CompanyCard::create([
             'card_name' => 'ADCB Fuel Card',
             'last_four' => '1648',
             'is_active' => true,
@@ -410,45 +460,46 @@ TXT;
         $this->assertEquals($card->id, $saved->company_card_id);
         $this->assertEquals('1648', $saved->ocr_data['card_last_four'] ?? null);
     }
+
     public function test_receipt_scanner_reads_supplier_tax_invoice_references(): void
     {
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $invoice = "PURELINE FIBERGLASS LLC\nPO Box.98925, Abu Hail, Dubai, UAE\nTRN:100495802900003\nTAX INVOICE\n"
-            . "Invoice Date 21-Nov-2026\nInvoice No. PLF-5783/2026\nLPO No. 696\nTerms 0\nJob Details : P-5445\n";
+            ."Invoice Date 21-Nov-2026\nInvoice No. PLF-5783/2026\nLPO No. 696\nTerms 0\nJob Details : P-5445\n";
 
-        $data = $this->postJson(route("expenses.scan"), ["ocr_text" => $invoice])->assertOk()->json("data");
+        $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data');
 
-        $this->assertSame("100495802900003", $data["vendor_trn"]);
-        $this->assertSame("2026-11-21", $data["date"]);
-        $this->assertSame("PLF-5783/2026", $data["bill_number"]);
-        $this->assertSame("696", $data["lpo_number"]);
-        $this->assertSame("0", $data["payment_terms"]);
-        $this->assertSame("P-5445", $data["job_reference"]);
+        $this->assertSame('100495802900003', $data['vendor_trn']);
+        $this->assertSame('2026-11-21', $data['date']);
+        $this->assertSame('PLF-5783/2026', $data['bill_number']);
+        $this->assertSame('696', $data['lpo_number']);
+        $this->assertSame('0', $data['payment_terms']);
+        $this->assertSame('P-5445', $data['job_reference']);
     }
 
     public function test_expense_saves_and_edits_invoice_reference_fields(): void
     {
-        $engineer = User::where("role_name", "engineer")->first();
+        $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $this->post("/expenses", [
-            "category" => "materials", "type" => "cash", "subtotal" => 1500, "date" => "2026-11-21",
-            "vendor_name" => "Pureline Fiberglass LLC", "vendor_trn" => "100495802900003",
-            "bill_number" => "PLF-5783/2026", "lpo_number" => "696", "payment_terms" => "0", "job_reference" => "P-5445",
+        $this->post('/expenses', [
+            'category' => 'materials', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_trn' => '100495802900003',
+            'bill_number' => 'PLF-5783/2026', 'lpo_number' => '696', 'payment_terms' => '0', 'job_reference' => 'P-5445',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $expense = Expense::where("bill_number", "PLF-5783/2026")->firstOrFail();
-        $this->assertSame(["696", "0", "P-5445", "100495802900003"], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference, $expense->vendor_trn]);
-        $this->assertSame("696", $expense->editPayload()["lpo_number"]);
+        $expense = Expense::where('bill_number', 'PLF-5783/2026')->firstOrFail();
+        $this->assertSame(['696', '0', 'P-5445', '100495802900003'], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference, $expense->vendor_trn]);
+        $this->assertSame('696', $expense->editPayload()['lpo_number']);
 
         $this->put("/expenses/{$expense->id}", [
-            "category" => "materials", "type" => "cash", "subtotal" => 1500, "date" => "2026-11-21",
-            "lpo_number" => "700", "payment_terms" => "30 days", "job_reference" => "",
+            'category' => 'materials', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'lpo_number' => '700', 'payment_terms' => '30 days', 'job_reference' => '',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $expense->refresh();
-        $this->assertSame(["700", "30 days", null], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference]);
+        $this->assertSame(['700', '30 days', null], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference]);
     }
 
     public function test_expense_line_items_drive_totals_and_are_replaced_on_edit(): void
@@ -505,8 +556,8 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $invoice = "PURELINE FIBERGLASS LLC\nZAKHIR BUSINESS CENTRE, OFFICE No.102, Near Abuhail Park\n"
-            . "PO Box.98925, Abu Hail, Dubai, UAE. Tel. +971 4 2659337\nTRN:100495802900003\nTAX INVOICE\n"
-            . "Bill To : RICH MOUNT CONTRACTING & INTERIORS L.L.C\nAL WASL BUILDING, OFFICE NO. 05,\n";
+            ."PO Box.98925, Abu Hail, Dubai, UAE. Tel. +971 4 2659337\nTRN:100495802900003\nTAX INVOICE\n"
+            ."Bill To : RICH MOUNT CONTRACTING & INTERIORS L.L.C\nAL WASL BUILDING, OFFICE NO. 05,\n";
 
         $address = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data.vendor_address');
         $this->assertStringContainsString('ZAKHIR BUSINESS CENTRE', $address);
@@ -528,7 +579,7 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $invoice = "TAX INVOICE\nInvoice No. PLF-5783/2026\nSl# Description Qty. Rate Gross VAT Amount Inc. VAT\n"
-            . "1 PVC CYLINDRICAL VERTICAL TANK 1 1,500.00 1,500.00 75.00 1,575.00\nCapacity: 1000usg\n";
+            ."1 PVC CYLINDRICAL VERTICAL TANK 1 1,500.00 1,500.00 75.00 1,575.00\nCapacity: 1000usg\n";
 
         $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data');
 

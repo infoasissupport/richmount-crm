@@ -14,7 +14,7 @@ class ExpensePolicy
 
     public function view(User $user, Expense $expense): bool
     {
-        if (!$user->can('expenses.view')) {
+        if (! $user->can('expenses.view')) {
             return false;
         }
 
@@ -33,6 +33,24 @@ class ExpensePolicy
     public function approve(User $user, Expense $expense): bool
     {
         return $user->can('expenses.approve') && $expense->status === 'pending';
+    }
+
+    /**
+     * Accounts can attach the scanned physical bill until the expense is confirmed.
+     */
+    public function attachPhysicalBill(User $user, Expense $expense): bool
+    {
+        return $user->can('expenses.approve') && $expense->verified_at === null;
+    }
+
+    /**
+     * Accounts confirms the bill once it has been approved or rejected.
+     */
+    public function verify(User $user, Expense $expense): bool
+    {
+        return $user->can('expenses.approve')
+            && in_array($expense->status, ['approved', 'rejected'], true)
+            && $expense->verified_at === null;
     }
 
     /**

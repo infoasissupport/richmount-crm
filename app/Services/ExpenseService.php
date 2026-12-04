@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Jobs\SyncExpenseToZohoJob;
 use App\Models\Expense;
-use App\Models\Project;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class ExpenseService
@@ -88,7 +90,7 @@ class ExpenseService
         }
 
         if ($expense->status === 'approved') {
-            ZohoService::dispatchEntitySync(\App\Jobs\SyncExpenseToZohoJob::class, $expense);
+            ZohoService::dispatchEntitySync(SyncExpenseToZohoJob::class, $expense);
         }
 
         return $expense;
@@ -247,7 +249,7 @@ class ExpenseService
             return $expense;
         });
 
-        ZohoService::dispatchEntitySync(\App\Jobs\SyncExpenseToZohoJob::class, $expense);
+        ZohoService::dispatchEntitySync(SyncExpenseToZohoJob::class, $expense);
 
         return $expense;
     }
@@ -269,5 +271,40 @@ class ExpenseService
 
             return $expense;
         });
+    }
+
+    /**
+     * Attach the scanned physical bill, replacing any earlier scan.
+     */
+    public function attachPhysicalBill(Expense $expense, UploadedFile $file): Expense
+    {
+        $previousFile = $expense->physical_bill_file;
+
+        $expense->update([
+            'physical_bill_file' => $file->store('physical-bills', 'public'),
+        ]);
+
+        if ($previousFile) {
+            Storage::disk('public')->delete($previousFile);
+        }
+
+        AuditService::log('updated', $expense, "Attached physical bill to expense {$expense->expense_number}");
+
+        return $expense;
+    }
+
+    /**
+     * Confirm that Accounts has checked the bill after approval or rejection.
+     */
+    public function verifyExpense(Expense $expense, User $verifier): Expense
+    {
+        $expense->update([
+            'verified_by_id' => $verifier->id,
+            'verified_at' => now(),
+        ]);
+
+        AuditService::log('verified', $expense, "Confirmed and verified bill for expense {$expense->expense_number}");
+
+        return $expense;
     }
 }

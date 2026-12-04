@@ -39,17 +39,17 @@ class ExpenseController extends Controller
         // 1. Expenses Query
         $expensesQuery = Expense::accessibleBy($user)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
-            ->when($tab === 'cash', fn($q) => $q->where('type', 'cash'))
-            ->when($tab === 'card', fn($q) => $q->where('type', 'card'))
-            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn($q) => $q->where('status', $tab))
-            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
+            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn ($q) => $q->where('status', $tab))
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
+                $term = '%'.$request->search.'%';
                 $q->where(function ($sq) use ($term) {
                     $sq->where('expense_number', 'like', $term)
-                       ->orWhere('vendor_name', 'like', $term)
-                       ->orWhere('description', 'like', $term)
-                       ->orWhereHas('user', fn($uq) => $uq->where('name', 'like', $term));
+                        ->orWhere('vendor_name', 'like', $term)
+                        ->orWhere('description', 'like', $term)
+                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', $term));
                 });
             })
             ->latest('date')
@@ -59,16 +59,34 @@ class ExpenseController extends Controller
 
         // 2. Cash in Hand by Engineer
         $engineers = User::where('role_name', 'engineer')
-            ->when(!$user->all_branches && !$user->isSuperAdmin() && !$user->isAccountant(), fn($q) => $q->where('id', $user->id))
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch')
             ->get();
 
-        // 3. Internal Transfers
-        $transfers = Transfer::accessibleBy($user)
-            ->with(['fromUser', 'toUser', 'branch'])
-            ->latest('date')
-            ->take(15)
+        // Engineers who can receive a cash transfer: same branch unless the user sees every branch
+        $transferRecipients = User::where('role_name', 'engineer')
+            ->where('is_active', true)
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        // 3. Internal Transfers — those waiting for this user's approval always come first, however old
+        $transfersAwaitingMyApproval = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->where('status', 'pending')
+            ->where('to_user_id', $user->id)
+            ->where(fn ($q) => $q->engineerToEngineer()->orWhere(fn ($q) => $q->cashAllocation()))
+            ->oldest('date')
             ->get();
+
+        $transfers = $transfersAwaitingMyApproval->concat(
+            Transfer::accessibleBy($user)
+                ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+                ->whereNotIn('id', $transfersAwaitingMyApproval->pluck('id'))
+                ->latest('date')
+                ->latest('id')
+                ->take(15)
+                ->get()
+        );
 
         // 4. Customer Payments
         $payments = InvoicePayment::with(['invoice.project', 'recordedBy'])
@@ -101,6 +119,8 @@ class ExpenseController extends Controller
         return view('expenses.index', compact(
             'expenses',
             'engineers',
+            'transferRecipients',
+            'transfersAwaitingMyApproval',
             'transfers',
             'payments',
             'kpis',

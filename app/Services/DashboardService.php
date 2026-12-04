@@ -42,7 +42,7 @@ class DashboardService
                     'value' => number_format($myLeadsCount),
                     'icon' => 'users',
                     'note' => 'Assigned site leads',
-                    'trend' => ['direction' => 'up', 'pct' => 8],
+                    'trend' => null,
                     'href' => route('leads.index'),
                 ],
                 [
@@ -66,7 +66,7 @@ class DashboardService
                 [
                     'key' => 'cash_in_hand',
                     'label' => 'Cash in Hand',
-                    'value' => 'AED ' . number_format($user->cash_balance, 2),
+                    'value' => 'AED '.number_format($user->cash_balance, 2),
                     'icon' => 'coins',
                     'note' => 'Current petty cash float',
                     'trend' => null,
@@ -75,7 +75,7 @@ class DashboardService
                 [
                     'key' => 'my_expenses',
                     'label' => 'My Cleared Expenses',
-                    'value' => 'AED ' . number_format($myExpensesApproved, 2),
+                    'value' => 'AED '.number_format($myExpensesApproved, 2),
                     'icon' => 'wallet',
                     'note' => 'Approved project expenses',
                     'trend' => null,
@@ -88,7 +88,7 @@ class DashboardService
             // Accountant Tailored KPIs
             $awardedQuotes = Quotation::where('status', 'awarded')->count();
             $awaitingActivation = Project::where('status', 'popending')->count();
-            $pendingApprovals = Expense::where('status', 'pending')->count() + Transfer::where('status', 'pending')->count();
+            $pendingApprovals = Expense::where('status', 'pending')->count() + Transfer::where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))->count();
             $clearedExpenses = Expense::where('status', 'approved')->sum('grand_total');
             $totalInvoiced = Invoice::whereNotIn('status', ['draft', 'void'])->sum('grand_total');
 
@@ -99,7 +99,7 @@ class DashboardService
                     'value' => number_format($awardedQuotes),
                     'icon' => 'trending-up',
                     'note' => 'Ready for project PO',
-                    'trend' => ['direction' => 'up', 'pct' => 15],
+                    'trend' => null,
                     'href' => route('quotations.index', ['tab' => 'awarded']),
                 ],
                 [
@@ -123,7 +123,7 @@ class DashboardService
                 [
                     'key' => 'expenses',
                     'label' => 'Cleared Expenses',
-                    'value' => 'AED ' . number_format($clearedExpenses, 2),
+                    'value' => 'AED '.number_format($clearedExpenses, 2),
                     'icon' => 'wallet',
                     'note' => 'Total approved costs',
                     'trend' => null,
@@ -132,10 +132,10 @@ class DashboardService
                 [
                     'key' => 'invoiced',
                     'label' => 'Total Invoiced',
-                    'value' => 'AED ' . number_format($totalInvoiced, 2),
+                    'value' => 'AED '.number_format($totalInvoiced, 2),
                     'icon' => 'file-text',
                     'note' => 'Client billings issued',
-                    'trend' => ['direction' => 'up', 'pct' => 12],
+                    'trend' => null,
                     'href' => route('finance.index'),
                 ],
             ];
@@ -184,16 +184,16 @@ class DashboardService
                 'value' => number_format($activeLeads),
                 'icon' => 'users',
                 'note' => 'Leads in sales pipeline',
-                'trend' => ['direction' => 'up', 'pct' => 14],
+                'trend' => null,
                 'href' => route('leads.index'),
             ],
             [
                 'key' => 'pipeline_value',
                 'label' => 'Pipeline Value',
-                'value' => 'AED ' . number_format($pipelineValue, 0),
+                'value' => 'AED '.number_format($pipelineValue, 0),
                 'icon' => 'trending-up',
                 'note' => 'Estimated open quotation value',
-                'trend' => ['direction' => 'up', 'pct' => 9],
+                'trend' => null,
                 'href' => route('leads.index'),
             ],
             [
@@ -220,7 +220,7 @@ class DashboardService
                 'value' => number_format($awardedQuotes),
                 'icon' => 'briefcase',
                 'note' => 'Won commercial contracts',
-                'trend' => ['direction' => 'up', 'pct' => 18],
+                'trend' => null,
                 'href' => route('quotations.index', ['tab' => 'awarded']),
             ],
         ];
@@ -246,16 +246,16 @@ class DashboardService
             ->get();
 
         // Stage 1: New Leads
-        $newItems = $leads->filter(fn($l) => in_array(strtolower((string) $l->status), ['new', 'contacted', 'opened']))->values();
+        $newItems = $leads->filter(fn ($l) => in_array(strtolower((string) $l->status), ['new', 'contacted', 'opened']))->values();
 
         // Stage 2: Draft Quotations / Proposals
-        $draftItems = $leads->filter(fn($l) => $l->status === 'proposal')->values();
+        $draftItems = $leads->filter(fn ($l) => $l->status === 'proposal')->values();
 
         // Stage 3: Sent / Negotiation
-        $sentItems = $leads->filter(fn($l) => $l->status === 'negotiation')->values();
+        $sentItems = $leads->filter(fn ($l) => $l->status === 'negotiation')->values();
 
         // Stage 4: Awarded / Won
-        $awardedItems = $leads->filter(fn($l) => $l->status === 'won')->values();
+        $awardedItems = $leads->filter(fn ($l) => $l->status === 'won')->values();
 
         return [
             'new' => [
@@ -430,8 +430,8 @@ class DashboardService
     protected function formatAedCompact(float $amount): string
     {
         return abs($amount) >= 1_000_000
-            ? 'AED ' . number_format($amount / 1_000_000, 2) . 'M'
-            : 'AED ' . number_format($amount);
+            ? 'AED '.number_format($amount / 1_000_000, 2).'M'
+            : 'AED '.number_format($amount);
     }
 
     /**
@@ -466,19 +466,19 @@ class DashboardService
             ->with(['assignedEngineer', 'branch', 'latestQuotation', 'projects']);
 
         // Search filter
-        if (!empty($filters['search'])) {
-            $term = '%' . trim($filters['search']) . '%';
+        if (! empty($filters['search'])) {
+            $term = '%'.trim($filters['search']).'%';
             $query->where(function ($q) use ($term) {
                 $q->where('lead_number', 'like', $term)
-                  ->orWhere('customer_name', 'like', $term)
-                  ->orWhere('company_name', 'like', $term)
-                  ->orWhere('subject', 'like', $term)
-                  ->orWhere('rfq_number', 'like', $term);
+                    ->orWhere('customer_name', 'like', $term)
+                    ->orWhere('company_name', 'like', $term)
+                    ->orWhere('subject', 'like', $term)
+                    ->orWhere('rfq_number', 'like', $term);
             });
         }
 
         // Status filter
-        if (!empty($filters['status'])) {
+        if (! empty($filters['status'])) {
             $status = strtolower($filters['status']);
             if (in_array($status, ['revision req.', 'revision req', 'revision required', 'rejected'], true)) {
                 $query->whereIn('status', ['Revision Req.', 'Rejected', 'Revision Required', 'rejected']);
@@ -488,7 +488,7 @@ class DashboardService
         }
 
         // Date Period filter
-        if (!empty($filters['period'])) {
+        if (! empty($filters['period'])) {
             $period = $filters['period'];
             $from = match ($period) {
                 '7' => now()->subDays(7),
@@ -504,8 +504,8 @@ class DashboardService
         }
 
         return $query->latest('created_at')
-                     ->paginate(5)
-                     ->withQueryString();
+            ->paginate(5)
+            ->withQueryString();
     }
 
     /**
@@ -517,22 +517,22 @@ class DashboardService
             ->with(['lead.assignedEngineer', 'branch', 'preparedBy']);
 
         // Search filter
-        if (!empty($filters['search'])) {
-            $term = '%' . trim($filters['search']) . '%';
+        if (! empty($filters['search'])) {
+            $term = '%'.trim($filters['search']).'%';
             $query->where(function ($q) use ($term) {
                 $q->where('quote_number', 'like', $term)
-                  ->orWhereHas('lead', fn ($lq) => $lq->where('company_name', 'like', $term)->orWhere('subject', 'like', $term))
-                  ->orWhereHas('preparedBy', fn ($pq) => $pq->where('name', 'like', $term));
+                    ->orWhereHas('lead', fn ($lq) => $lq->where('company_name', 'like', $term)->orWhere('subject', 'like', $term))
+                    ->orWhereHas('preparedBy', fn ($pq) => $pq->where('name', 'like', $term));
             });
         }
 
         // Status filter
-        if (!empty($filters['status'])) {
+        if (! empty($filters['status'])) {
             $query->where('status', strtolower($filters['status']));
         }
 
         // Date Period filter
-        if (!empty($filters['period'])) {
+        if (! empty($filters['period'])) {
             $period = $filters['period'];
             $from = match ($period) {
                 '7' => now()->subDays(7),
@@ -548,9 +548,9 @@ class DashboardService
         }
 
         return $query->latest('quote_date')
-                     ->orderByDesc('id')
-                     ->paginate(5)
-                     ->withQueryString();
+            ->orderByDesc('id')
+            ->paginate(5)
+            ->withQueryString();
     }
 
     /**

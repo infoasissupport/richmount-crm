@@ -62,6 +62,69 @@
         });
     })();
 
+    // Header search: asks the server for matching records and lists them under the box.
+    (function () {
+        const input = document.getElementById('globalSearch');
+        const box = document.getElementById('gsResults');
+        if (!input || !box) return;
+
+        const searchUrl = @json(route('search'));
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const icon = name => '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+        let timer = null, controller = null, focusIndex = -1;
+
+        const items = () => Array.from(box.querySelectorAll('.gs-item'));
+        const close = () => { box.hidden = true; focusIndex = -1; document.getElementById('topbar')?.classList.remove('search-open'); };
+        const setFocus = i => {
+            const list = items();
+            if (!list.length) return;
+            focusIndex = (i + list.length) % list.length;
+            list.forEach((el, n) => el.classList.toggle('focus', n === focusIndex));
+            list[focusIndex].scrollIntoView({ block: 'nearest' });
+        };
+
+        function render(term, groups) {
+            focusIndex = -1;
+            box.innerHTML = groups.length
+                ? groups.map(g => '<div class="gs-group">' + esc(g.label) + '</div>' + g.items.map(it =>
+                    '<a class="gs-item" href="' + esc(it.url) + '"><span class="gs-ic">' + icon(g.icon) + '</span><span><strong>' + esc(it.title) + '</strong><small>' + esc(it.subtitle) + '</small></span></a>'
+                  ).join('')).join('')
+                : '<div class="gs-empty">No results for “' + esc(term) + '”</div>';
+            box.hidden = false;
+        }
+
+        function search() {
+            const term = input.value.trim();
+            if (term.length < 2) { close(); return; }
+            controller?.abort();
+            controller = new AbortController();
+            box.innerHTML = '<div class="gs-empty">Searching…</div>';
+            box.hidden = false;
+            fetch(searchUrl + '?q=' + encodeURIComponent(term), { headers: { 'Accept': 'application/json' }, signal: controller.signal })
+                .then(r => r.ok ? r.json() : Promise.reject(r))
+                .then(data => { if (input.value.trim() === term) render(term, data.groups || []); })
+                .catch(err => { if (err.name !== 'AbortError') box.innerHTML = '<div class="gs-empty">Search failed. Please try again.</div>'; });
+        }
+
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 250); });
+        input.addEventListener('focus', () => { if (input.value.trim().length >= 2 && box.innerHTML) box.hidden = false; });
+        input.addEventListener('keydown', e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setFocus(focusIndex + 1); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setFocus(focusIndex - 1); }
+            else if (e.key === 'Enter') {
+                const target = items()[focusIndex >= 0 ? focusIndex : 0];
+                if (target) { e.preventDefault(); window.location.href = target.href; }
+            }
+            else if (e.key === 'Escape') { close(); input.blur(); }
+        });
+        document.addEventListener('click', e => { if (!e.target.closest('#gsearch')) box.hidden = true; });
+
+        document.getElementById('searchToggle')?.addEventListener('click', () => {
+            const topbar = document.getElementById('topbar');
+            if (topbar?.classList.toggle('search-open')) input.focus();
+        });
+    })();
+
     // Global keyboard shortcut Ctrl + K / Cmd + K
     document.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key === 'k') {

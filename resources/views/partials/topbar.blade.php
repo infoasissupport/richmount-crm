@@ -133,6 +133,7 @@
                             $icName = match($nData['type'] ?? '') {
                                 'lead' => 'users',
                                 'quote' => 'file-text',
+                                'transfer' => 'refresh',
                                 default => 'bell',
                             };
                         @endphp

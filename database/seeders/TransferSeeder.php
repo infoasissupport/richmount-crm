@@ -17,7 +17,7 @@ class TransferSeeder extends Seeder
         $dubai = Branch::where('code', 'DXB')->first();
         $abudhabi = Branch::where('code', 'AUH')->first();
 
-        if ($engineers->isEmpty() || !$accountant) {
+        if ($engineers->isEmpty() || ! $accountant) {
             return;
         }
 
@@ -32,7 +32,8 @@ class TransferSeeder extends Seeder
         Transfer::create([
             'transfer_number' => 'TR-2026-0001',
             'branch_id' => $dubai?->id ?? 1,
-            'from_user_id' => $accountant->id,
+            'from_user_id' => null,
+            'created_by_id' => $accountant->id,
             'to_user_id' => $eng1->id,
             'amount' => 5000.00,
             'date' => now()->subDays(10)->toDateString(),
@@ -48,7 +49,8 @@ class TransferSeeder extends Seeder
         Transfer::create([
             'transfer_number' => 'TR-2026-0002',
             'branch_id' => $abudhabi?->id ?? 1,
-            'from_user_id' => $accountant->id,
+            'from_user_id' => null,
+            'created_by_id' => $accountant->id,
             'to_user_id' => $eng2->id,
             'amount' => 4000.00,
             'date' => now()->subDays(7)->toDateString(),
@@ -64,7 +66,8 @@ class TransferSeeder extends Seeder
         Transfer::create([
             'transfer_number' => 'TR-2026-0003',
             'branch_id' => $dubai?->id ?? 1,
-            'from_user_id' => $accountant->id,
+            'from_user_id' => null,
+            'created_by_id' => $accountant->id,
             'to_user_id' => $eng1->id,
             'amount' => 2500.00,
             'date' => now()->subDay()->toDateString(),
@@ -77,7 +80,8 @@ class TransferSeeder extends Seeder
         Transfer::create([
             'transfer_number' => 'TR-2026-0004',
             'branch_id' => $dubai?->id ?? 1,
-            'from_user_id' => $accountant->id,
+            'from_user_id' => null,
+            'created_by_id' => $accountant->id,
             'to_user_id' => $eng2->id,
             'amount' => 8000.00,
             'date' => now()->subDays(15)->toDateString(),

@@ -6,6 +6,8 @@ use App\Models\Expense;
 use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class FinanceApprovalTest extends TestCase
@@ -25,7 +27,7 @@ class FinanceApprovalTest extends TestCase
 
         $response = $this->get('/finance');
         $response->assertOk();
-        $response->assertViewHas(['pendingExpenses', 'pendingTransfers', 'invoices', 'kpis']);
+        $response->assertViewHas(['pendingExpenses', 'pendingTransfers', 'kpis']);
     }
 
     public function test_accountant_can_approve_cash_expense_and_debit_engineer_cash(): void
@@ -71,27 +73,26 @@ class FinanceApprovalTest extends TestCase
         $this->assertEquals('Receipt is illegible. Please re-upload high-resolution photo.', $pendingExpense->rejection_reason);
     }
 
-    public function test_accountant_can_approve_transfer_and_credit_engineer_cash(): void
+    public function test_accountant_can_approve_engineer_top_up_request_and_credit_engineer_cash(): void
     {
-        $accountant = User::where('role_name', 'accountant')->first();
-        $this->actingAs($accountant);
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->actingAs($engineer)->post('/transfers', [
+            'to_user_id' => $engineer->id,
+            'amount' => 1200,
+            'payment_method' => 'cash',
+            'notes' => 'Top-up request',
+        ])->assertSessionHasNoErrors();
 
-        $pendingTransfer = Transfer::where('status', 'pending')->first();
-        $this->assertNotNull($pendingTransfer);
+        $pendingTransfer = Transfer::where('notes', 'Top-up request')->firstOrFail();
+        $initialBalance = (float) $engineer->fresh()->cash_balance;
 
-        $recipient = $pendingTransfer->toUser;
-        $initialBalance = (float) $recipient->cash_balance;
-        $transferAmount = (float) $pendingTransfer->amount;
-
-        $response = $this->post("/finance/transfers/{$pendingTransfer->id}/approve");
-        $response->assertRedirect();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $this->actingAs($accountant)->post("/finance/transfers/{$pendingTransfer->id}/approve")->assertRedirect();
 
         $pendingTransfer->refresh();
         $this->assertEquals('approved', $pendingTransfer->status);
         $this->assertEquals($accountant->id, $pendingTransfer->approved_by_id);
-
-        $recipient->refresh();
-        $this->assertEquals($initialBalance + $transferAmount, (float) $recipient->cash_balance);
+        $this->assertEquals($initialBalance + 1200, (float) $engineer->fresh()->cash_balance);
     }
 
     public function test_accountant_can_edit_submitted_transfer_before_approval(): void
@@ -114,13 +115,96 @@ class FinanceApprovalTest extends TestCase
         $this->assertEquals('Adjusted amount per monthly branch budget ceiling.', $pendingTransfer->notes);
     }
 
-    public function test_engineer_cannot_approve_expenses_or_transfers(): void
+    public function test_accountant_can_attach_physical_bill_to_pending_expense(): void
     {
+        Storage::fake('public');
+        $accountant = User::where('role_name', 'accountant')->first();
+        $this->actingAs($accountant);
+
+        $pendingExpense = Expense::where('status', 'pending')->first();
+
+        $response = $this->post(route('finance.expenses.physical-bill', $pendingExpense), [
+            'physical_bill' => UploadedFile::fake()->create('bill.pdf', 200, 'application/pdf'),
+        ]);
+        $response->assertRedirect();
+
+        $pendingExpense->refresh();
+        $this->assertNotNull($pendingExpense->physical_bill_file);
+        Storage::disk('public')->assertExists($pendingExpense->physical_bill_file);
+    }
+
+    public function test_physical_bill_upload_rejects_non_document_files(): void
+    {
+        Storage::fake('public');
+        $accountant = User::where('role_name', 'accountant')->first();
+        $this->actingAs($accountant);
+
+        $pendingExpense = Expense::where('status', 'pending')->first();
+
+        $response = $this->post(route('finance.expenses.physical-bill', $pendingExpense), [
+            'physical_bill' => UploadedFile::fake()->create('script.exe', 10),
+        ]);
+        $response->assertSessionHasErrors('physical_bill');
+        $this->assertNull($pendingExpense->fresh()->physical_bill_file);
+    }
+
+    public function test_accountant_can_confirm_decided_bill_and_it_moves_to_confirmed_bills(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $this->actingAs($accountant);
+
+        $expense = Expense::where('status', 'pending')->first();
+        $this->post(route('finance.expenses.reject', $expense), ['reason' => 'Duplicate bill.']);
+
+        $this->get('/finance')->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense));
+
+        $this->post(route('finance.expenses.verify', $expense))->assertRedirect();
+
+        $expense->refresh();
+        $this->assertEquals($accountant->id, $expense->verified_by_id);
+        $this->assertNotNull($expense->verified_at);
+
+        $this->get('/finance')
+            ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => ! $bills->contains($expense))
+            ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->contains($expense));
+    }
+
+    public function test_pending_or_already_confirmed_bills_cannot_be_confirmed(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $this->actingAs($accountant);
+
+        $pendingExpense = Expense::where('status', 'pending')->first();
+        $this->post(route('finance.expenses.verify', $pendingExpense))->assertForbidden();
+
+        $this->post(route('finance.expenses.approve', $pendingExpense));
+        $this->post(route('finance.expenses.verify', $pendingExpense))->assertRedirect();
+        $this->post(route('finance.expenses.verify', $pendingExpense))->assertForbidden();
+    }
+
+    public function test_engineer_cannot_attach_physical_bill_or_confirm_bills(): void
+    {
+        Storage::fake('public');
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $pendingExpense = Expense::where('status', 'pending')->first();
+        $expense = Expense::where('status', 'pending')->first();
+        $expense->update(['status' => 'approved', 'approved_at' => now()]);
+
+        $this->post(route('finance.expenses.physical-bill', $expense), [
+            'physical_bill' => UploadedFile::fake()->create('bill.pdf', 200, 'application/pdf'),
+        ])->assertForbidden();
+
+        $this->post(route('finance.expenses.verify', $expense))->assertForbidden();
+    }
+
+    public function test_engineer_cannot_approve_expenses_or_transfers(): void
+    {
         $pendingTransfer = Transfer::where('status', 'pending')->first();
+        $engineer = User::where('role_name', 'engineer')->where('id', '!=', $pendingTransfer->to_user_id)->firstOrFail();
+        $this->actingAs($engineer);
+
+        $pendingExpense = Expense::where('status', 'pending')->first();
 
         $res1 = $this->post("/finance/expenses/{$pendingExpense->id}/approve");
         $res1->assertForbidden();

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Transfer\AdjustTransferRequest;
+use App\Http\Requests\Transfer\VerifyTransferRequest;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\Invoice;
@@ -28,7 +30,7 @@ class FinanceController extends Controller
     public function index(Request $request): View|JsonResponse
     {
         $user = $request->user();
-        if (!$user->can('transactions.view') && !$user->isSuperAdmin() && !$user->isAccountant()) {
+        if (! $user->can('transactions.view') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized access to Finance Approval Center.');
         }
 
@@ -38,19 +40,28 @@ class FinanceController extends Controller
             ->latest('date')
             ->get();
 
-        // 2. Pending Transfer Approvals
-        $pendingTransfers = Transfer::with(['fromUser', 'toUser', 'branch'])
-            ->where('status', 'pending')
+        // 1b. Decided bills waiting for Accounts to confirm, and the most recently confirmed ones
+        $awaitingVerificationExpenses = Expense::with(['project', 'branch', 'user', 'approvedBy'])
+            ->awaitingVerification()
+            ->latest('approved_at')
+            ->get();
+
+        $verifiedExpenses = Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
+            ->verified()
+            ->latest('verified_at')
+            ->take(100)
+            ->get();
+
+        // 2. Transfers waiting for Accounts: company-float transfers to approve, and engineer-to-engineer
+        //    transfers the receiver has accepted, to verify. Engineer-to-engineer transfers still with
+        //    the receiving engineer are not shown here.
+        $pendingTransfers = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)
+                ->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))
             ->latest('date')
             ->get();
 
-        // 3. Invoices Overview
-        $invoices = Invoice::with(['project', 'branch'])
-            ->latest('invoice_date')
-            ->take(15)
-            ->get();
-
-        // 4. Financial KPIs
+        // 3. Financial KPIs
         $kpis = [
             'pending_approvals' => $pendingExpenses->count() + $pendingTransfers->count(),
             'total_expenses' => Expense::where('status', 'approved')->sum('grand_total'),
@@ -68,15 +79,21 @@ class FinanceController extends Controller
             return response()->json([
                 'kpis' => $kpis,
                 'pending_expenses' => $pendingExpenses,
+                'awaiting_verification_expenses' => $awaitingVerificationExpenses,
+                'verified_expenses' => $verifiedExpenses,
                 'pending_transfers' => $pendingTransfers,
-                'invoices' => $invoices,
+                'invoices' => Invoice::with(['project', 'branch'])
+                    ->latest('invoice_date')
+                    ->take(15)
+                    ->get(),
             ]);
         }
 
         return view('finance.index', compact(
             'pendingExpenses',
+            'awaitingVerificationExpenses',
+            'verifiedExpenses',
             'pendingTransfers',
-            'invoices',
             'kpis',
             'branches',
             'openProjects',
@@ -118,19 +135,110 @@ class FinanceController extends Controller
     }
 
     /**
+     * Attach the scanned physical bill to an expense.
+     */
+    public function attachPhysicalBill(Expense $expense, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('attachPhysicalBill', $expense);
+
+        $request->validate([
+            'physical_bill' => ['required', 'file', 'mimes:pdf,png,jpg,jpeg,webp', 'max:20480'],
+        ]);
+
+        $this->expenseService->attachPhysicalBill($expense, $request->file('physical_bill'));
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => "Physical bill attached to {$expense->expense_number}."]);
+        }
+
+        return redirect()->back()->with('toast_success', "Physical bill attached to {$expense->expense_number}.");
+    }
+
+    /**
+     * Confirm and verify an approved or rejected bill.
+     */
+    public function verifyExpense(Expense $expense, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('verify', $expense);
+
+        $this->expenseService->verifyExpense($expense, $request->user());
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => "Bill {$expense->expense_number} confirmed."]);
+        }
+
+        return redirect()->back()->with('toast_success', "Bill {$expense->expense_number} confirmed & verified.");
+    }
+
+    /**
+     * Accountant verification, optional amount correction and final approval of an engineer-to-engineer transfer.
+     */
+    public function verifyTransfer(Transfer $transfer, VerifyTransferRequest $request): RedirectResponse|JsonResponse
+    {
+        $this->transferService->verifyTransfer(
+            $transfer,
+            $request->user(),
+            (float) $request->validated('amount'),
+            $request->validated('correction_reason'),
+            $request->validated('verification_remarks'),
+        );
+
+        $message = "Transfer {$transfer->transfer_number} verified & final approved for AED ".number_format((float) $transfer->amount, 2).'.';
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => $message]);
+        }
+
+        return redirect()->back()->with('toast_success', $message);
+    }
+
+    /**
+     * Accountant adjustment of an approved transfer: moves only the difference and keeps the history.
+     */
+    public function adjustTransfer(Transfer $transfer, AdjustTransferRequest $request): RedirectResponse|JsonResponse
+    {
+        $previousAmount = (float) $transfer->amount;
+
+        $this->transferService->adjustTransfer(
+            $transfer,
+            $request->user(),
+            (float) $request->validated('amount'),
+            $request->validated('adjustment_reason'),
+        );
+
+        $message = sprintf(
+            'Transfer %s adjusted from AED %s to AED %s.',
+            $transfer->transfer_number,
+            number_format($previousAmount, 2),
+            number_format((float) $transfer->amount, 2)
+        );
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => $message]);
+        }
+
+        return redirect()->back()->with('toast_success', $message);
+    }
+
+    /**
      * Approve Transfer.
      */
     public function approveTransfer(Transfer $transfer, Request $request): RedirectResponse|JsonResponse
     {
         $this->authorize('approve', $transfer);
 
-        $this->transferService->approveTransfer($transfer, $request->user());
+        $request->validate(['remarks' => ['nullable', 'string', 'max:500']]);
+        $this->transferService->approveTransfer($transfer, $request->user(), $request->input('remarks'));
+
+        $message = $transfer->status === Transfer::STATUS_RECEIVER_APPROVED
+            ? "Transfer {$transfer->transfer_number} approved and sent to the Accountant for verification."
+            : "Transfer {$transfer->transfer_number} approved & cash balance credited.";
 
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Transfer {$transfer->transfer_number} approved."]);
+            return response()->json(['success' => true, 'message' => $message]);
         }
 
-        return redirect()->back()->with('toast_success', "Transfer {$transfer->transfer_number} approved & cash balance credited.");
+        return redirect()->back()->with('toast_success', $message);
     }
 
     /**
@@ -138,7 +246,7 @@ class FinanceController extends Controller
      */
     public function rejectTransfer(Transfer $transfer, Request $request): RedirectResponse|JsonResponse
     {
-        $this->authorize('approve', $transfer);
+        $this->authorize('reject', $transfer);
 
         $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $this->transferService->rejectTransfer($transfer, $request->reason, $request->user());

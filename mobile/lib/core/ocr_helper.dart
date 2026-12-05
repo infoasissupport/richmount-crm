@@ -1,30 +1,22 @@
 import 'package:flutter/foundation.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:flutter/services.dart';
 
-/// Run on-device OCR on iOS/Android images when backend returns needs_client_ocr.
+const MethodChannel _ocrChannel = MethodChannel('ae.richmount.erp/ocr');
+
+/// Run native on-device Vision/PDFKit OCR on iOS when backend returns needs_client_ocr.
 Future<String?> extractOnDeviceImageOcrText(String filePath) async {
-  if (kIsWeb) return null;
-  if (defaultTargetPlatform != TargetPlatform.android &&
-      defaultTargetPlatform != TargetPlatform.iOS) {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
     return null;
   }
 
-  final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
   try {
-    final inputImage = InputImage.fromFilePath(filePath);
-    final recognized = await recognizer.processImage(inputImage);
-    final lines = <String>[];
-    for (final block in recognized.blocks) {
-      for (final line in block.lines) {
-        final t = line.text.trim();
-        if (t.isNotEmpty) lines.add(t);
-      }
-    }
-    final text = lines.join('\n').trim();
-    return text.isEmpty ? null : text;
+    final text = await _ocrChannel.invokeMethod<String>('extractText', {
+      'path': filePath,
+    });
+    if (text == null) return null;
+    final trimmed = text.trim();
+    return trimmed.isEmpty ? null : trimmed;
   } catch (_) {
     return null;
-  } finally {
-    await recognizer.close();
   }
 }

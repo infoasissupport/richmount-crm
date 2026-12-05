@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
@@ -163,17 +164,20 @@ class _HomeShellState extends State<HomeShell> {
       ),
     ];
 
-    return Scaffold(
-      drawer: _buildDrawer(),
-      body: Column(
-        children: [
-          _buildTopNavyHeader(),
-          Expanded(
-            child: IndexedStack(index: _tabIndex, children: pages),
-          ),
-        ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        drawer: _buildDrawer(),
+        body: Column(
+          children: [
+            _buildTopNavyHeader(),
+            Expanded(
+              child: IndexedStack(index: _tabIndex, children: pages),
+            ),
+          ],
+        ),
+        bottomNavigationBar: _buildBottomNav(),
       ),
-      bottomNavigationBar: _buildBottomNav(),
     );
   }
 

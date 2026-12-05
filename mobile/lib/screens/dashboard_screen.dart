@@ -65,7 +65,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-      final leads = (data['recent_leads'] as List? ?? [])
+      final rawRecent = data['recent_leads'];
+      final leadsRaw = rawRecent is Map ? (rawRecent['data'] as List? ?? []) : (rawRecent as List? ?? []);
+      final leads = leadsRaw
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
@@ -292,8 +294,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                           items: const [
                             DropdownMenuItem(value: 'month', child: Text('This Month')),
-                            DropdownMenuItem(value: 'week', child: Text('This Week')),
-                            DropdownMenuItem(value: 'today', child: Text('Today')),
+                            DropdownMenuItem(value: '7', child: Text('Last 7 Days')),
+                            DropdownMenuItem(value: '30', child: Text('Last 30 Days')),
+                            DropdownMenuItem(value: 'year', child: Text('This Year')),
                             DropdownMenuItem(value: 'all', child: Text('All Time')),
                           ],
                           onChanged: (v) {
@@ -367,9 +370,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final subject = (lead['subject'] ?? '').toString();
     final leadNo = (lead['lead_number'] ?? '').toString();
     final status = (lead['status'] ?? lead['stage'] ?? 'New').toString();
-    final engineer = (lead['engineer_name'] ?? 'Unassigned').toString();
+    final engineer = (lead['assigned_engineer']?['name'] ?? lead['engineer_name'] ?? 'Unassigned').toString();
     final source = (lead['source'] ?? 'Direct').toString();
-    final dateText = (lead['date'] ?? formatDateOnly(lead['created_at']?.toString())).toString();
+    final dateText = (lead['date'] ?? formatDateOnly((lead['lead_date'] ?? lead['created_at'])?.toString())).toString();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),

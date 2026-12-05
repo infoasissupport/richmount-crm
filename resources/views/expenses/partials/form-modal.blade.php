@@ -732,10 +732,10 @@
                 image.src = objectUrl;
             });
 
-            // Upscale low-resolution thermal receipt photos (target ~1500px wide, capped at 2600px max dim)
+            // Upscale low-resolution thermal receipt photos (target ~1500px wide, capped at 3200px max dim)
             let scale = Math.min(2.5, Math.max(1, 1500 / Math.max(1, img.width)));
-            if (Math.max(img.width, img.height) * scale > 2600) {
-                scale = 2600 / Math.max(img.width, img.height);
+            if (Math.max(img.width, img.height) * scale > 3200) {
+                scale = 3200 / Math.max(img.width, img.height);
             }
 
             const canvas = document.createElement('canvas');
@@ -768,6 +768,58 @@
         }
     }
 
+    function reconstructPdfPageLines(items) {
+        const tokens = (items || [])
+            .filter(function (it) { return it && typeof it.str === 'string' && it.str.trim() !== ''; })
+            .map(function (it) {
+                const tr = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 10, 0, 0];
+                return {
+                    str: it.str,
+                    x: Number(tr[4]) || 0,
+                    y: Number(tr[5]) || 0,
+                    w: Number(it.width) || 0,
+                    h: Math.abs(Number(tr[3]) || 10) || 10,
+                };
+            });
+
+        if (!tokens.length) return '';
+
+        // Sort top-to-bottom (higher PDF Y first), then left-to-right
+        tokens.sort(function (a, b) {
+            return Math.abs(b.y - a.y) > 2.5 ? b.y - a.y : a.x - b.x;
+        });
+
+        const rows = [];
+        tokens.forEach(function (tok) {
+            const last = rows[rows.length - 1];
+            const tol = last ? Math.max(3, last.h * 0.45) : 3;
+            if (!last || Math.abs(tok.y - last.y) > tol) {
+                rows.push({ y: tok.y, h: tok.h, items: [tok] });
+            } else {
+                last.items.push(tok);
+            }
+        });
+
+        return rows.map(function (row) {
+            row.items.sort(function (a, b) { return a.x - b.x; });
+            let line = '';
+            let prevEnd = null;
+            let prevH = row.h;
+            row.items.forEach(function (tok) {
+                if (prevEnd !== null) {
+                    const gap = tok.x - prevEnd;
+                    if (!/\s$/.test(line) && !/^\s/.test(tok.str) && gap > Math.max(1.2, prevH * 0.15)) {
+                        line += ' ';
+                    }
+                }
+                line += tok.str;
+                prevEnd = tok.x + tok.w;
+                prevH = tok.h;
+            });
+            return line.trim();
+        }).filter(Boolean).join('\n');
+    }
+
     async function extractTextFromPdfFile(file) {
         await loadExternalScript(
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -777,15 +829,23 @@
 
         const buffer = await file.arrayBuffer();
         const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
-        const page = await pdf.getPage(1);
+        const pageCount = Math.min(pdf.numPages || 1, 2);
+        const pageTexts = [];
 
-        const textContent = await page.getTextContent();
-        const embeddedText = (textContent.items || []).map(function (item) { return item.str; }).join(' ').trim();
-        if (embeddedText.length >= 25) {
+        for (let p = 1; p <= pageCount; p++) {
+            const pg = await pdf.getPage(p);
+            const tc = await pg.getTextContent();
+            const txt = reconstructPdfPageLines(tc.items);
+            if (txt) pageTexts.push(txt);
+        }
+
+        const embeddedText = pageTexts.join('\n').trim();
+        if (embeddedText.replace(/\s+/g, '').length >= 25) {
             return { text: embeddedText, canvas: null };
         }
 
-        const viewport = page.getViewport({ scale: 2.0 });
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 2.5 });
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(viewport.width);
         canvas.height = Math.round(viewport.height);
@@ -937,8 +997,12 @@
                 markFilled(input, label);
             }
         });
-        if (data.description && expDescInput) {
-            expDescInput.value = data.description;
+        const fallbackDesc = !data.description && scannedItems.length
+            ? scannedItems.map(it => it.description).filter(Boolean).slice(0, 3).join(', ')
+            : '';
+        const finalDesc = data.description || fallbackDesc;
+        if (finalDesc && expDescInput) {
+            expDescInput.value = finalDesc;
             markFilled(expDescInput, 'description');
         }
 

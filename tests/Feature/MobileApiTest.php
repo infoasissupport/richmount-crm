@@ -86,7 +86,10 @@ class MobileApiTest extends TestCase
 
         $this->withHeaders($headers)->getJson('/api/v1/expenses/ledger')
             ->assertOk()
-            ->assertJsonStructure(['success', 'ledger']);
+            ->assertJsonStructure([
+                'success',
+                'ledger' => ['current_balance', 'total_credited', 'total_received', 'total_spent', 'history'],
+            ]);
 
         $this->withHeaders($headers)->getJson('/api/v1/transfers')
             ->assertOk()

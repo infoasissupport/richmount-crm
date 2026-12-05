@@ -155,7 +155,7 @@ class RmKpiCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(14),
+                padding: EdgeInsets.all(fullWidth ? 14 : 12),
                 child: fullWidth
                     ? Row(
                         children: [
@@ -173,12 +173,16 @@ class RmKpiCard extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  value,
-                                  style: TextStyle(
-                                    color: accentColor,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    value,
+                                    style: TextStyle(
+                                      color: accentColor,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -224,30 +228,33 @@ class RmKpiCard extends StatelessWidget {
                           Row(
                             children: [
                               Container(
-                                width: 40,
-                                height: 40,
+                                width: 34,
+                                height: 34,
                                 decoration: BoxDecoration(
                                   color: iconBgColor,
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Icon(icon, color: accentColor, size: 20),
+                                child: Icon(icon, color: accentColor, size: 18),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               Expanded(
-                                child: Text(
-                                  value,
-                                  style: TextStyle(
-                                    color: accentColor,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    value,
+                                    style: TextStyle(
+                                      color: accentColor,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              const SizedBox(width: 4),
                               Container(
-                                width: 28,
-                                height: 28,
+                                width: 24,
+                                height: 24,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   border: Border.all(color: RmColors.border),
@@ -255,7 +262,7 @@ class RmKpiCard extends StatelessWidget {
                                 ),
                                 child: const Icon(
                                   Icons.chevron_right,
-                                  size: 16,
+                                  size: 14,
                                   color: RmColors.text,
                                 ),
                               ),

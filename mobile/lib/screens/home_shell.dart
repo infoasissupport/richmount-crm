@@ -29,6 +29,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   int _unreadCount = 0;
+  int _dashboardRefreshTick = 0;
 
   @override
   void initState() {
@@ -51,7 +52,9 @@ class _HomeShellState extends State<HomeShell> {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => QuotationsScreen(auth: widget.auth)),
-        );
+        ).then((_) {
+          if (mounted) setState(() => _dashboardRefreshTick++);
+        });
         break;
       case 'expenses':
         Navigator.push(
@@ -59,7 +62,10 @@ class _HomeShellState extends State<HomeShell> {
           MaterialPageRoute(
             builder: (_) => ExpensesScreen(auth: widget.auth, openScanOnMount: scanImmediately),
           ),
-        ).then((_) => widget.auth.refreshMe().catchError((_) {}));
+        ).then((_) {
+          widget.auth.refreshMe().catchError((_) {});
+          if (mounted) setState(() => _dashboardRefreshTick++);
+        });
         break;
       case 'reports':
         Navigator.push(
@@ -141,6 +147,7 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       DashboardScreen(
         auth: widget.auth,
+        refreshTick: _dashboardRefreshTick,
         onNavigateTab: (i) => setState(() => _tabIndex = i),
         onOpenModule: (m) => _openModule(m),
         onOpenLead: _openLead,

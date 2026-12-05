@@ -340,7 +340,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Received: ${formatAed(asDouble(ledger['total_received']))}', style: const TextStyle(fontSize: 12)),
+                    Text('Received: ${formatAed(asDouble(ledger['total_credited'] ?? ledger['total_received']))}', style: const TextStyle(fontSize: 12)),
                     Text('Spent: ${formatAed(asDouble(ledger['total_spent']))}', style: const TextStyle(fontSize: 12)),
                   ],
                 ),

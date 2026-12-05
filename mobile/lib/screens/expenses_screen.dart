@@ -866,7 +866,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   children: [
                     const Text('Received', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
                     Text(
-                      formatAed(asDouble(ledger['total_received'])),
+                      formatAed(asDouble(ledger['total_credited'] ?? ledger['total_received'])),
                       style: const TextStyle(fontWeight: FontWeight.w800, color: RmColors.green),
                     ),
                   ],
@@ -884,7 +884,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   children: [
                     const Text('Balance', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
                     Text(
-                      formatAed(asDouble(ledger['current_balance'])),
+                      formatAed(asDouble(ledger['current_balance'] ?? ledger['current_cash_balance'])),
                       style: const TextStyle(fontWeight: FontWeight.w800, color: RmColors.navy),
                     ),
                   ],
@@ -898,13 +898,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           const EmptyStateCard(icon: Icons.history, title: 'No cash movements recorded yet')
         else
           ...history.map((row) {
-            final credit = asDouble(row['credit']);
-            final debit = asDouble(row['debit']);
+            final credit = asDouble(row['in'] ?? row['credit']);
+            final debit = asDouble(row['out'] ?? row['debit']);
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                title: Text((row['description'] ?? row['type'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                subtitle: Text('${row['date'] ?? ''} · Bal ${formatAed(asDouble(row['balance']))}'),
+                title: Text(
+                  (row['description'] ?? row['type_label'] ?? row['type'] ?? '').toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                subtitle: Text(
+                  '${row['date'] ?? ''}${row['ref'] != null ? ' · ${row['ref']}' : ''} · Bal ${formatAed(asDouble(row['balance']))}',
+                ),
                 trailing: Text(
                   credit > 0 ? '+${formatAed(credit)}' : '-${formatAed(debit)}',
                   style: TextStyle(

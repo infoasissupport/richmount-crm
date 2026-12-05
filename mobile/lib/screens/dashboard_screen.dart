@@ -14,6 +14,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onOpenLead,
     required this.onCreateQuotationFromLead,
     required this.onScanReceipt,
+    this.refreshTick = 0,
   });
 
   final AuthState auth;
@@ -22,6 +23,7 @@ class DashboardScreen extends StatefulWidget {
   final ValueChanged<int> onOpenLead;
   final ValueChanged<Map<String, dynamic>> onCreateQuotationFromLead;
   final VoidCallback onScanReceipt;
+  final int refreshTick;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -41,6 +43,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _load();
+    }
   }
 
   @override

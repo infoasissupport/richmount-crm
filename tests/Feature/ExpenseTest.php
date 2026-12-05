@@ -587,5 +587,59 @@ TXT;
         $this->assertSame('PVC CYLINDRICAL VERTICAL TANK', $data['items'][0]['description']);
         $this->assertEquals([1, 1500, 1500, 75], [$data['items'][0]['quantity'], $data['items'][0]['rate'], $data['items'][0]['gross'], $data['items'][0]['vat_amount']]);
         $this->assertEquals(1500, $data['subtotal']);
+        $this->assertStringContainsString('PVC CYLINDRICAL VERTICAL TANK', (string) $data['description']);
+    }
+
+    public function test_receipt_scanner_extracts_trn_company_address_lpo_and_description_from_two_column_tax_invoices(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $invoice = <<<'TXT'
+TAX INVOICE
+PURELINE FIBERGLASS LLC
+ZAKHIR BUSINESS CENTRE, OFFICE No.102, Near Abuhail Park   Invoice No. PLF-5783/2026
+PO Box.98925, Abu Hail, Dubai, UAE. Tel. +971 4 2659337    Date: 21-Nov-2026
+Tax Reg. No: 100 4958 0290 0003
+Bill To : RICH MOUNT CONTRACTING & INTERIORS L.L.C
+TRN: 100999999900003
+P.O. No.: PO-2026-88
+Sl# Description Qty. Rate Gross VAT Amount Inc. VAT
+1 PVC CYLINDRICAL VERTICAL TANK 1 1,500.00 1,500.00 75.00 1,575.00
+Total AED 1,575.00
+TXT;
+
+        $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data');
+
+        $this->assertSame('100495802900003', $data['vendor_trn']);
+        $this->assertSame('PURELINE FIBERGLASS LLC', $data['vendor_name']);
+        $this->assertStringContainsString('ZAKHIR BUSINESS CENTRE', (string) $data['vendor_address']);
+        $this->assertStringContainsString('PO Box.98925', (string) $data['vendor_address']);
+        $this->assertStringNotContainsString('PLF-5783/2026', (string) $data['vendor_address']);
+        $this->assertSame('PO-2026-88', $data['lpo_number']);
+        $this->assertSame('PVC CYLINDRICAL VERTICAL TANK', $data['description']);
+    }
+
+    public function test_receipt_scanner_does_not_pick_bill_to_company_or_po_box_as_lpo(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->first());
+
+        $invoice = <<<'TXT'
+AL AMAL HARDWARE
+P.O. Box 12345, Deira, Dubai, UAE
+TRN: 100111222300003
+Bill To: RICH MOUNT CONTRACTING & INTERIORS L.L.C
+LPO No.
+Terms: 30 days
+Cement Bags 50kg   1,200.00
+Total AED 1,260.00
+TXT;
+
+        $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $invoice])->assertOk()->json('data');
+
+        $this->assertSame('AL AMAL HARDWARE', $data['vendor_name']);
+        $this->assertSame('100111222300003', $data['vendor_trn']);
+        $this->assertStringContainsString('P.O. Box 12345', (string) $data['vendor_address']);
+        $this->assertNull($data['lpo_number']);
+        $this->assertStringContainsString('Cement Bags 50kg', (string) $data['description']);
     }
 }

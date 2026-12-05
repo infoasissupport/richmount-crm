@@ -88,7 +88,7 @@ class ReceiptScannerService
             $amounts['vat_amount'] ??= round(array_sum(array_column($items, 'vat_amount')), 2);
             $amounts['grand_total'] ??= round($amounts['subtotal'] + $amounts['vat_amount'], 2);
         }
-        $description = $this->buildDescription($lines, $normalized, $category, $vendorName, $vehicleNumber, $cardLastFour);
+        $description = $this->buildDescription($lines, $normalized, $category, $vendorName, $vehicleNumber, $cardLastFour, $items);
 
         return [
             'vendor_name' => $vendorName,
@@ -203,27 +203,51 @@ class ReceiptScannerService
             }
         }
 
-        // Generic fallback: look for company line suffixes (LLC, Trading, etc.) or top clean header lines
-        foreach (array_slice($lines, 0, 10) as $line) {
-            if (preg_match('/\b(L\.?L\.?C|EST\.?|TRADING|HARDWARE|MATERIALS|ENTERPRISES|SUPERMARKET|RESTAURANT|CAFETERIA|CO\.?|FZE|FZCO)\b/i', $line)) {
-                $clean = $this->cleanVendorLine($line);
+        // Restrict generic company detection to supplier header lines before Bill To / Customer block
+        $headerLines = [];
+        foreach (array_slice($lines, 0, 14) as $line) {
+            if (preg_match('/\b(BILL\s+TO|SHIP\s+TO|SOLD\s+TO|CUSTOMER\s*(?:NAME|DETAILS)?|CONSIGNEE|BUYER|RICH\s*MOUNT)\b/i', $line)) {
+                break;
+            }
+            $headerLines[] = $line;
+        }
+
+        // Generic fallback: look for explicit legal/company suffixes (LLC, Trading, etc.) first
+        foreach ($headerLines as $line) {
+            if (preg_match('/\b(L\.?L\.?C\.?|EST\.?|W\.?L\.?L\.?|P\.?J\.?S\.?C\.?|F\.?Z\.?E\.?|F\.?Z\.?C\.?O\.?|TRADING|HARDWARE|MATERIALS|ENTERPRISES|SUPERMARKET|RESTAURANT|CAFETERIA|CONTRACTING|INTERIORS|ENGINEERING|INDUSTRIES|TECHNICAL|LIMITED|LTD\.?|CO\.?)\b/i', $line)) {
+                $clean = $this->cleanVendorLine($this->stripVendorLineNoise($line));
                 if ($clean !== null) {
                     return [$clean, null];
                 }
             }
         }
 
-        foreach (array_slice($lines, 0, 8) as $line) {
-            if (preg_match('/(TAX\s+INVOICE|RECEIPT|TRN|VAT|DATE|TEL|PHONE|P\.?O\.?\s*BOX|DUBAI|ABU\s+DHABI|UAE|SITE\s+\d)/i', $line)) {
+        // Handle explicit "Vendor:" / "Supplier:" / "Company:" label if printed
+        if (preg_match('/\b(?:SUPPLIER|VENDOR|COMPANY(?:\s+NAME)?|FROM)\s*[:\-]\s*([^\r\n]{3,120})/i', $text, $m)) {
+            $clean = $this->cleanVendorLine($this->stripVendorLineNoise($m[1]));
+            if ($clean !== null && ! preg_match('/\bRICH\s*MOUNT\b/i', $clean)) {
+                return [$clean, null];
+            }
+        }
+
+        foreach (array_slice($headerLines, 0, 8) as $line) {
+            if (preg_match('/(TAX\s+INVOICE|INVOICE\s*(?:NO|DATE|#)|RECEIPT|TRN\b|VAT\b|DATE\b|TEL|PHONE|P\.?\s*O\.?\s*BOX|DUBAI|ABU\s+DHABI|SHARJAH|UAE|SITE\s+\d|PAGE\s+\d)/i', $line)) {
                 continue;
             }
-            $clean = $this->cleanVendorLine($line);
+            $clean = $this->cleanVendorLine($this->stripVendorLineNoise($line));
             if ($clean !== null) {
                 return [$clean, null];
             }
         }
 
         return [null, null];
+    }
+
+    protected function stripVendorLineNoise(string $line): string
+    {
+        $stripped = preg_split('/\s+(?:TAX\s+INVOICE|INVOICE\s*(?:NO|NUM|#|DATE)|TRN\b|VAT\s*REG|TAX\s*REG|TEL\.?\b|PHONE\b|P\.?\s*O\.?\s*BOX\b)/i', $line)[0] ?? $line;
+
+        return trim($stripped, " \t-:|,");
     }
 
     protected function cleanVendorLine(string $line): ?string
@@ -247,13 +271,29 @@ class ReceiptScannerService
 
     protected function extractTrn(string $text): ?string
     {
-        // Standard 15-digit UAE TRN starting with 100
-        if (preg_match('/\b(100\d{12})\b/', $text, $m)) {
-            return $m[1];
-        }
+        // Prefer supplier TRN before the Bill To / Customer section so buyer TRN is never picked first
+        $sections = preg_split('/\b(?:BILL\s+TO|SHIP\s+TO|SOLD\s+TO|CUSTOMER\s*(?:DETAILS|NAME)?|BUYER)\b/i', $text, 2);
+        $headerSection = $sections[0] ?? $text;
 
-        if (preg_match('/(?:TRN|VAT\s*REG(?:ISTRATION)?(?:\s*NO)?)[:\s.#]*([0-9]{13,15})/i', $text, $m)) {
-            return $m[1];
+        foreach ([$headerSection, $text] as $chunk) {
+            if (trim($chunk) === '') {
+                continue;
+            }
+
+            if (preg_match('/(?:T\.?\s*R\.?\s*N\.?|TAX\s*REG(?:ISTRATION)?(?:\s*(?:NO|NUM|NUMBER))?|VAT\s*REG(?:ISTRATION)?(?:\s*(?:NO|NUM|NUMBER))?|VAT\s*(?:NO|NUM|NUMBER|#))\s*(?:NO|NUM|NUMBER|#)?[:.\s#-]*([0-9OIl][0-9OIl\s\-]{11,24}[0-9OIl])/i', $chunk, $m)) {
+                $digits = preg_replace('/\D/', '', strtr($m[1], ['O' => '0', 'o' => '0', 'I' => '1', 'l' => '1'])) ?? '';
+                if (strlen($digits) >= 13 && strlen($digits) <= 15) {
+                    return $digits;
+                }
+            }
+
+            // Standard 15-digit UAE TRN starting with 100 (allow spaces/hyphens from OCR)
+            if (preg_match('/\b(100(?:[\s\-]?\d){12})\b/', $chunk, $m)) {
+                $digits = preg_replace('/\D/', '', $m[1]) ?? '';
+                if (strlen($digits) === 15) {
+                    return $digits;
+                }
+            }
         }
 
         return null;
@@ -356,22 +396,51 @@ class ReceiptScannerService
     protected function extractVendorAddress(array $lines, ?string $vendorName): ?string
     {
         $start = 0;
+        $matchedVendor = false;
+
         if ($vendorName) {
+            $vendorNorm = $this->normalizeAlnum($vendorName);
+            $vendorWords = array_values(array_filter(
+                explode(' ', preg_replace('/[^a-z0-9\s]/i', ' ', strtolower($vendorName)) ?? ''),
+                fn (string $w) => strlen($w) >= 3 && ! in_array($w, ['llc', 'est', 'fze', 'fzco', 'wll', 'ltd', 'limited', 'retail', 'dana'], true)
+            ));
+
             foreach ($lines as $i => $line) {
-                if (stripos($line, $vendorName) !== false) {
+                if (preg_match('/\b(BILL\s+TO|SHIP\s+TO|CUSTOMER|BUYER|RICH\s*MOUNT)\b/i', $line)) {
+                    break;
+                }
+                if (stripos($line, $vendorName) !== false
+                    || ($vendorNorm !== '' && str_contains($this->normalizeAlnum($line), $vendorNorm))
+                    || (count($vendorWords) >= 1 && collect($vendorWords)->take(2)->every(fn (string $w) => stripos($line, $w) !== false))) {
                     $start = $i + 1;
+                    $matchedVendor = true;
                     break;
                 }
             }
         }
 
-        $addressHint = '/\b(P\.?\s?O\.?\s*BOX|OFFICE|BUILDING|BLDG|TOWER|STREET|ST\.|ROAD|RD\.?|AREA|SHOP|WAREHOUSE|FLOOR|NEAR|PARK|BRANCH|CENTRE|CENTER|DUBAI|SHARJAH|ABU\s*DHABI|AJMAN|AL\s*AIN|RAS\s*AL\s*KHAIMAH|FUJAIRAH|UMM\s*AL|U\.?A\.?E\.?|TEL|PH(?:ONE)?|MOB|FAX|EMAIL|E-MAIL|WEB|WWW\.)\b/i';
-        $stop = '/\b(TRN|TAX\s+INVOICE|INVOICE|BILL\s+TO|RECEIPT|CUSTOMER|DATE)\b/i';
+        $addressHint = '/(?:\b(?:P\.?\s?O\.?\s*BOX|POBOX|OFFICE|BUILDING|BLDG|TOWER|STREET|ST\.|ROAD|RD\.?|AREA|INDUSTRIAL|IND\.?|SHOP|WAREHOUSE|PLOT|SUITE|FLAT|FLOOR|NEAR|OPP\.?|BEHIND|PARK|BRANCH|CENTRE|CENTER|QUOZ|DEIRA|BUR\s+DUBAI|NAIF|KARAMA|QUSAIS|JEBEL\s+ALI|MUSSAFAH|ABU\s+HAIL|DUBAI|SHARJAH|ABU\s*DHABI|AJMAN|AL\s*AIN|RAS\s*AL\s*KHAIMAH|FUJAIRAH|UMM\s*AL|U\.?A\.?E\.?|TEL|PH(?:ONE)?|MOB|FAX|EMAIL|E-MAIL|WEB|WWW\.)\b|\+971\b|\b0[24679][\-\s]\d{6,7}\b)/i';
+        $hardStop = '/\b(BILL\s+TO|SHIP\s+TO|SOLD\s+TO|CUSTOMER|BUYER|SL#?|SR\.?\s*NO|ITEM\s+DESC|DESCRIPTION\s+QTY|RECEIPT\s*NO|PAYMENT\s*METHOD)\b/i';
+        $metaStop = '/\b(TRN|TAX\s+REG|VAT\s+REG|TAX\s+INVOICE|INVOICE|DATE)\b/i';
 
         $address = [];
-        foreach (array_slice($lines, $start, 8) as $line) {
-            if (preg_match($stop, $line)) {
+        foreach (array_slice($lines, $start, 10) as $line) {
+            if (preg_match($hardStop, $line)) {
                 break;
+            }
+            if (preg_match($metaStop, $line)) {
+                // If an address fragment sits beside TRN / Invoice No in a 2-column PDF row, keep the left address part
+                $leftPart = trim((string) (preg_split('/\s*(?:\bTRN\b|\bTAX\s+REG|\bVAT\s+REG|\bTAX\s+INVOICE\b|\bINVOICE\s*(?:NO|#|DATE)\b|\bDATE\b)[:.\s]?/i', $line)[0] ?? ''), " \t,;|");
+                if ($leftPart !== '' && preg_match($addressHint, $leftPart)) {
+                    $address[] = $leftPart;
+                }
+                if ($address && ! $matchedVendor) {
+                    break;
+                }
+                if ($matchedVendor && preg_match('/^\s*(?:TRN|TAX\s+REG|VAT\s+REG|TAX\s+INVOICE)\b/i', $line) && $address) {
+                    break;
+                }
+                continue;
             }
             if (preg_match($addressHint, $line)) {
                 $address[] = trim($line, " \t,;|");
@@ -434,7 +503,11 @@ class ReceiptScannerService
     protected function extractInvoiceReferences(string $text): array
     {
         $lpo = null;
-        if (preg_match('/\b(?:L\.?P\.?O\.?|LOCAL\s+PURCHASE\s+ORDER|PURCHASE\s+ORDER)\s*(?:NO|NUM|NUMBER|#)?[:.\s]*([A-Z0-9][A-Z0-9\-\/]{0,30})\b/i', $text, $m)
+        $lpoLabel = '(?:L\.?\s*P\.?\s*O\.?|LOCAL\s+PURCHASE\s+ORDER|PURCHASE\s+ORDER|CUST(?:OMER)?\.?\s*P\.?\s*O\.?(?!\s*BOX)|P\.?\s*O\.?(?!\s*BOX)\s*(?:NO|NUM|NUMBER|REF|#))';
+        if (preg_match('/\b' . $lpoLabel . '[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*[ \t]*([A-Z0-9][A-Z0-9\-\/\.]{0,30})\b/i', $text, $m)
+            && preg_match('/\d/', $m[1])) {
+            $lpo = rtrim(trim($m[1]), '.');
+        } elseif (preg_match('/\b' . $lpoLabel . '[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*\R[ \t]*(?!(?:TERMS|DATE|INVOICE|JOB|TRN|BILL\s+TO)\b)([A-Z0-9][A-Z0-9\-\/]{0,30})\b/i', $text, $m)
             && preg_match('/\d/', $m[1])) {
             $lpo = trim($m[1]);
         }
@@ -723,6 +796,7 @@ class ReceiptScannerService
 
     /**
      * @param  list<string>  $lines
+     * @param  array<int, array{description: string, quantity: float, rate: float, gross: float, vat_amount: float}>  $items
      */
     protected function buildDescription(
         array $lines,
@@ -730,7 +804,8 @@ class ReceiptScannerService
         string $category,
         ?string $vendorName,
         ?string $vehicleNumber,
-        ?string $cardLastFour
+        ?string $cardLastFour,
+        array $items = []
     ): ?string {
         $parts = [];
 
@@ -756,16 +831,27 @@ class ReceiptScannerService
             }
 
             $parts[] = $fuelLabel;
+        } elseif (! empty($items)) {
+            $itemDescs = array_values(array_filter(array_map(
+                fn (array $it) => trim((string) ($it['description'] ?? '')),
+                array_slice($items, 0, 3)
+            )));
+            if (! empty($itemDescs)) {
+                $parts[] = implode(', ', $itemDescs);
+            }
         } else {
-            // Collect up to 3 item-looking lines with prices, or clean vendor label
+            // Collect up to 3 item-looking lines with trailing numeric columns/prices, or clean vendor label
             $itemLines = [];
+            $skipLinePattern = '/\b(TOTAL|SUB[\s\-]*TOTAL|GROSS|NET\s+AMOUNT|TAXABLE|VAT|TAX|DATE|TRN|RECEIPT|INVOICE|CHANGE|CASH|CARD|BANK|IBAN|SWIFT|ACCOUNT|BALANCE|POINTS|THANK|AUTH|LPO|TERMS|JOB|BILL\s+TO|SHIP\s+TO|CUSTOMER|TEL|PHONE|FAX|EMAIL|P\.?\s*O\.?\s*BOX|AED|AMOUNT\s+IN\s+WORDS|SIGNATURE|PREPARED)\b/i';
             foreach ($lines as $line) {
-                if (preg_match('/\b(TOTAL|SUBTOTAL|VAT|TAX|DATE|TRN|RECEIPT|INVOICE|CHANGE|CASH|CARD|BANK|BALANCE|POINTS|THANK|AUTH)\b/i', $line)) {
+                if (preg_match($skipLinePattern, $line)) {
                     continue;
                 }
-                if (preg_match('/^(.{3,45}?)\s+\d+(?:\.\d{1,2})?\s*$/', $line, $m)) {
-                    $desc = trim(preg_replace('/[^A-Za-z0-9\s\-\/\(\)]/', ' ', $m[1]) ?? $m[1]);
-                    if (mb_strlen($desc) >= 3 && ! is_numeric($desc)) {
+                if (preg_match('/^(?:\d{1,3}[\s.)]+)?(.{3,100}?)\s+(?:(?:\d{1,6}(?:\.\d{1,3})?\s+){0,4}\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d{1,6}(?:\.\d{1,2})?)\s*$/', $line, $m)) {
+                    $desc = trim(preg_replace('/[^A-Za-z0-9\s\-\/\(\)\.&,]/', ' ', $m[1]) ?? $m[1]);
+                    // Strip trailing numeric columns that slipped into the description capture
+                    $desc = trim((string) preg_replace('/(?:\s+\d{1,3}(?:,\d{3})*(?:\.\d{1,3})?)+$/', '', $desc));
+                    if (mb_strlen($desc) >= 3 && ! is_numeric($desc) && preg_match('/[A-Za-z]{3}/', $desc)) {
                         $itemLines[] = $desc;
                         if (count($itemLines) >= 3) {
                             break;

@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+class RmColors {
+  static const Color navy = Color(0xFF10193B);
+  static const Color navyDark = Color(0xFF0A112C);
+  static const Color navyMid = Color(0xFF1A2552);
+  static const Color crimson = Color(0xFFA61233);
+  static const Color crimsonDark = Color(0xFF8A0E29);
+  static const Color crimsonSoft = Color(0xFFFDECEF);
+  static const Color background = Color(0xFFF3F5FA);
+  static const Color card = Color(0xFFFFFFFF);
+  static const Color border = Color(0xFFE3E8F2);
+  static const Color text = Color(0xFF151C36);
+  static const Color textMuted = Color(0xFF6B7490);
+  static const Color blue = Color(0xFF1E73D8);
+  static const Color blueSoft = Color(0xFFEAF3FF);
+  static const Color green = Color(0xFF15803D);
+  static const Color greenSoft = Color(0xFFEAFAEF);
+  static const Color amber = Color(0xFFB4690E);
+  static const Color amberSoft = Color(0xFFFFF6E5);
+  static const Color purple = Color(0xFF6D28D9);
+  static const Color purpleSoft = Color(0xFFF3ECFF);
+  static const Color red = Color(0xFFBE123C);
+  static const Color redSoft = Color(0xFFFFEDF1);
+}
+
+ThemeData buildRichMountTheme() {
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: RmColors.crimson,
+      primary: RmColors.crimson,
+      secondary: RmColors.navy,
+      surface: RmColors.card,
+    ),
+    scaffoldBackgroundColor: RmColors.background,
+  );
+
+  return base.copyWith(
+    appBarTheme: const AppBarTheme(
+      backgroundColor: RmColors.navy,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      centerTitle: false,
+    ),
+    cardTheme: CardThemeData(
+      color: RmColors.card,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: RmColors.border),
+      ),
+      margin: EdgeInsets.zero,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: RmColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: RmColors.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: RmColors.crimson, width: 1.4),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: RmColors.crimson,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: RmColors.navy,
+        side: const BorderSide(color: RmColors.border),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+    ),
+  );
+}
+
+String formatAed(num? value, {int decimals = 2}) {
+  final fmt = NumberFormat.currency(
+    locale: 'en_US',
+    symbol: 'AED ',
+    decimalDigits: decimals,
+  );
+  return fmt.format((value ?? 0).toDouble());
+}
+
+double asDouble(dynamic value, [double fallback = 0.0]) {
+  if (value == null) return fallback;
+  if (value is num) return value.toDouble();
+  return double.tryParse(value.toString()) ?? fallback;
+}
+
+int asInt(dynamic value, [int fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return int.tryParse(value.toString()) ?? fallback;
+}
+
+/// Format an ISO-8601 UTC timestamp in the device's local timezone.
+String formatLocalDateTime(String? raw, {bool includeTime = true}) {
+  if (raw == null || raw.trim().isEmpty) return '—';
+  final parsed = DateTime.tryParse(raw.trim());
+  if (parsed == null) return raw;
+  final local = parsed.toLocal();
+  if (!includeTime) {
+    return DateFormat('dd MMM yyyy').format(local);
+  }
+  return DateFormat('dd MMM yyyy, hh:mm a').format(local);
+}
+
+String formatDateOnly(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return '—';
+  final parsed = DateTime.tryParse(raw.trim());
+  if (parsed == null) return raw;
+  return DateFormat('dd MMM yyyy').format(parsed.toLocal());
+}

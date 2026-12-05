@@ -18,22 +18,37 @@ class LeadApiController extends Controller
     {
         $this->authorize('viewAny', Lead::class);
 
-        $leads = Lead::accessibleBy($request->user())
-            ->with(['branch', 'assignedEngineer'])
+        $baseQuery = Lead::accessibleBy($request->user());
+        $period = $request->get('period', 'all');
+
+        $leads = (clone $baseQuery)
+            ->with(['branch', 'assignedEngineer', 'quotations' => fn($q) => $q->latest()])
+            ->when($request->boolean('quotable'), fn($q) => $q->quotable())
             ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('stage'), fn($q) => $q->where('stage', $request->stage))
             ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
+            ->when($period === 'today', fn($q) => $q->whereDate('created_at', now()->toDateString()))
+            ->when($period === 'week', fn($q) => $q->where('created_at', '>=', now()->startOfWeek()))
+            ->when($period === 'month', fn($q) => $q->where('created_at', '>=', now()->startOfMonth()))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%' . $request->search . '%';
                 $q->where(fn($sq) => $sq->where('company_name', 'like', $term)
+                    ->orWhere('customer_name', 'like', $term)
                     ->orWhere('subject', 'like', $term)
                     ->orWhere('lead_number', 'like', $term));
             })
             ->latest()
-            ->paginate($request->get('per_page', 15));
+            ->paginate((int) $request->get('per_page', 15));
 
         return response()->json([
             'success' => true,
+            'kpis' => [
+                'total' => (clone $baseQuery)->count(),
+                'new' => (clone $baseQuery)->where('stage', 'new')->count(),
+                'opened' => (clone $baseQuery)->where('stage', 'opened')->count(),
+                'quoted' => (clone $baseQuery)->where('stage', 'quoted')->count(),
+                'awarded' => (clone $baseQuery)->where('stage', 'awarded')->count(),
+            ],
             'data' => $leads,
         ]);
     }

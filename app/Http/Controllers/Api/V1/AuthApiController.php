@@ -43,22 +43,7 @@ class AuthApiController extends Controller
             'success' => true,
             'token' => $token,
             'token_type' => 'Bearer',
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role_name,
-                'role_label' => $user->role_label,
-                'branch_id' => $user->branch_id,
-                'branch' => $user->branch ? [
-                    'id' => $user->branch->id,
-                    'name' => $user->branch->name,
-                    'code' => $user->branch->code,
-                ] : null,
-                'all_branches' => $user->all_branches,
-                'cash_balance' => (float) $user->cash_balance,
-                'permissions' => $user->getAllPermissions()->pluck('name'),
-            ],
+            'user' => $this->serializeUser($user),
         ]);
     }
 
@@ -71,23 +56,75 @@ class AuthApiController extends Controller
 
         return response()->json([
             'success' => true,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role_name,
-                'role_label' => $user->role_label,
-                'branch_id' => $user->branch_id,
-                'branch' => $user->branch ? [
-                    'id' => $user->branch->id,
-                    'name' => $user->branch->name,
-                    'code' => $user->branch->code,
-                ] : null,
-                'all_branches' => $user->all_branches,
-                'cash_balance' => (float) $user->cash_balance,
-                'permissions' => $user->getAllPermissions()->pluck('name'),
-            ],
+            'user' => $this->serializeUser($user),
         ]);
+    }
+
+    /**
+     * Update authenticated user's basic profile details.
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'phone' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $old = $user->only(['name', 'phone']);
+        $user->update($validated);
+        AuditService::log('updated', $user, 'Updated profile via mobile API', $old, $validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Profile details updated.',
+            'user' => $this->serializeUser($user->fresh()->load('branch')),
+        ]);
+    }
+
+    /**
+     * Update authenticated user's password.
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', \Illuminate\Validation\Rules\Password::defaults(), 'confirmed'],
+        ]);
+
+        $user->update(['password' => Hash::make($validated['password'])]);
+        AuditService::log('password_reset', $user, 'Changed account password via mobile API');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password updated successfully.',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function serializeUser(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => $user->phone,
+            'role' => $user->role_name,
+            'role_label' => $user->role_label,
+            'engineer_code' => $user->engineer_code,
+            'branch_id' => $user->branch_id,
+            'branch' => $user->branch ? [
+                'id' => $user->branch->id,
+                'name' => $user->branch->name,
+                'code' => $user->branch->code,
+            ] : null,
+            'all_branches' => (bool) $user->all_branches,
+            'cash_balance' => (float) $user->cash_balance,
+            'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+        ];
     }
 
     /**

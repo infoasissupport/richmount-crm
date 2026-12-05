@@ -70,7 +70,7 @@ class ReportController extends Controller
         return view('reports.index', compact('reportType', 'data', 'filters', 'projectOptions', 'branchOptions', 'projectRows'));
     }
 
-    public function project(Project $project, Request $request): View
+    public function project(Project $project, Request $request): View|JsonResponse
     {
         $user = $request->user();
         if (!$user->can('reports.view') && !$user->isSuperAdmin() && !$user->isAccountant()) {
@@ -78,6 +78,15 @@ class ReportController extends Controller
         }
 
         $detail = $this->reportService->projectFinancialDetail($project);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'project' => $project->load(['branch', 'assignedEngineer']),
+                'detail' => $detail,
+            ]);
+        }
+
         $detail['income_rows'] = $this->paginateReportRows($detail['income_rows'], $request, 'income_page');
         $detail['expense_rows'] = $this->paginateReportRows($detail['expense_rows'], $request, 'expense_page');
 

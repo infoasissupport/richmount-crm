@@ -22,7 +22,15 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthApiController::class, 'logout']);
         Route::get('/user/me', [AuthApiController::class, 'me']);
+        Route::put('/user/profile', [AuthApiController::class, 'updateProfile']);
+        Route::put('/user/password', [AuthApiController::class, 'updatePassword']);
         Route::get('/dashboard', [\App\Http\Controllers\DashboardController::class, 'index']);
+        Route::get('/search', \App\Http\Controllers\GlobalSearchController::class);
+
+        // Notifications
+        Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index']);
+        Route::post('/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead']);
+        Route::post('/notifications/{id}/read', [\App\Http\Controllers\NotificationController::class, 'markAsRead']);
 
         // Leads Mobile API
         Route::get('/leads', [LeadApiController::class, 'index']);
@@ -35,6 +43,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/quotations', [QuotationApiController::class, 'index']);
         Route::post('/quotations', [QuotationApiController::class, 'store']);
         Route::get('/quotations/{quotation}', [QuotationApiController::class, 'show']);
+        Route::put('/quotations/{quotation}', [QuotationApiController::class, 'update']);
+        Route::post('/quotations/line-photos', [\App\Http\Controllers\QuotationController::class, 'uploadLinePhoto']);
+        Route::post('/quotations/attachments', [\App\Http\Controllers\QuotationController::class, 'uploadAttachment']);
+        Route::get('/quotations/{quotation}/pdf', [\App\Http\Controllers\QuotationController::class, 'downloadPdf']);
         Route::post('/quotations/{quotation}/autosave', [QuotationApiController::class, 'autosave']);
         Route::post('/quotations/{quotation}/clone', [QuotationApiController::class, 'clone']);
         Route::post('/quotations/{quotation}/submit', [QuotationApiController::class, 'submit']);
@@ -50,6 +62,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/projects/{project}', [ProjectApiController::class, 'show']);
         Route::post('/projects/{project}/po', [ProjectApiController::class, 'recordPo']);
         Route::post('/projects/{project}/complete-work', [ProjectApiController::class, 'completeWork']);
+        Route::get('/purchase-orders/{purchaseOrder}/pdf', [\App\Http\Controllers\PurchaseOrderController::class, 'downloadPdf']);
+        Route::get('/work-completion-certificates/{wcc}/pdf', [\App\Http\Controllers\WorkCompletionCertificateController::class, 'downloadPdf']);
+        Route::get('/invoices/{invoice}/pdf', [\App\Http\Controllers\InvoiceController::class, 'downloadPdf']);
 
         // Invoices Mobile API
         Route::get('/invoices', [InvoiceApiController::class, 'index']);
@@ -58,12 +73,26 @@ Route::prefix('v1')->group(function () {
         Route::post('/invoices/{invoice}/payment', [InvoiceApiController::class, 'recordPayment']);
 
         // Expenses Mobile API
+        Route::get('/expenses/meta', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'meta']);
+        Route::get('/expenses/ledger', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'ledger']);
+        Route::post('/expenses/scan-receipt', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'scanReceipt']);
+        Route::post('/vehicles', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'storeVehicle']);
+        Route::post('/company-cards', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'storeCompanyCard']);
         Route::get('/expenses', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'index']);
         Route::post('/expenses', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'store']);
         Route::get('/expenses/{expense}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'show']);
+        Route::put('/expenses/{expense}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'update']);
 
         // Transfers Mobile API
         Route::get('/transfers', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'index']);
         Route::post('/transfers', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'store']);
+        Route::post('/transfers/{transfer}/approve', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'approve']);
+        Route::post('/transfers/{transfer}/reject', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'reject']);
+
+        // Reports Mobile API
+        Route::get('/reports', [\App\Http\Controllers\ReportController::class, 'index']);
+        Route::get('/reports/projects/{project}', [\App\Http\Controllers\ReportController::class, 'project']);
+        Route::get('/reports/export', [\App\Http\Controllers\ReportController::class, 'export']);
+        Route::get('/reports/pdf', [\App\Http\Controllers\ReportController::class, 'pdf']);
     });
 });

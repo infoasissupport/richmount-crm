@@ -26,6 +26,11 @@ return new class extends Migration
             $accountant->givePermissionTo($permission);
         }
 
+        $superAdmin = Role::where('name', 'super_admin')->where('guard_name', 'web')->first();
+        if ($superAdmin && ! $superAdmin->hasPermissionTo($permission)) {
+            $superAdmin->givePermissionTo($permission);
+        }
+
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
     }
 

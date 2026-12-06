@@ -136,7 +136,7 @@ class InvoiceTest extends TestCase
         $response->assertHeader('content-type', 'application/pdf');
     }
 
-    public function test_pending_invoice_is_payable_by_accountant_only_and_not_engineer(): void
+    public function test_pending_invoice_is_payable_by_accountant_and_super_admin_only(): void
     {
         $invoice = Invoice::where('balance_due', '>', 0)->first();
         $this->assertNotNull($invoice);
@@ -170,6 +170,24 @@ class InvoiceTest extends TestCase
             ->assertRedirect();
 
         $this->assertGreaterThanOrEqual(100.00, (float) $invoice->fresh()->paid_amount);
+
+        // Super Admin can also view and pay pending invoices
+        if ((float) $invoice->fresh()->balance_due > 0) {
+            $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+            $this->actingAs($superAdmin)
+                ->get("/projects/{$invoice->project_id}")
+                ->assertOk()
+                ->assertSee('title="Record Payment"', false);
+            $this->actingAs($superAdmin)
+                ->post("/invoices/{$invoice->id}/payment", [
+                    'amount' => 50.00,
+                    'payment_method' => 'bank_transfer',
+                    'payment_reference' => 'SA-PAY-01',
+                ])
+                ->assertRedirect();
+
+            $this->assertGreaterThanOrEqual(150.00, (float) $invoice->fresh()->paid_amount);
+        }
     }
 
     public function test_mobile_api_invoice_endpoints(): void

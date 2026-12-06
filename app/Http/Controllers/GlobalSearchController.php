@@ -58,6 +58,8 @@ class GlobalSearchController extends Controller
             ->take(self::PER_GROUP)
             ->get()
             ->map(fn (Lead $lead) => [
+                'entity_type' => 'lead',
+                'entity_id' => $lead->id,
                 'title' => "{$lead->lead_number} · {$lead->company_name}",
                 'subtitle' => collect([$lead->subject, $lead->status])->filter()->implode(' · '),
                 'url' => route('leads.show', $lead),
@@ -80,6 +82,8 @@ class GlobalSearchController extends Controller
             ->take(self::PER_GROUP)
             ->get()
             ->map(fn (Quotation $quote) => [
+                'entity_type' => 'quotation',
+                'entity_id' => $quote->id,
                 'title' => $quote->quote_number.($quote->lead ? " · {$quote->lead->company_name}" : ''),
                 'subtitle' => 'AED '.number_format((float) $quote->grand_total, 2).' · '.ucfirst((string) $quote->status),
                 'url' => route('quotations.builder', ['id' => $quote->id, 'preview' => 1]),
@@ -102,6 +106,8 @@ class GlobalSearchController extends Controller
             ->take(self::PER_GROUP)
             ->get()
             ->map(fn (Project $project) => [
+                'entity_type' => 'project',
+                'entity_id' => $project->id,
                 'title' => "{$project->project_number} · {$project->name}",
                 'subtitle' => collect([$project->client_name, $project->statusLabel()])->filter()->implode(' · '),
                 'url' => route('projects.show', $project),
@@ -123,6 +129,8 @@ class GlobalSearchController extends Controller
             ->take(self::PER_GROUP)
             ->get()
             ->map(fn (Invoice $invoice) => [
+                'entity_type' => 'project',
+                'entity_id' => $invoice->project_id,
                 'title' => $invoice->invoice_number,
                 'subtitle' => "{$invoice->project->project_number} · AED ".number_format((float) $invoice->grand_total, 2),
                 'url' => route('projects.show', $invoice->project),
@@ -144,6 +152,8 @@ class GlobalSearchController extends Controller
             ->take(self::PER_GROUP)
             ->get()
             ->map(fn (Expense $expense) => [
+                'entity_type' => 'expense',
+                'entity_id' => $expense->id,
                 'title' => $expense->expense_number.($expense->vendor_name ? " · {$expense->vendor_name}" : ''),
                 'subtitle' => 'AED '.number_format((float) $expense->grand_total, 2).' · '.ucfirst((string) $expense->status),
                 'url' => route('expenses.index', ['search' => $expense->expense_number]),

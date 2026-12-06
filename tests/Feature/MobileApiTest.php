@@ -53,4 +53,60 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('user.email', 'ali.khan@richmount.ae')
             ->assertJsonPath('user.role', 'engineer');
     }
+
+    public function test_engineer_can_access_all_web_modules_via_mobile_api(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $token = $engineer->createToken('flutter-test')->plainTextToken;
+        $headers = ['Authorization' => 'Bearer ' . $token];
+
+        $this->withHeaders($headers)->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'data' => ['kpis', 'pipeline', 'recent_leads']]);
+
+        $this->withHeaders($headers)->getJson('/api/v1/leads')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'kpis', 'data']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/quotations')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'kpis', 'data']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/projects')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'kpis', 'data']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'kpis', 'data']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'projects', 'vehicles', 'company_cards', 'transfer_recipients']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/expenses/ledger')
+            ->assertOk()
+            ->assertJsonStructure([
+                'success',
+                'ledger' => ['current_balance', 'total_credited', 'total_received', 'total_spent', 'history'],
+            ]);
+
+        $this->withHeaders($headers)->getJson('/api/v1/transfers')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'data']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/notifications')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'unread_count', 'notifications']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/reports?type=profitability')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'report_type', 'data']);
+
+        $this->withHeaders($headers)->postJson('/api/v1/expenses/scan-receipt', [
+            'ocr_text' => "PURELINE FIBERGLASS LLC\nTRN: 100495802900003\nLPO No. 696\nTotal AED 105.00",
+        ])->assertOk()
+            ->assertJsonPath('data.vendor_trn', '100495802900003')
+            ->assertJsonPath('data.lpo_number', '696');
+    }
 }

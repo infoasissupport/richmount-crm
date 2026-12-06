@@ -4,54 +4,271 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Expense\StoreExpenseRequest;
+use App\Http\Requests\Expense\UpdateExpenseRequest;
+use App\Http\Requests\VehicleRequest;
+use App\Models\CompanyCard;
 use App\Models\Expense;
+use App\Models\Project;
+use App\Models\Transfer;
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\AuditService;
 use App\Services\ExpenseService;
+use App\Services\ReceiptScannerService;
+use App\Services\ReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ExpenseApiController extends Controller
 {
-    public function __construct(protected ExpenseService $expenseService) {}
+    public function __construct(
+        protected ExpenseService $expenseService,
+        protected ReportService $reportService
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', Expense::class);
+        $user = $request->user();
+        $tab = $request->get('tab', 'all');
 
-        $expenses = Expense::accessibleBy($request->user())
-            ->with(['project', 'branch', 'user'])
-            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
+        $baseQuery = Expense::accessibleBy($user);
+
+        $expenses = (clone $baseQuery)
+            ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
+            ->when($tab === 'cash', fn($q) => $q->where('type', 'cash'))
+            ->when($tab === 'card', fn($q) => $q->where('type', 'card'))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn($q) => $q->where('status', $tab))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = '%' . $request->search . '%';
+                $q->where(fn($sq) => $sq->where('expense_number', 'like', $term)
+                    ->orWhere('vendor_name', 'like', $term)
+                    ->orWhere('bill_number', 'like', $term)
+                    ->orWhere('description', 'like', $term));
+            })
             ->latest('date')
-            ->paginate($request->get('per_page', 15));
+            ->latest('id')
+            ->paginate((int) $request->get('per_page', 20));
+
+        $engineers = User::where('role_name', 'engineer')
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn($q) => $q->where('id', $user->id))
+            ->with('branch')
+            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+
+        $expenses->getCollection()->transform(function (Expense $expense) use ($user) {
+            $arr = $expense->toArray();
+            $arr['can_edit'] = $user->can('update', $expense);
+            $arr['view_payload'] = $expense->viewPayload();
+            $arr['edit_payload'] = $expense->editPayload();
+
+            return $arr;
+        });
 
         return response()->json([
             'success' => true,
+            'kpis' => [
+                'cash_in_hand' => (float) $engineers->sum('cash_balance'),
+                'cash_expense' => (float) (clone $baseQuery)->where('type', 'cash')->where('status', 'approved')->sum('grand_total'),
+                'card_expense' => (float) (clone $baseQuery)->where('type', 'card')->where('status', 'approved')->sum('grand_total'),
+                'pending_count' => (int) (clone $baseQuery)->where('status', 'pending')->count(),
+                'transfers' => (float) Transfer::accessibleBy($user)->where('status', 'approved')->sum('amount'),
+            ],
             'data' => $expenses,
         ]);
+    }
+
+    public function meta(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Expense::class);
+        $user = $request->user();
+
+        $projects = Project::accessibleBy($user)
+            ->whereIn('status', ['open', 'inprogress'])
+            ->orderBy('project_number')
+            ->get(['id', 'project_number', 'name', 'branch_id']);
+
+        $vehicles = Vehicle::active()
+            ->orderBy('registration_number')
+            ->get(['id', 'name', 'registration_number']);
+
+        $cards = CompanyCard::active()
+            ->orderBy('card_name')
+            ->get()
+            ->map(fn(CompanyCard $c) => [
+                'id' => $c->id,
+                'card_name' => $c->card_name,
+                'last_four' => $c->last_four,
+                'label' => $c->displayLabel(),
+            ]);
+
+        $recipients = User::where('role_name', 'engineer')
+            ->where('is_active', true)
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn($q) => $q->where('branch_id', $user->branch_id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+
+        return response()->json([
+            'success' => true,
+            'projects' => $projects,
+            'vehicles' => $vehicles,
+            'company_cards' => $cards,
+            'transfer_recipients' => $recipients,
+        ]);
+    }
+
+    public function scanReceipt(Request $request, ReceiptScannerService $scanner): JsonResponse
+    {
+        $this->authorize('create', Expense::class);
+
+        $validated = $request->validate([
+            'receipt' => ['nullable', 'file', 'mimes:pdf,png,jpg,jpeg,webp', 'max:20480'],
+            'ocr_text' => ['nullable', 'string', 'max:50000'],
+        ]);
+
+        $result = $scanner->scan(
+            $request->file('receipt'),
+            $validated['ocr_text'] ?? null
+        );
+
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
     }
 
     public function store(StoreExpenseRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $decodedOcr = $this->decodeOcrData($data['ocr_data'] ?? null);
+
         if ($request->hasFile('receipt')) {
             $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
+            $data['ocr_data'] = array_merge($decodedOcr ?? [
+                'merchant' => $data['vendor_name'] ?? 'Vendor',
+                'amount' => $data['subtotal'] ?? 0,
+            ], [
+                'scanned_at' => now()->toIso8601String(),
+            ]);
+        } elseif ($decodedOcr !== null) {
+            $data['ocr_data'] = $decodedOcr;
+        } else {
+            unset($data['ocr_data']);
         }
 
         $expense = $this->expenseService->createExpense($data, $request->user());
 
         return response()->json([
             'success' => true,
-            'message' => 'Expense recorded successfully.',
-            'expense' => $expense,
+            'message' => "Expense {$expense->expense_number} recorded successfully.",
+            'expense' => $expense->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items']),
         ], 201);
+    }
+
+    public function update(UpdateExpenseRequest $request, Expense $expense): JsonResponse
+    {
+        $data = $request->validated();
+        $decodedOcr = $this->decodeOcrData($data['ocr_data'] ?? null);
+
+        if ($request->hasFile('receipt')) {
+            $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
+            $data['ocr_data'] = array_merge($decodedOcr ?? [
+                'merchant' => $data['vendor_name'] ?? 'Vendor',
+                'amount' => $data['subtotal'] ?? 0,
+            ], [
+                'scanned_at' => now()->toIso8601String(),
+            ]);
+        } elseif ($decodedOcr !== null) {
+            $data['ocr_data'] = $decodedOcr;
+        } else {
+            unset($data['ocr_data']);
+        }
+
+        $updated = $this->expenseService->updateExpense($expense, $data, $request->user());
+
+        return response()->json([
+            'success' => true,
+            'message' => "Expense {$updated->expense_number} updated.",
+            'expense' => $updated->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items']),
+        ]);
     }
 
     public function show(Expense $expense): JsonResponse
     {
         $this->authorize('view', $expense);
 
+        $expense->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy']);
+
         return response()->json([
             'success' => true,
-            'expense' => $expense->load(['project', 'branch', 'user', 'approvedBy']),
+            'expense' => $expense,
+            'view_payload' => $expense->viewPayload(),
+            'edit_payload' => $expense->editPayload(),
         ]);
+    }
+
+    public function ledger(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Expense::class);
+        $user = $request->user();
+        $ledger = $this->reportService->engineerCashLedger($user);
+
+        return response()->json([
+            'success' => true,
+            'ledger' => $ledger,
+        ]);
+    }
+
+    public function storeVehicle(VehicleRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $validated['name'] = ($validated['name'] ?? '') ?: $validated['registration_number'];
+        $vehicle = Vehicle::create($validated + [
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        AuditService::log('created', $vehicle, "Added vehicle {$vehicle->registration_number}", null, $vehicle->toArray());
+
+        return response()->json(['success' => true, 'vehicle' => $vehicle], 201);
+    }
+
+    public function storeCompanyCard(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('expenses.create') && ! $user->can('expenses.approve'))) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'card_name' => ['required', 'string', 'max:100'],
+            'last_four' => ['nullable', 'string', 'max:4', 'regex:/^\d{0,4}$/'],
+        ]);
+
+        $card = CompanyCard::create([
+            'card_name' => trim($validated['card_name']),
+            'last_four' => isset($validated['last_four']) && trim($validated['last_four']) !== ''
+                ? trim($validated['last_four'])
+                : null,
+            'is_active' => true,
+        ]);
+
+        AuditService::log('created', $card, 'Added company card ' . $card->displayLabel() . '.', null, $card->toArray());
+
+        return response()->json([
+            'success' => true,
+            'card' => [
+                'id' => $card->id,
+                'card_name' => $card->card_name,
+                'last_four' => $card->last_four,
+                'label' => $card->displayLabel(),
+            ],
+        ], 201);
+    }
+
+    protected function decodeOcrData(mixed $raw): ?array
+    {
+        if (! empty($raw) && is_string($raw)) {
+            $parsed = json_decode($raw, true);
+
+            return is_array($parsed) ? $parsed : null;
+        }
+
+        return null;
     }
 }

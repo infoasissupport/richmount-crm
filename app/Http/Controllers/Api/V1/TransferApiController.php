@@ -16,11 +16,24 @@ class TransferApiController extends Controller
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', Transfer::class);
+        $user = $request->user();
 
-        $transfers = Transfer::accessibleBy($request->user())
-            ->with(['fromUser', 'toUser', 'branch'])
+        $transfers = Transfer::accessibleBy($user)
+            ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->latest('date')
-            ->paginate($request->get('per_page', 15));
+            ->latest('id')
+            ->paginate((int) $request->get('per_page', 20));
+
+        $transfers->getCollection()->transform(function (Transfer $transfer) use ($user) {
+            return [
+                'id' => $transfer->id,
+                'transfer_number' => $transfer->transfer_number,
+                'date' => $transfer->date?->format('Y-m-d'),
+                'amount' => (float) $transfer->amount,
+                'status' => $transfer->status,
+                'details' => $transfer->detailsPayload($user),
+            ];
+        });
 
         return response()->json([
             'success' => true,
@@ -37,5 +50,35 @@ class TransferApiController extends Controller
             'message' => 'Transfer request created.',
             'transfer' => $transfer,
         ], 201);
+    }
+
+    public function approve(Transfer $transfer, Request $request): JsonResponse
+    {
+        $this->authorize('approve', $transfer);
+
+        $request->validate(['remarks' => ['nullable', 'string', 'max:500']]);
+        $this->transferService->approveTransfer($transfer, $request->user(), $request->input('remarks'));
+
+        $message = $transfer->status === Transfer::STATUS_RECEIVER_APPROVED
+            ? "Transfer {$transfer->transfer_number} approved and sent to the Accountant for verification."
+            : "Transfer {$transfer->transfer_number} approved & cash balance credited.";
+
+        return response()->json([
+            'success' => true,
+            'message' => $message,
+        ]);
+    }
+
+    public function reject(Transfer $transfer, Request $request): JsonResponse
+    {
+        $this->authorize('reject', $transfer);
+
+        $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $this->transferService->rejectTransfer($transfer, $request->input('reason'), $request->user());
+
+        return response()->json([
+            'success' => true,
+            'message' => "Transfer {$transfer->transfer_number} rejected.",
+        ]);
     }
 }

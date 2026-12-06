@@ -20,27 +20,54 @@ class ReportService
     {
         $transfersIn = Transfer::where('to_user_id', $engineer->id)
             ->where('status', 'approved')
+            ->with('fromUser')
             ->get()
             ->map(fn($t) => [
                 'date' => $t->date->toDateString(),
+                'sort_at' => $t->date->timestamp * 1000000 + $t->id,
                 'type' => 'transfer_in',
                 'type_label' => 'Float Received',
                 'ref' => $t->transfer_number,
                 'reference' => $t->transfer_number,
-                'description' => "Cash transferred from {$t->fromUser?->name}",
-                'notes' => $t->notes ?: "Cash transferred from {$t->fromUser?->name}",
+                'description' => $t->fromUser ? "Cash transferred from {$t->fromUser->name}" : 'Allocated from Main Float / Company',
+                'notes' => $t->notes ?: ($t->fromUser ? "Cash transferred from {$t->fromUser->name}" : 'Main Float / Company allocation'),
                 'amount' => (float) $t->amount,
                 'is_credit' => true,
                 'in' => (float) $t->amount,
                 'out' => 0.00,
+                'credit' => (float) $t->amount,
+                'debit' => 0.00,
+            ]);
+
+        $transfersOut = Transfer::where('from_user_id', $engineer->id)
+            ->where('status', 'approved')
+            ->with('toUser')
+            ->get()
+            ->map(fn($t) => [
+                'date' => $t->date->toDateString(),
+                'sort_at' => $t->date->timestamp * 1000000 + $t->id,
+                'type' => 'transfer_out',
+                'type_label' => 'Transfer Out',
+                'ref' => $t->transfer_number,
+                'reference' => $t->transfer_number,
+                'description' => "Cash transferred to {$t->toUser?->name}",
+                'notes' => $t->notes ?: "Cash transferred to {$t->toUser?->name}",
+                'amount' => (float) $t->amount,
+                'is_credit' => false,
+                'in' => 0.00,
+                'out' => (float) $t->amount,
+                'credit' => 0.00,
+                'debit' => (float) $t->amount,
             ]);
 
         $cashExpenses = Expense::where('user_id', $engineer->id)
             ->where('type', 'cash')
             ->where('status', 'approved')
+            ->with('project')
             ->get()
             ->map(fn($e) => [
                 'date' => $e->date->toDateString(),
+                'sort_at' => $e->date->timestamp * 1000000 + $e->id,
                 'type' => 'expense_out',
                 'type_label' => 'Cash Expense',
                 'ref' => $e->expense_number,
@@ -51,9 +78,27 @@ class ReportService
                 'is_credit' => false,
                 'in' => 0.00,
                 'out' => (float) $e->grand_total,
+                'credit' => 0.00,
+                'debit' => (float) $e->grand_total,
             ]);
 
-        $ledger = $transfersIn->concat($cashExpenses)->sortBy('date')->values()->all();
+        $runningBalance = 0.0;
+        $ledger = $transfersIn
+            ->concat($transfersOut)
+            ->concat($cashExpenses)
+            ->sortBy('sort_at')
+            ->values()
+            ->map(function (array $entry) use (&$runningBalance) {
+                $runningBalance = round($runningBalance + $entry['in'] - $entry['out'], 2);
+                $entry['balance'] = $runningBalance;
+                unset($entry['sort_at']);
+
+                return $entry;
+            })
+            ->all();
+
+        $totalCredited = (float) $transfersIn->sum('in');
+        $totalSpent = (float) ($cashExpenses->sum('out') + $transfersOut->sum('out'));
 
         return [
             'engineer' => $engineer,
@@ -62,8 +107,9 @@ class ReportService
             'branch' => $engineer->branch?->name ?? 'All Branches',
             'current_balance' => (float) $engineer->cash_balance,
             'current_cash_balance' => (float) $engineer->cash_balance,
-            'total_credited' => (float) $transfersIn->sum('in'),
-            'total_spent' => (float) $cashExpenses->sum('out'),
+            'total_credited' => $totalCredited,
+            'total_received' => $totalCredited,
+            'total_spent' => $totalSpent,
             'entries' => $ledger,
             'history' => $ledger,
         ];

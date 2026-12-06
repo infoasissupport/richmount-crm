@@ -19,15 +19,29 @@ class ProjectApiController extends Controller
     {
         $this->authorize('viewAny', Project::class);
 
-        $projects = Project::accessibleBy($request->user())
-            ->with(['branch', 'assignedEngineer'])
+        $baseQuery = Project::accessibleBy($request->user());
+
+        $projects = (clone $baseQuery)
+            ->with(['branch', 'assignedEngineer', 'lead'])
             ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
             ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = '%' . $request->search . '%';
+                $q->where(fn($sq) => $sq->where('project_number', 'like', $term)
+                    ->orWhere('name', 'like', $term)
+                    ->orWhere('client_name', 'like', $term));
+            })
             ->latest()
-            ->paginate($request->get('per_page', 15));
+            ->paginate((int) $request->get('per_page', 15));
 
         return response()->json([
             'success' => true,
+            'kpis' => [
+                'total' => (clone $baseQuery)->count(),
+                'popending' => (clone $baseQuery)->where('status', 'popending')->count(),
+                'active' => (clone $baseQuery)->whereIn('status', ['open', 'inprogress'])->count(),
+                'completed' => (clone $baseQuery)->whereIn('status', ['completed', 'invoiced', 'closed'])->count(),
+            ],
             'data' => $projects,
         ]);
     }
@@ -53,12 +67,13 @@ class ProjectApiController extends Controller
                 'branch',
                 'assignedEngineer',
                 'lead',
-                'quotation',
+                'quotation.lineItems',
                 'documents',
                 'activities.user',
                 'purchaseOrders',
-                'workCompletionCertificates',
-                'invoices',
+                'workCompletionCertificates.engineer',
+                'invoices.payments',
+                'expenses.user',
             ]),
         ]);
     }

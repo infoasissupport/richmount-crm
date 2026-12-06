@@ -19,15 +19,38 @@ class QuotationApiController extends Controller
     {
         $this->authorize('viewAny', Quotation::class);
 
-        $quotations = Quotation::accessibleBy($request->user())
+        $baseQuery = Quotation::accessibleBy($request->user());
+        $period = $request->get('period', 'all');
+
+        $quotations = (clone $baseQuery)
             ->with(['lead', 'branch', 'preparedBy'])
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
-            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
+            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
+            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->when($request->filled('lead_id'), fn($q) => $q->where('lead_id', $request->lead_id))
+            ->when($period === 'today', fn($q) => $q->whereDate('created_at', now()->toDateString()))
+            ->when($period === 'week', fn($q) => $q->where('created_at', '>=', now()->startOfWeek()))
+            ->when($period === 'month', fn($q) => $q->where('created_at', '>=', now()->startOfMonth()))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = '%' . $request->search . '%';
+                $q->where(fn($sq) => $sq->where('quote_number', 'like', $term)
+                    ->orWhere('subject', 'like', $term)
+                    ->orWhereHas('lead', fn($lq) => $lq->where('company_name', 'like', $term)
+                        ->orWhere('customer_name', 'like', $term)));
+            })
             ->latest()
-            ->paginate($request->get('per_page', 15));
+            ->paginate((int) $request->get('per_page', 15));
 
         return response()->json([
             'success' => true,
+            'kpis' => [
+                'total' => (clone $baseQuery)->count(),
+                'draft' => (clone $baseQuery)->where('status', 'draft')->count(),
+                'pending' => (clone $baseQuery)->where('status', 'pending')->count(),
+                'approved' => (clone $baseQuery)->where('status', 'approved')->count(),
+                'rejected' => (clone $baseQuery)->where('status', 'rejected')->count(),
+                'sent' => (clone $baseQuery)->where('status', 'sent')->count(),
+                'awarded' => (clone $baseQuery)->where('status', 'awarded')->count(),
+            ],
             'data' => $quotations,
         ]);
     }
@@ -36,12 +59,35 @@ class QuotationApiController extends Controller
     {
         $lead = Lead::findOrFail($request->lead_id);
         $quote = $this->quotationService->createDraft($lead, $request->validated(), $request->user());
+        $submitted = false;
+        if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote)) {
+            $this->quotationService->submitForApproval($quote, $request->user());
+            $submitted = true;
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Quotation created.',
-            'quotation' => $quote->load('lineItems'),
+            'message' => $submitted ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Quotation created.',
+            'quotation' => $quote->fresh()->load(['lead', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user']),
         ], 201);
+    }
+
+    public function update(StoreQuotationRequest $request, Quotation $quotation): JsonResponse
+    {
+        $this->authorize('update', $quotation);
+
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $submitted = false;
+        if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote->fresh())) {
+            $this->quotationService->submitForApproval($quote, $request->user());
+            $submitted = true;
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $submitted ? "Quotation {$quote->quote_number} saved and submitted for approval." : "Quotation {$quote->quote_number} saved.",
+            'quotation' => $quote->fresh()->load(['lead', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user']),
+        ]);
     }
 
     public function show(Quotation $quotation): JsonResponse
@@ -50,7 +96,7 @@ class QuotationApiController extends Controller
 
         return response()->json([
             'success' => true,
-            'quotation' => $quotation->load(['lead', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'histories.user']),
+            'quotation' => $quotation->load(['lead', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user']),
         ]);
     }
 

@@ -1,0 +1,847 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/api_client.dart';
+import '../core/app_theme.dart';
+import '../core/auth_state.dart';
+import '../widgets/richmount_components.dart';
+import 'dashboard_screen.dart';
+import 'expenses_screen.dart';
+import 'lead_detail_screen.dart';
+import 'leads_screen.dart';
+import 'profile_screen.dart';
+import 'project_detail_screen.dart';
+import 'projects_screen.dart';
+import 'quotation_builder_screen.dart';
+import 'quotation_detail_screen.dart';
+import 'quotations_screen.dart';
+import 'reports_screen.dart';
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, required this.auth});
+
+  final AuthState auth;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tabIndex = 0;
+  int _unreadCount = 0;
+  int _dashboardRefreshTick = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnreadNotifications();
+  }
+
+  Future<void> _loadUnreadNotifications() async {
+    try {
+      final res = await ApiClient.instance.getJson('/notifications');
+      if (mounted) {
+        setState(() => _unreadCount = asInt(res['unread_count']));
+      }
+    } catch (_) {}
+  }
+
+  void _openModule(String module, {bool scanImmediately = false}) {
+    switch (module) {
+      case 'quotations':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => QuotationsScreen(auth: widget.auth)),
+        ).then((_) {
+          if (mounted) setState(() => _dashboardRefreshTick++);
+        });
+        break;
+      case 'expenses':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ExpensesScreen(auth: widget.auth, openScanOnMount: scanImmediately),
+          ),
+        ).then((_) {
+          widget.auth.refreshMe().catchError((_) {});
+          if (mounted) setState(() => _dashboardRefreshTick++);
+        });
+        break;
+      case 'reports':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ReportsScreen(auth: widget.auth)),
+        );
+        break;
+      case 'profile':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ProfileScreen(auth: widget.auth)),
+        );
+        break;
+    }
+  }
+
+  void _openLead(int id) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => LeadDetailScreen(leadId: id, auth: widget.auth)),
+    );
+  }
+
+  void _openProject(int id) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ProjectDetailScreen(projectId: id, auth: widget.auth)),
+    );
+  }
+
+  void _openCreateQuoteFromLead(Map<String, dynamic> lead) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => QuotationBuilderScreen(auth: widget.auth, initialLead: lead)),
+    );
+  }
+
+  Future<void> _openGlobalSearch() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _GlobalSearchSheet(
+        onOpenEntity: (type, id) {
+          Navigator.pop(context);
+          if (type == 'lead') {
+            _openLead(id);
+          } else if (type == 'quotation') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => QuotationDetailScreen(quotationId: id, auth: widget.auth)),
+            );
+          } else if (type == 'project') {
+            _openProject(id);
+          } else if (type == 'expense') {
+            _openModule('expenses');
+          }
+        },
+      ),
+    );
+  }
+
+  Future<void> _openNotifications() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _NotificationsSheet(onChanged: _loadUnreadNotifications),
+    );
+    _loadUnreadNotifications();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      DashboardScreen(
+        auth: widget.auth,
+        refreshTick: _dashboardRefreshTick,
+        onNavigateTab: (i) => setState(() => _tabIndex = i),
+        onOpenModule: (m) => _openModule(m),
+        onOpenLead: _openLead,
+        onCreateQuotationFromLead: _openCreateQuoteFromLead,
+        onScanReceipt: () => _openModule('expenses', scanImmediately: true),
+      ),
+      LeadsScreen(
+        auth: widget.auth,
+        onOpenLead: _openLead,
+        onCreateQuotationFromLead: _openCreateQuoteFromLead,
+      ),
+      ProjectsScreen(
+        auth: widget.auth,
+        onOpenProject: _openProject,
+      ),
+      _MoreHubScreen(
+        auth: widget.auth,
+        unreadCount: _unreadCount,
+        onOpenModule: (m, {bool scan = false}) => _openModule(m, scanImmediately: scan),
+        onOpenNotifications: _openNotifications,
+      ),
+    ];
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        drawer: _buildDrawer(),
+        body: Column(
+          children: [
+            _buildTopNavyHeader(),
+            Expanded(
+              child: IndexedStack(index: _tabIndex, children: pages),
+            ),
+          ],
+        ),
+        bottomNavigationBar: _buildBottomNav(),
+      ),
+    );
+  }
+
+  Widget _buildTopNavyHeader() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [RmColors.navyDark, RmColors.navy],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Builder(
+                    builder: (ctx) => IconButton(
+                      icon: const Icon(Icons.menu, color: Colors.white),
+                      onPressed: () => Scaffold.of(ctx).openDrawer(),
+                    ),
+                  ),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: RmColors.crimson,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.home_outlined, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'RICH MOUNT ERP',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 24),
+                        onPressed: _openNotifications,
+                      ),
+                      if (_unreadCount > 0)
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: const BoxDecoration(color: RmColors.crimson, shape: BoxShape.circle),
+                            child: Text(
+                              _unreadCount > 9 ? '9+' : '$_unreadCount',
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: () => _openModule('profile'),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: const BoxDecoration(color: RmColors.crimson, shape: BoxShape.circle),
+                          alignment: Alignment.center,
+                          child: Text(
+                            widget.auth.initials,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                        ),
+                        const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 18),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: _openGlobalSearch,
+                borderRadius: BorderRadius.circular(28),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.search, color: RmColors.textMuted, size: 19),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Search leads, projects, quotes...',
+                          style: TextStyle(color: RmColors.textMuted, fontSize: 13.5),
+                        ),
+                      ),
+                      Icon(Icons.tune_rounded, color: RmColors.textMuted, size: 19),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNav() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: RmColors.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              _NavItem(
+                icon: Icons.home_rounded,
+                label: 'Dashboard',
+                selected: _tabIndex == 0,
+                onTap: () => setState(() => _tabIndex = 0),
+              ),
+              _NavItem(
+                icon: Icons.groups_rounded,
+                label: 'Leads',
+                selected: _tabIndex == 1,
+                onTap: () => setState(() => _tabIndex = 1),
+              ),
+              _NavItem(
+                icon: Icons.work_rounded,
+                label: 'Projects',
+                selected: _tabIndex == 2,
+                onTap: () => setState(() => _tabIndex = 2),
+              ),
+              _NavItem(
+                icon: Icons.more_horiz_rounded,
+                label: 'More',
+                selected: _tabIndex == 3,
+                onTap: () => setState(() => _tabIndex = 3),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawer() {
+    return Drawer(
+      backgroundColor: RmColors.navyDark,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                    child: Image.asset(
+                      'assets/images/logo.png',
+                      width: 34,
+                      height: 28,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(Icons.business, color: RmColors.crimson),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('RICH MOUNT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text(widget.auth.branchName, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(color: Colors.white12),
+            _DrawerTile(
+              icon: Icons.dashboard_outlined,
+              label: 'Dashboard',
+              selected: _tabIndex == 0,
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _tabIndex = 0);
+              },
+            ),
+            if (widget.auth.can('leads.view'))
+              _DrawerTile(
+                icon: Icons.groups_outlined,
+                label: 'Lead Management',
+                selected: _tabIndex == 1,
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _tabIndex = 1);
+                },
+              ),
+            if (widget.auth.can('quotes.view'))
+              _DrawerTile(
+                icon: Icons.description_outlined,
+                label: 'Quotations',
+                onTap: () {
+                  Navigator.pop(context);
+                  _openModule('quotations');
+                },
+              ),
+            if (widget.auth.can('projects.view'))
+              _DrawerTile(
+                icon: Icons.work_outline,
+                label: 'Projects',
+                selected: _tabIndex == 2,
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _tabIndex = 2);
+                },
+              ),
+            if (widget.auth.can('expenses.view'))
+              _DrawerTile(
+                icon: Icons.receipt_long_outlined,
+                label: 'Expenses & Petty Cash',
+                onTap: () {
+                  Navigator.pop(context);
+                  _openModule('expenses');
+                },
+              ),
+            if (widget.auth.can('reports.view'))
+              _DrawerTile(
+                icon: Icons.analytics_outlined,
+                label: 'Reports',
+                onTap: () {
+                  Navigator.pop(context);
+                  _openModule('reports');
+                },
+              ),
+            const Spacer(),
+            const Divider(color: Colors.white12),
+            _DrawerTile(
+              icon: Icons.person_outline,
+              label: 'Profile & Settings',
+              onTap: () {
+                Navigator.pop(context);
+                _openModule('profile');
+              },
+            ),
+            _DrawerTile(
+              icon: Icons.logout,
+              label: 'Sign Out',
+              onTap: () {
+                Navigator.pop(context);
+                widget.auth.logout();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? RmColors.crimson : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: selected ? Colors.white : RmColors.navyMid),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? Colors.white : RmColors.navyMid,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerTile extends StatelessWidget {
+  const _DrawerTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(icon, color: selected ? RmColors.crimson : Colors.white70),
+      title: Text(
+        label,
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
+      selected: selected,
+      selectedTileColor: Colors.white10,
+      onTap: onTap,
+    );
+  }
+}
+
+class _MoreHubScreen extends StatelessWidget {
+  const _MoreHubScreen({
+    required this.auth,
+    required this.unreadCount,
+    required this.onOpenModule,
+    required this.onOpenNotifications,
+  });
+
+  final AuthState auth;
+  final int unreadCount;
+  final void Function(String module, {bool scan}) onOpenModule;
+  final VoidCallback onOpenNotifications;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: AvatarBadge(name: auth.name, size: 46, background: RmColors.crimsonSoft, foreground: RmColors.crimson),
+            title: Text(auth.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${auth.roleLabel} · ${formatAed(auth.cashBalance)} Cash in Hand'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onOpenModule('profile'),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const SectionHeader(title: 'Engineer Workspace'),
+        const SizedBox(height: 10),
+        if (auth.can('quotes.view'))
+          _MenuCard(
+            icon: Icons.description_outlined,
+            color: RmColors.blue,
+            title: 'Quotations & Builder',
+            subtitle: 'Create, edit draft / revision quotes & submit for approval',
+            onTap: () => onOpenModule('quotations'),
+          ),
+        if (auth.can('expenses.view'))
+          _MenuCard(
+            icon: Icons.receipt_long_outlined,
+            color: RmColors.amber,
+            title: 'Expenses, Transfers & Cash Ledger',
+            subtitle: 'Expense claims, cash allocations & running float balance',
+            onTap: () => onOpenModule('expenses'),
+          ),
+        if (auth.can('expenses.create'))
+          _MenuCard(
+            icon: Icons.document_scanner_outlined,
+            color: RmColors.crimson,
+            title: 'Scan Receipt / Log Expense',
+            subtitle: 'Camera or PDF OCR auto-fill for TRN, vendor, address, LPO & items',
+            onTap: () => onOpenModule('expenses', scan: true),
+          ),
+        if (auth.can('reports.view'))
+          _MenuCard(
+            icon: Icons.analytics_outlined,
+            color: RmColors.purple,
+            title: 'Reports & Analytics',
+            subtitle: 'Project profitability, VAT summary, cash ledgers & PDF export',
+            onTap: () => onOpenModule('reports'),
+          ),
+        _MenuCard(
+          icon: Icons.notifications_outlined,
+          color: RmColors.green,
+          title: 'Notifications${unreadCount > 0 ? ' ($unreadCount unread)' : ''}',
+          subtitle: 'Lead assignments, quotation & cash allocation updates',
+          onTap: onOpenNotifications,
+        ),
+        _MenuCard(
+          icon: Icons.manage_accounts_outlined,
+          color: RmColors.navy,
+          title: 'Profile, Password & Server URL',
+          subtitle: 'Account info, permissions & API settings',
+          onTap: () => onOpenModule('profile'),
+        ),
+      ],
+    );
+  }
+}
+
+class _MenuCard extends StatelessWidget {
+  const _MenuCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: color),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: RmColors.textMuted)),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _GlobalSearchSheet extends StatefulWidget {
+  const _GlobalSearchSheet({required this.onOpenEntity});
+
+  final void Function(String type, int id) onOpenEntity;
+
+  @override
+  State<_GlobalSearchSheet> createState() => _GlobalSearchSheetState();
+}
+
+class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
+  final _ctrl = TextEditingController();
+  bool _loading = false;
+  List<Map<String, dynamic>> _groups = [];
+
+  Future<void> _search(String q) async {
+    if (q.trim().length < 2) {
+      setState(() => _groups = []);
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final res = await ApiClient.instance.getJson('/search', query: {'q': q.trim()});
+      final rows = (res['groups'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      if (mounted) setState(() => _groups = rows);
+    } catch (_) {} finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Search leads, quotes, projects, expenses...',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: _search,
+                ),
+              ),
+              IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_loading) const LinearProgressIndicator(color: RmColors.crimson),
+          Expanded(
+            child: _groups.isEmpty
+                ? const Center(child: Text('Type at least 2 characters to search.', style: TextStyle(color: RmColors.textMuted)))
+                : ListView(
+                    children: _groups.expand((g) {
+                      final items = (g['items'] as List? ?? []).whereType<Map>().toList();
+                      return [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            (g['label'] ?? '').toString().toUpperCase(),
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: RmColors.textMuted),
+                          ),
+                        ),
+                        ...items.map((it) => ListTile(
+                              title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              subtitle: Text((it['subtitle'] ?? '').toString(), style: const TextStyle(fontSize: 12)),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => widget.onOpenEntity(
+                                (it['entity_type'] ?? '').toString(),
+                                asInt(it['entity_id']),
+                              ),
+                            )),
+                      ];
+                    }).toList(),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationsSheet extends StatefulWidget {
+  const _NotificationsSheet({required this.onChanged});
+
+  final VoidCallback onChanged;
+
+  @override
+  State<_NotificationsSheet> createState() => _NotificationsSheetState();
+}
+
+class _NotificationsSheetState extends State<_NotificationsSheet> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ApiClient.instance.getJson('/notifications');
+      if (mounted) {
+        setState(() {
+          _items = (res['notifications'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _markAll() async {
+    await ApiClient.instance.postJson('/notifications/read-all');
+    await _load();
+    widget.onChanged();
+  }
+
+  Future<void> _markOne(String id) async {
+    await ApiClient.instance.postJson('/notifications/$id/read');
+    await _load();
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text('Notifications', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              ),
+              TextButton(onPressed: _markAll, child: const Text('Mark all read')),
+              IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(color: RmColors.crimson))
+              : _items.isEmpty
+                  ? const Center(child: Text('No notifications yet.', style: TextStyle(color: RmColors.textMuted)))
+                  : ListView.separated(
+                      itemCount: _items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final n = _items[i];
+                        final unread = n['unread'] == true;
+                        return ListTile(
+                          tileColor: unread ? RmColors.crimsonSoft.withValues(alpha: 0.35) : null,
+                          leading: Icon(
+                            unread ? Icons.notifications_active : Icons.notifications_none,
+                            color: unread ? RmColors.crimson : RmColors.textMuted,
+                          ),
+                          title: Text((n['title'] ?? 'Notification').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          subtitle: Text('${n['text'] ?? ''}\n${n['created_at'] ?? ''}'),
+                          isThreeLine: true,
+                          onTap: () => _markOne(n['id'].toString()),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}

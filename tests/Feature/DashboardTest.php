@@ -122,6 +122,17 @@ class DashboardTest extends TestCase
         $resStatus->assertOk();
     }
 
+    public function test_engineer_recent_leads_show_edit_button_like_super_admin(): void
+    {
+        $engineer = User::where('email', 'ali.khan@richmount.ae')->first();
+        $this->actingAs($engineer);
+
+        $response = $this->get('/?period=all');
+        $response->assertOk();
+        $response->assertSee('class="lead-row', false);
+        $response->assertSee('class="act edit"', false);
+    }
+
     public function test_dashboard_pipeline_structure(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();

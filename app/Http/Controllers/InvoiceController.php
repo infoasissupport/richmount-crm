@@ -4,13 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Invoice\RecordPaymentRequest;
 use App\Http\Requests\Invoice\StoreInvoiceRequest;
+use App\Http\Requests\Invoice\UpdateInvoiceRequest;
 use App\Models\Invoice;
 use App\Models\Project;
 use App\Services\InvoiceService;
 use App\Services\PdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\View\View;
 
@@ -59,6 +59,34 @@ class InvoiceController extends Controller
         }
 
         return redirect()->back()->with('toast_success', "Payment of AED {$payment->amount} recorded.");
+    }
+
+    /**
+     * Save edits made in the project page's "Edit Tax Invoice" popup.
+     */
+    public function update(UpdateInvoiceRequest $request, Invoice $invoice): RedirectResponse|JsonResponse
+    {
+        $invoice = $this->invoiceService->updateInvoice($invoice, $request->validated(), $request->user());
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Tax Invoice {$invoice->invoice_number} updated.",
+                'invoice' => $invoice,
+            ]);
+        }
+
+        return redirect()->back()->with('toast_success', "Tax Invoice {$invoice->invoice_number} updated.");
+    }
+
+    /**
+     * Open the Tax Invoice PDF in the browser (View), rather than downloading it.
+     */
+    public function viewPdf(Invoice $invoice): Response
+    {
+        $this->authorize('view', $invoice);
+
+        return $this->pdfService->generateTaxInvoicePdf($invoice, inline: true);
     }
 
     /**

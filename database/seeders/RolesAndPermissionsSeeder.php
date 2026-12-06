@@ -97,7 +97,7 @@ class RolesAndPermissionsSeeder extends Seeder
         $engineer = Role::firstOrCreate(['name' => 'engineer', 'guard_name' => 'web']);
         $engineer->syncPermissions([
             'dashboard.view',
-            'leads.view',
+            'leads.view', 'leads.edit',
             'quotes.view', 'quotes.create', 'quotes.edit', 'quotes.submit',
             'projects.view',
             'expenses.view', 'expenses.create',

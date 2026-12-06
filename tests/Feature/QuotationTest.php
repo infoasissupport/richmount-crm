@@ -7,6 +7,8 @@ use App\Models\Lead;
 use App\Models\Quotation;
 use App\Models\QuotationAttachment;
 use App\Models\User;
+use App\Notifications\QuotationApprovedNotification;
+use App\Services\DashboardService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -697,9 +699,8 @@ class QuotationTest extends TestCase
         $builderResponse->assertOk();
         $builderResponse->assertSee('aishhhh');
         $builderResponse->assertSee('1. 50% Advance payment with confirmed Purchase Order.');
-        $builderResponse->assertSee('Company / Client:');
-        $builderResponse->assertSee('Contact Person:');
-        $builderResponse->assertSee('Phone / Email:');
+        $builderResponse->assertSee('id="pdfPreviewFrame"', false);
+        $builderResponse->assertSee(route('quotations.preview-pdf'), false);
     }
 
     public function test_quotation_terms_and_conditions_can_be_removed_and_does_not_revert_to_default(): void
@@ -756,7 +757,8 @@ class QuotationTest extends TestCase
         // Builder page should not populate textarea with default terms
         $builderResponse = $this->get("/quotations/builder?id={$quote->id}");
         $builderResponse->assertOk();
-        $builderResponse->assertDontSee('50% Advance payment with confirmed Purchase Order');
+        // (the default clauses still appear in the "Add from catalog" menu, so check the textarea itself)
+        $this->assertMatchesRegularExpression('/<textarea id="termsClauseInput"[^>]*><\/textarea>/', $builderResponse->getContent());
 
         // Document view should not render terms table
         $docResponse = $this->get(route('quotations.document', ['quotation' => $quote->id, 'mode' => 'tax']));
@@ -853,7 +855,7 @@ class QuotationTest extends TestCase
 
         $notification = $engineer->fresh()->notifications()->latest()->first();
         $this->assertNotNull($notification);
-        $this->assertEquals(\App\Notifications\QuotationApprovedNotification::class, $notification->type);
+        $this->assertEquals(QuotationApprovedNotification::class, $notification->type);
         $this->assertEquals("Quotation Approved: {$quote->quote_number}", $notification->data['title']);
         $this->assertStringContainsString($estimator->name, $notification->data['text']);
     }
@@ -880,7 +882,7 @@ class QuotationTest extends TestCase
             'grand_total' => 525,
         ]);
 
-        $kpis = collect(app(\App\Services\DashboardService::class)->getQuotationKpis($estimator, 'all'))
+        $kpis = collect(app(DashboardService::class)->getQuotationKpis($estimator, 'all'))
             ->keyBy('key');
 
         $expectedSent = Quotation::accessibleBy($estimator)->where('status', 'sent')->count();

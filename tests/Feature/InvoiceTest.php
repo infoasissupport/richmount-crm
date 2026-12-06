@@ -169,4 +169,108 @@ class InvoiceTest extends TestCase
             $payResponse->assertJson(['success' => true]);
         }
     }
+
+    public function test_tax_invoice_view_opens_the_pdf_in_the_browser(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $invoice = Invoice::firstOrFail();
+
+        $response = $this->actingAs($accountant)->get(route('invoices.view', $invoice));
+
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('inline;', $response->headers->get('content-disposition'));
+    }
+
+    public function test_accountant_sees_view_and_edit_on_project_invoices(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $invoice = Invoice::firstOrFail();
+
+        $response = $this->actingAs($accountant)->get(route('projects.show', $invoice->project_id));
+
+        $response->assertOk();
+        $response->assertSee(route('invoices.view', $invoice), false);
+        $response->assertSee('aria-label="Edit '.$invoice->invoice_number.'"', false);
+    }
+
+    public function test_accountant_can_edit_invoice_and_totals_follow_payments(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::where('status', 'inprogress')->firstOrFail();
+        $this->actingAs($superAdmin)->post("/projects/{$project->id}/invoices", [
+            'invoice_date' => '2026-10-25',
+            'due_date' => '2026-11-24',
+            'amount' => 10000.00,
+        ]);
+        $invoice = Invoice::where('project_id', $project->id)->latest('id')->firstOrFail();
+        $this->actingAs($superAdmin)->post("/invoices/{$invoice->id}/payment", [
+            'amount' => 3000.00,
+            'payment_method' => 'bank_transfer',
+        ]);
+
+        $response = $this->actingAs($accountant)->put(route('invoices.update', $invoice), [
+            'invoice_date' => '2026-10-26',
+            'due_date' => '2026-11-30',
+            'client_trn' => '100111222300003',
+            'client_address' => 'Dubai, UAE',
+            'discount_amount' => 500,
+            'vat_rate' => 0.05,
+            'payment_terms' => '30 days',
+            'items' => [
+                ['description' => 'Milestone 1', 'quantity' => 1, 'unit' => 'lump sum', 'unit_price' => 6000],
+                ['description' => 'Variation 1', 'quantity' => 2, 'unit' => 'nos', 'unit_price' => 750],
+            ],
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('toast_success');
+        $invoice->refresh();
+        $this->assertSame('2026-11-30', $invoice->due_date->toDateString());
+        $this->assertSame('100111222300003', $invoice->client_trn);
+        $this->assertSame(['Milestone 1', 'Variation 1'], $invoice->lineItems()->pluck('description')->all());
+        $this->assertSame(7500.0, (float) $invoice->subtotal);
+        $this->assertSame(7350.0, (float) $invoice->grand_total);
+        $this->assertSame(4350.0, (float) $invoice->balance_due);
+        $this->assertSame('partially_paid', $invoice->status);
+    }
+
+    public function test_invoice_total_cannot_be_edited_below_the_amount_paid(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::where('status', 'inprogress')->firstOrFail();
+        $this->actingAs($superAdmin)->post("/projects/{$project->id}/invoices", ['amount' => 10000.00]);
+        $invoice = Invoice::where('project_id', $project->id)->latest('id')->firstOrFail();
+        $this->actingAs($superAdmin)->post("/invoices/{$invoice->id}/payment", ['amount' => 8000.00, 'payment_method' => 'cash']);
+
+        $response = $this->actingAs($accountant)->put(route('invoices.update', $invoice), [
+            'invoice_date' => '2026-10-25',
+            'due_date' => '2026-11-24',
+            'vat_rate' => 0.05,
+            'items' => [['description' => 'Reduced claim', 'quantity' => 1, 'unit_price' => 5000]],
+        ]);
+
+        $response->assertSessionHasErrors(['items' => 'The new total (AED 5,250.00) is less than the AED 8,000.00 already paid.']);
+        $this->assertSame(10500.0, (float) $invoice->fresh()->grand_total);
+        $this->assertNotSame('Reduced claim', $invoice->lineItems()->value('description'));
+    }
+
+    public function test_user_without_invoice_rights_cannot_edit_invoice(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $invoice = Invoice::firstOrFail();
+        $before = (float) $invoice->grand_total;
+
+        $response = $this->actingAs($engineer)->put(route('invoices.update', $invoice), [
+            'invoice_date' => '2026-10-25',
+            'due_date' => '2026-11-24',
+            'vat_rate' => 0,
+            'items' => [['description' => 'X', 'quantity' => 1, 'unit_price' => 1]],
+        ]);
+
+        $response->assertForbidden();
+        $this->assertSame($before, (float) $invoice->fresh()->grand_total);
+    }
 }

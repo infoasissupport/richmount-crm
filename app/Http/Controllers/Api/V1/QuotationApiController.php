@@ -104,7 +104,7 @@ class QuotationApiController extends Controller
     {
         $this->authorize('update', $quotation);
 
-        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
 
         return response()->json([
             'success' => true,
@@ -207,7 +207,7 @@ class QuotationApiController extends Controller
             $quotation,
             $request->user(),
             $request->input('reason'),
-            $request->filled('engineer_id') ? (int)$request->input('engineer_id') : null
+            $request->filled('engineer_id') ? (int) $request->input('engineer_id') : null
         );
 
         return response()->json([

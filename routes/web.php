@@ -15,7 +15,9 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\PurchaseOrderController;
+use App\Http\Controllers\QuotationContactController;
 use App\Http\Controllers\QuotationController;
+use App\Http\Controllers\QuotationTemplateController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\TransferController;
@@ -77,6 +79,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/quotations/builder', [QuotationController::class, 'builder'])->name('quotations.builder');
     Route::post('/quotations/line-photos', [QuotationController::class, 'uploadLinePhoto'])->name('quotations.line-photo');
     Route::post('/quotations/attachments', [QuotationController::class, 'uploadAttachment'])->name('quotations.attachment');
+    Route::post('/quotations/preview-pdf', [QuotationController::class, 'previewPdf'])->name('quotations.preview-pdf');
+    Route::get('/quotation-templates', [QuotationTemplateController::class, 'index'])->name('quotation-templates.index');
+    Route::post('/quotation-templates', [QuotationTemplateController::class, 'store'])->name('quotation-templates.store');
+    Route::delete('/quotation-templates/{template}', [QuotationTemplateController::class, 'destroy'])->name('quotation-templates.destroy');
+    Route::get('/quotation-contacts', [QuotationContactController::class, 'index'])->name('quotation-contacts.index');
+    Route::post('/quotation-contacts', [QuotationContactController::class, 'store'])->name('quotation-contacts.store');
+    Route::delete('/quotation-contacts/{contact}', [QuotationContactController::class, 'destroy'])->name('quotation-contacts.destroy');
     Route::post('/quotations/{quotation}/autosave', [QuotationController::class, 'autosave'])->name('quotations.autosave');
     Route::post('/quotations/{quotation}/clone', [QuotationController::class, 'clone'])->name('quotations.clone');
     Route::post('/quotations/{quotation}/submit', [QuotationController::class, 'submit'])->name('quotations.submit');
@@ -110,6 +119,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/invoices', [InvoiceController::class, 'store'])->name('invoices.store');
     Route::post('/invoices/{invoice}/payment', [InvoiceController::class, 'recordPayment'])->name('invoices.payment');
     Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'downloadPdf'])->name('invoices.pdf');
+    Route::get('/invoices/{invoice}/view', [InvoiceController::class, 'viewPdf'])->name('invoices.view');
+    Route::put('/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
 
     // Phase 4: Expenses & Internal Transfers
     Route::get('/search', GlobalSearchController::class)->name('search');

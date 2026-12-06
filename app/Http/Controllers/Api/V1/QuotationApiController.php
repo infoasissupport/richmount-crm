@@ -21,8 +21,8 @@ class QuotationApiController extends Controller
 
         $quotations = Quotation::accessibleBy($request->user())
             ->with(['lead', 'branch', 'preparedBy'])
-            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
-            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->latest()
             ->paginate($request->get('per_page', 15));
 
@@ -58,7 +58,7 @@ class QuotationApiController extends Controller
     {
         $this->authorize('update', $quotation);
 
-        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
 
         return response()->json([
             'success' => true,
@@ -161,7 +161,7 @@ class QuotationApiController extends Controller
             $quotation,
             $request->user(),
             $request->input('reason'),
-            $request->filled('engineer_id') ? (int)$request->input('engineer_id') : null
+            $request->filled('engineer_id') ? (int) $request->input('engineer_id') : null
         );
 
         return response()->json([

@@ -343,9 +343,7 @@
                 </h2>
             </header>
 
-            <p class="notes" style="font-size: 12px; margin-bottom: 15px;">
-                {{ $project->description ?: 'No detailed scope notes recorded.' }}
-            </p>
+            <p class="notes" style="font-size: 12px; margin-bottom: 15px;">{{ trim((string) $project->description) ?: 'No detailed scope notes recorded.' }}</p>
 
             @if($project->completion_report)
                 <div class="dr-section" style="margin-bottom: 15px; background: #fafafa; padding: 10px; border-radius: 4px; border-left: 3px solid var(--primary);">
@@ -598,7 +596,38 @@
                                 <td class="num"><b>{{ number_format($inv->grand_total, 2) }}</b></td>
                                 <td class="num">{{ number_format($inv->balance_due, 2) }}</td>
                                 <td class="ta-c" style="display: flex; gap: 4px; justify-content: center;">
-                                    <a class="act view" href="{{ route('invoices.pdf', $inv) }}" target="_blank" title="Download Tax Invoice PDF">
+                                    <button class="act view" type="button" onclick="openInvoiceViewModal(this)" title="View Tax Invoice" aria-label="View {{ $inv->invoice_number }}"
+                                        data-number="{{ $inv->invoice_number }}"
+                                        data-view-url="{{ route('invoices.view', $inv) }}"
+                                        data-pdf-url="{{ route('invoices.pdf', $inv) }}"
+                                        data-edit-btn="invEdit{{ $inv->id }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                    </button>
+                                    @can('update', $inv)
+                                    <button class="act edit" id="invEdit{{ $inv->id }}" type="button" onclick="openInvoiceEditModal(this)" title="Edit Tax Invoice" aria-label="Edit {{ $inv->invoice_number }}"
+                                        data-invoice="{{ json_encode([
+                                            'id' => $inv->id,
+                                            'invoice_number' => $inv->invoice_number,
+                                            'invoice_date' => $inv->invoice_date?->format('Y-m-d'),
+                                            'due_date' => $inv->due_date?->format('Y-m-d'),
+                                            'client_trn' => $inv->client_trn,
+                                            'client_address' => $inv->client_address,
+                                            'discount_amount' => (float) $inv->discount_amount,
+                                            'vat_rate' => (float) $inv->vat_rate,
+                                            'payment_terms' => $inv->payment_terms,
+                                            'notes' => $inv->notes,
+                                            'paid_amount' => (float) $inv->payments->sum('amount'),
+                                            'items' => $inv->lineItems->map(fn ($li) => [
+                                                'description' => $li->description,
+                                                'quantity' => (float) $li->quantity,
+                                                'unit' => $li->unit,
+                                                'unit_price' => (float) $li->unit_price,
+                                            ])->values(),
+                                        ]) }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                                    </button>
+                                    @endcan
+                                    <a class="act" href="{{ route('invoices.pdf', $inv) }}" title="Download Tax Invoice PDF" aria-label="Download {{ $inv->invoice_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
                                     </a>
                                     @if($inv->balance_due > 0)
@@ -982,6 +1011,130 @@
     </div>
 </div>
 
+{{-- View Tax Invoice Modal: the invoice PDF on this page, with Download and (for editors) Edit --}}
+<div class="modal-wrap project-modal" id="invoiceViewModal" aria-hidden="true">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="invoiceViewTitle" style="width: min(1000px, calc(100vw - 40px)); max-width: none; height: 90vh; display: flex; flex-direction: column; overflow: hidden;">
+        <div class="modal-head">
+            <div>
+                <h3 id="invoiceViewTitle">Tax Invoice</h3>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeInvoiceViewModal()" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <div style="flex: 1; min-height: 0; background: #525659;">
+            <iframe id="invoiceViewFrame" title="Tax Invoice PDF" style="width: 100%; height: 100%; border: 0; display: block;"></iframe>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-ghost" type="button" onclick="closeInvoiceViewModal()">Close</button>
+            <a class="btn btn-ghost" id="invoiceViewDownload" href="#">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+                Download
+            </a>
+            <button class="btn btn-primary" type="button" id="invoiceViewEdit" onclick="editFromInvoiceView()" hidden>
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                Edit Invoice
+            </button>
+        </div>
+    </div>
+</div>
+
+{{-- Edit Tax Invoice Modal (filled from the row's data-invoice by openInvoiceEditModal) --}}
+<div class="modal-wrap project-modal" id="invoiceEditModal" aria-hidden="true">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="invoiceEditTitle">
+        <div class="modal-head">
+            <div>
+                <h3 id="invoiceEditTitle">Edit Tax Invoice</h3>
+                <p id="invoiceEditSub"></p>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeInvoiceEditModal()" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+
+        <form id="invoiceEditForm" method="POST" action="">
+            @csrf
+            @method('PUT')
+            <div class="modal-body">
+                @if($errors->any() && old('_invoice_edit_id'))
+                    <div class="alert alert-error" role="alert" style="margin-bottom: 12px; color: var(--red); font-size: 12.5px;">{{ $errors->first() }}</div>
+                @endif
+                <input type="hidden" name="_invoice_edit_id" id="ieId">
+                <div class="form-grid">
+                    <div class="field">
+                        <label class="label req" for="ieDate">Invoice Date</label>
+                        <input class="input" id="ieDate" name="invoice_date" type="date" required>
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="ieDue">Payment Due Date</label>
+                        <input class="input" id="ieDue" name="due_date" type="date" required>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="ieTrn">Client TRN</label>
+                        <input class="input" id="ieTrn" name="client_trn" type="text" maxlength="50" placeholder="100 ...">
+                    </div>
+                    <div class="field">
+                        <label class="label" for="ieAddress">Client Address</label>
+                        <input class="input" id="ieAddress" name="client_address" type="text" maxlength="300">
+                    </div>
+
+                    <div class="field span-2">
+                        <span class="label req">Line Items</span>
+                        <div class="table-wrap">
+                            <table class="table" style="font-size: 12px;">
+                                <thead>
+                                    <tr>
+                                        <th>Description</th>
+                                        <th class="num" style="width: 90px;">Qty</th>
+                                        <th style="width: 90px;">Unit</th>
+                                        <th class="num" style="width: 120px;">Rate (AED)</th>
+                                        <th class="num" style="width: 110px;">Amount</th>
+                                        <th style="width: 40px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ieItems"></tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-ghost btn-sm" type="button" onclick="addInvoiceEditRow()" style="margin-top: 6px; align-self: flex-start;">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                            Add line
+                        </button>
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="ieDiscount">Discount (AED)</label>
+                        <input class="input" id="ieDiscount" name="discount_amount" type="number" step="0.01" min="0" oninput="calcInvoiceEdit()">
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="ieVat">VAT</label>
+                        <select class="input" id="ieVat" name="vat_rate" onchange="calcInvoiceEdit()">
+                            <option value="0.05">5%</option>
+                            <option value="0">0% (Zero-rated)</option>
+                        </select>
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="ieTerms">Payment Terms</label>
+                        <input class="input" id="ieTerms" name="payment_terms" type="text" maxlength="500">
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="ieNotes">Remarks</label>
+                        <textarea class="textarea" id="ieNotes" name="notes" rows="2" maxlength="1000"></textarea>
+                    </div>
+                </div>
+                <p id="ieTotals" style="margin: 12px 0 0; font-size: 12.5px; text-align: right;"></p>
+            </div>
+
+            <div class="modal-foot">
+                <button class="btn btn-ghost" type="button" onclick="closeInvoiceEditModal()">Cancel</button>
+                <button class="btn btn-primary" type="submit">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                    Save Changes
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 {{-- Vendor PO Modal --}}
 <div class="modal-wrap project-modal" id="vendorPoModal" aria-hidden="true">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="vendorPoTitle">
@@ -1210,5 +1363,112 @@
     function closePaymentModal() {
         setProjectModalOpen('paymentModal', false);
     }
+
+    /* ---------- View Tax Invoice (PDF in a popup) ---------- */
+    var invoiceViewEditBtn = null;
+
+    function openInvoiceViewModal(btn) {
+        document.getElementById('invoiceViewTitle').textContent = 'Tax Invoice · ' + btn.dataset.number;
+        document.getElementById('invoiceViewFrame').src = btn.dataset.viewUrl;
+        document.getElementById('invoiceViewDownload').href = btn.dataset.pdfUrl;
+        // Edit shows only for users who have the row's Edit button
+        invoiceViewEditBtn = document.getElementById(btn.dataset.editBtn);
+        document.getElementById('invoiceViewEdit').hidden = !invoiceViewEditBtn;
+        setProjectModalOpen('invoiceViewModal', true);
+    }
+    function closeInvoiceViewModal() {
+        setProjectModalOpen('invoiceViewModal', false);
+        document.getElementById('invoiceViewFrame').src = 'about:blank';
+    }
+    function editFromInvoiceView() {
+        var btn = invoiceViewEditBtn;
+        closeInvoiceViewModal();
+        if (btn) openInvoiceEditModal(btn);
+    }
+
+    /* ---------- Edit Tax Invoice ---------- */
+    var invoiceEditPaid = 0;
+
+    function addInvoiceEditRow(item) {
+        item = item || { description: '', quantity: 1, unit: 'nos', unit_price: 0 };
+        var body = document.getElementById('ieItems');
+        var index = body.querySelectorAll('tr').length;
+        while (body.querySelector('[name="items[' + index + '][description]"]')) index++;
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td><textarea class="textarea" rows="1" required maxlength="2000" data-f="description"></textarea></td>'
+            + '<td class="num"><input class="input" type="number" step="0.01" min="0.01" required data-f="quantity"></td>'
+            + '<td><input class="input" type="text" maxlength="20" data-f="unit"></td>'
+            + '<td class="num"><input class="input" type="number" step="0.01" min="0" required data-f="unit_price"></td>'
+            + '<td class="num ie-amount"></td>'
+            + '<td><button class="act" type="button" title="Remove line" aria-label="Remove line"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button></td>';
+        tr.querySelectorAll('[data-f]').forEach(function (field) {
+            field.name = 'items[' + index + '][' + field.dataset.f + ']';
+            field.value = item[field.dataset.f] == null ? '' : item[field.dataset.f];
+            field.addEventListener('input', calcInvoiceEdit);
+        });
+        tr.querySelector('button').addEventListener('click', function () {
+            if (body.querySelectorAll('tr').length > 1) {
+                tr.remove();
+                calcInvoiceEdit();
+            }
+        });
+        body.appendChild(tr);
+        calcInvoiceEdit();
+    }
+
+    function invoiceMoney(v) {
+        return 'AED ' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    // live totals, mirroring Invoice::recalculateTotals; warns when the total would fall below what was paid
+    function calcInvoiceEdit() {
+        var subtotal = 0;
+        document.querySelectorAll('#ieItems tr').forEach(function (tr) {
+            var amount = Math.round((parseFloat(tr.querySelector('[data-f="quantity"]').value) || 0)
+                * (parseFloat(tr.querySelector('[data-f="unit_price"]').value) || 0) * 100) / 100;
+            tr.querySelector('.ie-amount').textContent = invoiceMoney(amount);
+            subtotal += amount;
+        });
+        var taxable = Math.max(0, subtotal - (parseFloat(document.getElementById('ieDiscount').value) || 0));
+        var vat = Math.round(taxable * parseFloat(document.getElementById('ieVat').value) * 100) / 100;
+        var total = taxable + vat;
+        var text = 'Subtotal ' + invoiceMoney(subtotal) + ' · VAT ' + invoiceMoney(vat) + ' · <b>Total ' + invoiceMoney(total) + '</b>';
+        if (invoiceEditPaid > 0) {
+            text += '<br>Paid ' + invoiceMoney(invoiceEditPaid) + ' · Balance ' + invoiceMoney(Math.max(0, total - invoiceEditPaid));
+            if (total + 0.001 < invoiceEditPaid) text += '<br><span style="color: var(--red);">The total cannot be less than the amount already paid.</span>';
+        }
+        document.getElementById('ieTotals').innerHTML = text;
+    }
+
+    function openInvoiceEditModal(btn) {
+        var inv = JSON.parse(btn.dataset.invoice);
+        invoiceEditPaid = inv.paid_amount || 0;
+        document.getElementById('invoiceEditTitle').textContent = 'Edit Tax Invoice · ' + inv.invoice_number;
+        document.getElementById('invoiceEditSub').textContent = invoiceEditPaid > 0 ? 'Payments recorded: ' + invoiceMoney(invoiceEditPaid) : '';
+        document.getElementById('invoiceEditForm').action = '{{ url('/invoices') }}/' + inv.id;
+        document.getElementById('ieId').value = inv.id;
+        document.getElementById('ieDate').value = inv.invoice_date || '';
+        document.getElementById('ieDue').value = inv.due_date || '';
+        document.getElementById('ieTrn').value = inv.client_trn || '';
+        document.getElementById('ieAddress').value = inv.client_address || '';
+        document.getElementById('ieDiscount').value = inv.discount_amount || '';
+        document.getElementById('ieVat').value = inv.vat_rate > 0 ? '0.05' : '0';
+        document.getElementById('ieTerms').value = inv.payment_terms || '';
+        document.getElementById('ieNotes').value = inv.notes || '';
+        document.getElementById('ieItems').innerHTML = '';
+        (inv.items.length ? inv.items : [null]).forEach(function (item) { addInvoiceEditRow(item); });
+        setProjectModalOpen('invoiceEditModal', true);
+    }
+    function closeInvoiceEditModal() {
+        setProjectModalOpen('invoiceEditModal', false);
+    }
+
+    // a rejected save comes back to the page: reopen that invoice's editor so the error is seen
+    @if($errors->any() && old('_invoice_edit_id'))
+    document.addEventListener('DOMContentLoaded', function () {
+        var btn = document.querySelector('[data-invoice*="\"id\":{{ (int) old('_invoice_edit_id') }},"]');
+        if (btn) openInvoiceEditModal(btn);
+    });
+    @endif
 </script>
 @endsection

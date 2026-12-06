@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SyncInvoiceToZohoJob;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Project;
@@ -38,7 +39,7 @@ class InvoiceService
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            if (!empty($data['items']) && is_array($data['items'])) {
+            if (! empty($data['items']) && is_array($data['items'])) {
                 foreach ($data['items'] as $index => $item) {
                     $qty = (float) ($item['quantity'] ?? 1);
                     $price = (float) ($item['unit_price'] ?? 0);
@@ -73,7 +74,7 @@ class InvoiceService
             $project->activities()->create([
                 'user_id' => $author->id,
                 'kind' => 'invoiced',
-                'text' => "Tax Invoice {$invoice->invoice_number} raised for {$invoice->grand_total} AED (" . ($isFinal ? 'Final' : 'Progress') . ")",
+                'text' => "Tax Invoice {$invoice->invoice_number} raised for {$invoice->grand_total} AED (".($isFinal ? 'Final' : 'Progress').')',
             ]);
 
             AuditService::log('created', $invoice, "Created Tax Invoice {$invoice->invoice_number} on project {$project->project_number}");
@@ -81,9 +82,57 @@ class InvoiceService
             return $invoice;
         });
 
-        ZohoService::dispatchEntitySync(\App\Jobs\SyncInvoiceToZohoJob::class, $invoice);
+        ZohoService::dispatchEntitySync(SyncInvoiceToZohoJob::class, $invoice);
 
         return $invoice;
+    }
+
+    /**
+     * Edit an invoice: header fields and the full list of line items, then recalculate totals, balance and
+     * status against the payments already recorded. The Zoho Books copy is not changed (sync only creates invoices).
+     *
+     * @param  array{invoice_date: string, due_date: string, client_trn?: ?string, client_address?: ?string, discount_amount?: ?float, vat_rate: float, payment_terms?: ?string, notes?: ?string, items: list<array{description: string, quantity: float, unit?: ?string, unit_price: float}>}  $data
+     */
+    public function updateInvoice(Invoice $invoice, array $data, User $editor): Invoice
+    {
+        DB::transaction(function () use ($invoice, $data, $editor) {
+            $invoice->update([
+                'invoice_date' => $data['invoice_date'],
+                'due_date' => $data['due_date'],
+                'client_trn' => $data['client_trn'] ?? null,
+                'client_address' => $data['client_address'] ?? null,
+                'discount_amount' => $data['discount_amount'] ?? 0,
+                'vat_rate' => $data['vat_rate'],
+                'payment_terms' => $data['payment_terms'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $invoice->lineItems()->delete();
+            foreach (array_values($data['items']) as $index => $item) {
+                $qty = (float) $item['quantity'];
+                $price = (float) $item['unit_price'];
+                $invoice->lineItems()->create([
+                    'sort_order' => $index + 1,
+                    'description' => $item['description'],
+                    'quantity' => $qty,
+                    'unit' => ($item['unit'] ?? null) ?: 'nos',
+                    'unit_price' => $price,
+                    'total_amount' => round($qty * $price, 2),
+                ]);
+            }
+
+            $invoice->recalculateTotals();
+
+            $invoice->project?->activities()->create([
+                'user_id' => $editor->id,
+                'kind' => 'invoiced',
+                'text' => "Tax Invoice {$invoice->invoice_number} edited (total {$invoice->grand_total} AED)",
+            ]);
+
+            AuditService::log('updated', $invoice, "Edited Tax Invoice {$invoice->invoice_number}");
+        });
+
+        return $invoice->fresh(['lineItems']);
     }
 
     /**
@@ -94,7 +143,7 @@ class InvoiceService
         return DB::transaction(function () use ($invoice, $data, $author) {
             $payment = $invoice->payments()->create([
                 'recorded_by_id' => $author->id,
-                'payment_reference' => $data['payment_reference'] ?? ('PAY-' . strtoupper(substr(uniqid(), -6))),
+                'payment_reference' => $data['payment_reference'] ?? ('PAY-'.strtoupper(substr(uniqid(), -6))),
                 'payment_date' => $data['payment_date'] ?? now()->toDateString(),
                 'amount' => $data['amount'],
                 'payment_method' => $data['payment_method'] ?? 'bank_transfer',

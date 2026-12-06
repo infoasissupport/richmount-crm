@@ -40,10 +40,7 @@
                 <i></i>{{ $statusLabel }}
             </span>
 
-            <button class="btn btn-ghost" type="button" onclick="openQuotePreviewModal()">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                Preview
-            </button>
+            @include('quotations.partials.pdf-buttons')
 
             @can('quotes.create')
             @if($quote)
@@ -126,10 +123,7 @@
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
                 Save Draft
             </button>
-            <button class="btn btn-ghost" type="button" onclick="openQuotePreviewModal()">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                Preview
-            </button>
+            @include('quotations.partials.pdf-buttons')
             @can('quotes.submit')
             <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
@@ -238,6 +232,12 @@
 
         <div class="q-layout">
             <div class="q-main">
+                @php
+                    // a saved quotation keeps its own values; a new one starts from the lead (Quotation::defaultsForLead)
+                    $field = fn (string $name) => old($name, $quote ? $quote->{$name} : ($builderDefaults[$name] ?? null));
+                    $currentType = old('quote_type', $quote?->resolvedType() ?? $builderDefaults['quote_type']);
+                @endphp
+
                 {{-- Customer & Project Card --}}
                 <section class="card">
                     <header class="card-head">
@@ -309,6 +309,60 @@
                             </span>
                         </label>
                     </div>
+
+                    {{-- printed in the PDF's CLIENT DETAILS / QUOTE DETAILS boxes and its PROJECT / SUBJECT line --}}
+                    <div class="form-grid three" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
+                        <label class="field">
+                            <span class="field-label">Company Name <small class="muted">(client)</small></span>
+                            <input type="text" name="client_company" maxlength="150" value="{{ $field('client_company') }}" placeholder="{{ $lead->company_name }}">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Address</span>
+                            <input type="text" name="client_address" maxlength="255" value="{{ $field('client_address') }}" placeholder="e.g. DUBAI">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">PR Number</span>
+                            <input type="text" name="pr_number" maxlength="100" value="{{ $field('pr_number') }}" placeholder="N/A">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Site Visited By</span>
+                            <input type="text" name="site_visited_by" maxlength="120" value="{{ $field('site_visited_by') }}" list="engineerNames" placeholder="Engineer name">
+                        </label>
+                        <label class="field" style="grid-column: span 2;">
+                            <span class="field-label" id="projectTitleLabel">{{ $currentType === 'simple' ? 'Subject' : 'Project Name' }}</span>
+                            <input type="text" name="project_title" maxlength="255" value="{{ $field('project_title') }}" placeholder="{{ $lead->subject }}">
+                        </label>
+                    </div>
+                    <datalist id="engineerNames">
+                        @foreach($branchEngineers as $eng)
+                            <option value="{{ $eng->name }}">
+                        @endforeach
+                    </datalist>
+                </section>
+
+                {{-- Quotation Type: decides the PDF layout; all entered data is kept when switching --}}
+                <section class="card">
+                    <header class="card-head">
+                        <h2>
+                            <span class="head-ic">
+                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-grid"/></svg>
+                            </span>
+                            Quotation Type
+                        </h2>
+                    </header>
+                    <div class="qtype-seg" role="radiogroup" aria-label="Quotation type">
+                        @foreach([
+                            'simple' => ['Simple Quotation', 'One or a few items, each photo shown in a REFERENCE row.', 'file-text'],
+                            'multiple' => ['Multiple Items Quotation', 'Several items, each with its own description and photos.', 'clipboard'],
+                            'section' => ['Section-Based Detailed', 'Items grouped under headings (PRELIMINARIES, SCOPE OF WORK…), with subtotals.', 'menu'],
+                        ] as $typeKey => [$typeLabel, $typeHint, $typeIcon])
+                            <label class="qtype-opt">
+                                <input type="radio" name="quote_type" value="{{ $typeKey }}" @checked($currentType === $typeKey) onchange="onQuoteTypeChange()">
+                                <span class="qt-ic"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $typeIcon }}"/></svg></span>
+                                <span><b>{{ $typeLabel }}</b><small>{{ $typeHint }}</small></span>
+                            </label>
+                        @endforeach
+                    </div>
                 </section>
 
                 {{-- Line Items Card --}}
@@ -363,6 +417,16 @@
                                     <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('PRELIMINARIES'); setSectionMenu(false);">
                                         <span style="color: #C00000; font-weight: 700;">PRELIMINARIES<br><small style="color: var(--muted); font-weight: normal;">Mobilization, Tarkhees approvals, Site setup</small></span>
                                     </button>
+                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('SCOPE OF WORK'); setSectionMenu(false);">
+                                        <span style="color: #C00000; font-weight: 700;">SCOPE OF WORK<br><small style="color: var(--muted); font-weight: normal;">The main works being quoted</small></span>
+                                    </button>
+                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('ADDITIONAL WORK'); setSectionMenu(false);">
+                                        <span style="color: #C00000; font-weight: 700;">ADDITIONAL WORK<br><small style="color: var(--muted); font-weight: normal;">Extra works on top of the main scope</small></span>
+                                    </button>
+                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('OPTIONAL ITEMS'); setSectionMenu(false);">
+                                        <span style="color: #C00000; font-weight: 700;">OPTIONAL ITEMS<br><small style="color: var(--muted); font-weight: normal;">Items the client may choose to add</small></span>
+                                    </button>
+                                    <div class="pop-div"></div>
                                     <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('DEMOLITION & SITE PREPARATION'); setSectionMenu(false);">
                                         <span><b>DEMOLITION &amp; SITE PREPARATION</b><br><small style="color: var(--muted);">Dismantling, clearing &amp; waste disposal</small></span>
                                     </button>
@@ -415,108 +479,35 @@
                             </thead>
                             <tbody id="itemsBody">
                                 @php
-                                    $existingItems = $quote ? $quote->lineItems : [];
+                                    $existingItems = $quote ? $quote->lineItems : collect();
                                     $itemNumber = 0;
                                 @endphp
-                                @if(count($existingItems) > 0)
-                                    @foreach($existingItems as $i => $item)
-                                        @if($item->isSection())
-                                            @include('quotations.partials.section-row', ['prefix' => "items[$i]", 'value' => $item->description])
-                                            @continue
-                                        @endif
-                                        @if($item->isSubDesc())
-                                            @include('quotations.partials.subdesc-row', ['prefix' => "items[$i]", 'value' => $item->description])
-                                            @continue
-                                        @endif
-                                        @php
-                                            $itemNumber++;
-                                            $groupRowspan = 1 + $existingItems->slice($i + 1)->takeWhile(fn ($next) => $next->isSubDesc())->count();
-                                        @endphp
-                                        <tr class="item-row">
-                                            <td class="li-no" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $itemNumber }}</td>
-                                            <td>
-                                                @include('quotations.partials.rte', ['name' => "items[$i][description]", 'value' => $item->description, 'placeholder' => 'Item specifications & scope'])
-                                                @include('quotations.partials.line-photos', ['prefix' => "items[$i]", 'photos' => $item->photos ?? []])
-                                                <div class="subdesc-add-wrap" style="margin-top: 4px;">
-                                                    <button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" title="Add a sub-description line to this item" style="font-size: 11px; padding: 2px 8px; color: var(--muted);">
-                                                        + Sub-description
-                                                    </button>
-                                                </div>
-                                            </td>
-                                            <td class="num" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">
-                                                <input class="li-in li-qty" type="number" step="any" min="0" name="items[{{ $i }}][quantity]" value="{{ (float) $item->quantity }}" oninput="calcRow(this)" required>
-                                            </td>
-                                            <td rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">
-                                                <input class="li-in li-unit" list="unitList" name="items[{{ $i }}][unit]" value="{{ $item->unit }}" placeholder="unit">
-                                            </td>
-                                            <td class="num" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">
-                                                <input class="li-in li-price" type="number" step="0.01" min="0" name="items[{{ $i }}][unit_price]" value="{{ $item->unit_price }}" oninput="calcRow(this)" required>
-                                            </td>
-                                            <td class="num li-total" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">
-                                                <b>AED {{ number_format($item->total_amount, 2) }}</b>
-                                            </td>
-                                            <td class="ta-c" style="white-space: nowrap;">
-                                                <div class="row-actions" style="display: inline-flex; gap: 3px; align-items: center; justify-content: center;">
-                                                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowUp(this)" title="Move up" aria-label="Move up">
-                                                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up"/></svg>
-                                                    </button>
-                                                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowDown(this)" title="Move down" aria-label="Move down">
-                                                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                                                    </button>
-                                                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="removeRow(this)" title="Remove item" aria-label="Remove item">
-                                                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                @else
-                                    <tr class="item-row">
-                                        <td class="li-no">1</td>
-                                        <td>
-                                            @include('quotations.partials.rte', ['name' => 'items[0][description]', 'value' => '', 'placeholder' => ''])
-                                            @include('quotations.partials.line-photos', ['prefix' => 'items[0]', 'photos' => []])
-                                            <div class="subdesc-add-wrap" style="margin-top: 4px;">
-                                                <button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" title="Add a sub-description line to this item" style="font-size: 11px; padding: 2px 8px; color: var(--muted);">
-                                                    + Sub-description
-                                                </button>
-                                            </div>
-                                        </td>
-                                        <td class="num">
-                                            <input class="li-in li-qty" type="number" step="any" min="0" name="items[0][quantity]" value="1" oninput="calcRow(this)" required>
-                                        </td>
-                                        <td>
-                                            <input class="li-in li-unit" list="unitList" name="items[0][unit]" value="" placeholder="unit">
-                                        </td>
-                                        <td class="num">
-                                            <input class="li-in li-price" type="number" step="0.01" min="0" name="items[0][unit_price]" value="0" oninput="calcRow(this)" required>
-                                        </td>
-                                        <td class="num li-total"><b>AED 0.00</b></td>
-                                        <td class="ta-c" style="white-space: nowrap;">
-                                            <div class="row-actions" style="display: inline-flex; gap: 3px; align-items: center; justify-content: center;">
-                                                <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowUp(this)" title="Move up" aria-label="Move up">
-                                                    <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up"/></svg>
-                                                </button>
-                                                <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowDown(this)" title="Move down" aria-label="Move down">
-                                                    <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                                                </button>
-                                                <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="removeRow(this)" title="Remove item" aria-label="Remove item">
-                                                    <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                @endif
+                                @forelse($existingItems as $i => $item)
+                                    @if($item->isSection())
+                                        @include('quotations.partials.section-row', ['prefix' => "items[$i]", 'value' => $item->description])
+                                        @continue
+                                    @endif
+                                    @if($item->isSubDesc())
+                                        @include('quotations.partials.subdesc-row', ['prefix' => "items[$i]", 'value' => $item->description])
+                                        @continue
+                                    @endif
+                                    @php $itemNumber++; @endphp
+                                    @include('quotations.partials.item-row', [
+                                        'prefix' => "items[$i]",
+                                        'number' => $itemNumber,
+                                        'item' => $item,
+                                        'rowspan' => 1 + $existingItems->slice($i + 1)->takeWhile(fn ($next) => $next->isSubDesc())->count(),
+                                    ])
+                                @empty
+                                    @include('quotations.partials.item-row', ['prefix' => 'items[0]', 'number' => 1, 'item' => null])
+                                @endforelse
                             </tbody>
                         </table>
                     </div>
 
-                    {{-- editor markup for rows added with "Add Line Item" (__NAME__ is replaced with the field name) --}}
-                    <template id="rteTemplate">
-                        @include('quotations.partials.rte', ['name' => '__NAME__', 'value' => '', 'placeholder' => 'Item specifications & scope'])
-                    </template>
-                    <template id="photoTemplate">
-                        @include('quotations.partials.line-photos', ['prefix' => '__PREFIX__', 'photos' => []])
+                    {{-- markup for rows added in the browser (__PREFIX__ is replaced with the row's items[N] prefix) --}}
+                    <template id="itemRowTemplate">
+                        <table><tbody>@include('quotations.partials.item-row', ['prefix' => '__PREFIX__', 'number' => '', 'item' => null])</tbody></table>
                     </template>
                     <template id="sectionTemplate">
                         <table><tbody>@include('quotations.partials.section-row', ['prefix' => '__PREFIX__', 'value' => ''])</tbody></table>
@@ -540,21 +531,18 @@
                         <span class="pv-count" id="photoViewerCount"></span>
                     </div>
 
+                    {{-- unit suggestions; any other unit can still be typed --}}
                     <datalist id="unitList">
-                        <option value="Lsm">
-                        <option value="LS">
-                        <option value="lump sum">
-                        <option value="m²">
-                        <option value="m³">
-                        <option value="m">
-                        <option value="ton">
-                        <option value="nos">
-                        <option value="set">
-                        <option value="day">
+                        @foreach(\App\Models\QuotationLineItem::UNITS as $unitOption)
+                            <option value="{{ $unitOption }}">
+                        @endforeach
                     </datalist>
 
                     <datalist id="sectionSuggestions">
                         <option value="PRELIMINARIES">
+                        <option value="SCOPE OF WORK">
+                        <option value="ADDITIONAL WORK">
+                        <option value="OPTIONAL ITEMS">
                         <option value="DEMOLITION & SITE PREPARATION">
                         <option value="CIVIL & MASONRY WORKS">
                         <option value="MEP WORKS (MECHANICAL, ELECTRICAL & PLUMBING)">
@@ -616,13 +604,106 @@
                             </div>
                             <textarea id="technicalDescriptionInput" name="technical_description" rows="3" maxlength="5000" placeholder="Method statement, execution timeline, materials grade...">{{ old('technical_description', $quote?->technical_description) }}</textarea>
                         </div>
-                        <label class="field full">
-                            <span class="field-label">Terms &amp; Conditions</span>
-                            <textarea name="terms_conditions" rows="4" maxlength="5000" placeholder="Payment milestones, validity, warranty, client obligations...">{{ old('terms_conditions', $quote ? $quote->terms_conditions : "1. 50% Advance payment with confirmed Purchase Order.\n2. 40% Progressive payment against delivery and installation.\n3. 10% Final retention upon completion and client handover.\n4. Quotation valid for 30 calendar days from issue date.") }}</textarea>
-                        </label>
+                        @include('quotations.partials.clause-field', [
+                            'kind' => 'terms',
+                            'name' => 'terms_conditions',
+                            'label' => 'Terms & Conditions',
+                            'value' => old('terms_conditions', $quote ? $quote->terms_conditions : $builderDefaults['terms_conditions']),
+                            'placeholder' => 'One condition per line: permits, site facilities, validity, retention, commencement, completion...',
+                            'standardSet' => \App\Models\Quotation::DEFAULT_TERMS,
+                            'standardLabel' => 'Standard Terms & Conditions',
+                            'standardHint' => 'Permits, site facilities, 30-day validity, commencement and completion',
+                            'catalog' => [
+                                'Permits & Site' => [
+                                    'All Permits & Approvals mentioned will be taken by Rich Mount & all others should be arranged by the Client.',
+                                    'Electricity, Storage & Water source to be provided by Client.',
+                                    'Client to provide free access to the site during working hours.',
+                                    'Authority approvals, permits and NOC fees are excluded unless stated.',
+                                ],
+                                'Validity & Price' => [
+                                    'Quotation validity up to 30 days.',
+                                    'The price mentioned in the proposal is for the whole project. Price may vary in case of part work.',
+                                    'No Retention to be withheld. All items remain the property of Rich Mount until paid in full.',
+                                    'Any work outside the quoted scope will be charged as a variation.',
+                                ],
+                                'Schedule' => [
+                                    'Commencement: Work starts immediately after getting the confirmation.',
+                                    'Project Completion Period: Immediately after all approvals and permits.',
+                                    'Project Completion Period: To be discussed.',
+                                ],
+                                'Warranty' => [
+                                    'Warranty: 1 Year Workmanship & Material Warranty.',
+                                    'Warranty does not cover misuse, accidental damage or normal wear and tear.',
+                                ],
+                            ],
+                        ])
+                        @include('quotations.partials.clause-field', [
+                            'kind' => 'payment',
+                            'name' => 'payment_terms',
+                            'label' => 'Payment Terms',
+                            'value' => old('payment_terms', $quote ? $quote->payment_terms : $builderDefaults['payment_terms']),
+                            'placeholder' => 'One payment term per line, e.g. 50% Advance against security cheque and balance after completion of work.',
+                            'standardSet' => \App\Models\Quotation::DEFAULT_PAYMENT_TERMS,
+                            'standardLabel' => 'Standard Payment Terms',
+                            'standardHint' => '50% advance, balance after completion, VAT and payee',
+                            'catalog' => [
+                                'Payment arrangement' => [
+                                    '100% Advance before starting the work.',
+                                    '50% Advance against security cheque and balance after completion of work.',
+                                    '50% Advance and balance after completion of work.',
+                                    '30 Days after completion of work.',
+                                    '50% Advance, 40% progressive against delivery and installation, 10% upon handover.',
+                                ],
+                                'Invoicing' => [
+                                    'All invoices will be charged 5% VAT as per UAE law.',
+                                    'Payment Cheque or Bank Payee to: RICH MOUNT CONTRACTING & INTERIORS L.L.C.',
+                                ],
+                            ],
+                        ])
                         <label class="field full">
                             <span class="field-label">Internal Notes (Not printed on client quotation)</span>
                             <textarea name="internal_notes" rows="2" maxlength="2000" placeholder="Cost margin notes, sub-contractor pricing...">{{ old('internal_notes', $quote?->internal_notes) }}</textarea>
+                        </label>
+                    </div>
+                </section>
+
+                {{-- Point of Contact: printed at the end of the PDF; saved contacts are shared company-wide --}}
+                <section class="card" id="pocCard">
+                    <header class="card-head">
+                        <h2>
+                            <span class="head-ic">
+                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>
+                            </span>
+                            Point of Contact
+                        </h2>
+                        <div class="head-actions">
+                            <span class="select-wrap mini">
+                                <select id="pocSaved" aria-label="Use a saved contact" onchange="usePocContact(this.value)">
+                                    <option value="">Saved contacts…</option>
+                                </select>
+                            </span>
+                            <button class="btn btn-ghost btn-sm" type="button" onclick="savePocContact()">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
+                                Save contact
+                            </button>
+                            <button class="btn btn-ghost btn-sm" type="button" id="pocDeleteBtn" onclick="deletePocContact()" hidden title="Delete the selected saved contact">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                                Delete
+                            </button>
+                        </div>
+                    </header>
+                    <div class="form-grid three">
+                        <label class="field">
+                            <span class="field-label">Engineer Name</span>
+                            <input type="text" name="poc_name" id="pocName" maxlength="120" value="{{ $field('poc_name') }}" list="engineerNames">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Position</span>
+                            <input type="text" name="poc_position" id="pocPosition" maxlength="120" value="{{ $field('poc_position') }}" placeholder="Project Engineer">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Contact Number</span>
+                            <input type="text" name="poc_phone" id="pocPhone" maxlength="40" value="{{ $field('poc_phone') }}" placeholder="+971 …">
                         </label>
                     </div>
                 </section>
@@ -706,12 +787,13 @@
 
                         <div class="sum-row">
                             <span>VAT Rate</span>
-                            <span class="select-wrap mini">
-                                <select name="vat_rate" id="taxRate" onchange="calcTotals()">
-                                    <option value="0.05" {{ (!$quote || $quote->vat_rate == 0.05) ? 'selected' : '' }}>5%</option>
-                                    <option value="0.00" {{ ($quote && $quote->vat_rate == 0.00) ? 'selected' : '' }}>0% (Zero-rated)</option>
-                                </select>
+                            @php $vatPercent = round(((float) old('vat_rate', $quote ? $quote->vat_rate : 0.05)) * 100, 2); @endphp
+                            {{-- the form sends the fraction (0.05); the visible box is in percent --}}
+                            <span class="vat-input">
+                                <input type="number" id="vatPercent" min="0" max="100" step="0.01" value="{{ $vatPercent + 0 }}" oninput="syncVatRate(); calcTotals()" aria-label="VAT rate in percent">
+                                <span>%</span>
                             </span>
+                            <input type="hidden" name="vat_rate" id="taxRate" value="{{ $vatPercent / 100 }}">
                         </div>
 
                         <div class="sum-row sub">
@@ -1226,67 +1308,45 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 </div>
 @endif
 
-{{-- Interactive Quotation Preview Modal matching prototype --}}
-<div class="modal-wrap" id="quotePreviewModal" style="display:none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.5); place-items: center; padding: 20px; overflow-y: auto;">
-    <div class="modal modal-lg" style="background: #fff; border-radius: 12px; width: min(1000px, calc(100vw - 40px)); max-width: none; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);">
-        <div class="modal-head" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid #e2e8f0;">
-            <h3 style="margin: 0; font-size: 16px; font-weight: 600;">Preview &bull; {{ $quote ? $quote->quote_number : 'QT-' . date('Y') . '-DRAFT' }}</h3>
-            <button class="icon-btn" type="button" onclick="closeQuotePreviewModal()" aria-label="Close" style="background: none; border: none; cursor: pointer; padding: 4px;">
-                <svg class="ic" style="width: 20px; height: 20px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+{{-- PDF preview: the server renders the form as it is now (saved or not) with the chosen layout and output mode --}}
+<div class="modal-wrap" id="quotePreviewModal" style="display: none;" onclick="if (event.target === this) closeQuotePreviewModal()">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="quotePreviewTitle" style="width: min(1100px, calc(100vw - 40px)); max-width: none; height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
+        <div class="modal-head">
+            <h3 id="quotePreviewTitle">Preview &bull; <span id="previewQuoteNumber">{{ $quote ? $quote->quote_number : 'New quotation (draft)' }}</span></h3>
+            <button class="icon-btn" type="button" onclick="closeQuotePreviewModal()" aria-label="Close">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
         </div>
-
-        <div class="modal-body" style="padding: 20px; overflow-y: auto; flex: 1; background: #f8fafc;">
-            {{-- Segmented Controls: sticky, so the format tabs stay at the top while the document scrolls --}}
-            <div style="display: flex; justify-content: flex-start; position: sticky; top: -20px; z-index: 2; margin: -20px -20px 4px; padding: 20px 20px 12px; background: #f8fafc;">
-                <div class="seg preview-seg" style="display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">
-                    <label style="cursor: pointer; position: relative;">
-                        <input type="radio" name="previewMode" value="tax" checked onchange="switchPreviewMode('tax')" style="position: absolute; opacity: 0;">
-                        <span id="tabTax" style="display: inline-flex; align-items: center; padding: 6px 16px; font-size: 12.5px; font-weight: 600; background: var(--primary, #A30D2D); color: #fff;">Total + Tax</span>
-                    </label>
-                    <label style="cursor: pointer; position: relative;">
-                        <input type="radio" name="previewMode" value="notax" onchange="switchPreviewMode('notax')" style="position: absolute; opacity: 0;">
-                        <span id="tabNoTax" style="display: inline-flex; align-items: center; padding: 6px 16px; font-size: 12.5px; font-weight: 500; color: #475569;">Without Tax</span>
-                    </label>
-                    <label style="cursor: pointer; position: relative;">
-                        <input type="radio" name="previewMode" value="tech" onchange="switchPreviewMode('tech')" style="position: absolute; opacity: 0;">
-                        <span id="tabTech" style="display: inline-flex; align-items: center; padding: 6px 16px; font-size: 12.5px; font-weight: 500; color: #475569;">Technical</span>
-                    </label>
+        <div class="modal-body" style="padding: 12px 16px; border-bottom: 1px solid var(--line);">
+            <div class="preview-tabs">
+                <div class="seg" role="radiogroup" aria-label="Quotation layout">
+                    @foreach(\App\Models\Quotation::TYPES as $typeKey => $typeLabel)
+                        <label><input type="radio" name="previewType" value="{{ $typeKey }}" @checked($currentType === $typeKey) onchange="onPreviewTypeChange(this.value)"><span>{{ $typeLabel }}</span></label>
+                    @endforeach
+                </div>
+                <div class="seg" role="radiogroup" aria-label="Output mode">
+                    <label><input type="radio" name="previewMode" value="tax" onchange="refreshPdfPreview()"><span>Total + Tax</span></label>
+                    <label><input type="radio" name="previewMode" value="notax" onchange="refreshPdfPreview()"><span>Without Tax</span></label>
+                    <label><input type="radio" name="previewMode" value="tech" onchange="refreshPdfPreview()"><span>Technical</span></label>
                 </div>
             </div>
-
-            {{-- Document Host --}}
-            <div id="previewDocHost" style="background: #fff; border-radius: 4px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; overflow: hidden;">
-                {{-- Content dynamically injected via renderQuoteDoc() --}}
-            </div>
         </div>
-
-        <div class="modal-foot" style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid #e2e8f0; background: #fff;">
-            <button class="btn btn-ghost" type="button" onclick="sharePreviewLink()">
-                <svg class="ic sm" style="width: 14px; height: 14px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-send"/></svg>
-                Share link
+        <div style="position: relative; flex: 1; min-height: 0;">
+            <iframe id="pdfPreviewFrame" class="pdf-frame" title="Quotation PDF preview" style="height: 100%; min-height: 0;"></iframe>
+            <div class="pdf-loading" id="pdfPreviewLoading" hidden>Rendering PDF…</div>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-ghost" type="button" onclick="downloadPdf()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+                Download PDF
             </button>
-            <a class="btn btn-ghost" href="{{ $quote ? route('quotations.pdf', $quote) : '#' }}" target="_blank" style="text-decoration: none;">
-                <svg class="ic sm" style="width: 14px; height: 14px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-download"/></svg>
-                Download
-            </a>
-            <button class="btn btn-primary" type="button" onclick="printPreviewDoc()">
-                <svg class="ic sm" style="width: 14px; height: 14px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-printer"/></svg>
-                Print
+            <button class="btn btn-primary" type="button" onclick="printPdf()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-printer"/></svg>
+                Print PDF
             </button>
         </div>
     </div>
 </div>
-
-@include('quotations.partials.document-css')
-<style>
-@media print {
-    body * { visibility: hidden !important; }
-    #quotePreviewModal, #previewDocHost, #previewDocHost * { visibility: visible !important; }
-    #quotePreviewModal { position: absolute !important; inset: 0 !important; background: transparent !important; padding: 0 !important; display: block !important; }
-    #previewDocHost { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; border: none !important; box-shadow: none !important; }
-}
-</style>
 
 <script>
     // Save Draft → submitQuoteForm(); Submit for Approval → submitQuoteForm(true): saves the form, then submits it
@@ -1334,9 +1394,16 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         });
     }
 
-    // Re-index all item fields in DOM order and update row numbers (1, 2, 3...)
+    function currentQuoteType() {
+        var checked = document.querySelector('input[name="quote_type"]:checked');
+        return checked ? checked.value : 'section';
+    }
+
+    // Re-index all item fields in DOM order and number the items (1, 2, 3...). In a section-based quotation
+    // the numbering starts again under each section heading, as the PDF prints it; description-only rows get no number.
     function reindexAndRenumber() {
         var rows = document.querySelectorAll('#itemsBody > tr');
+        var restartPerSection = currentQuoteType() === 'section';
         var itemNo = 0;
         rows.forEach(function (row, idx) {
             row.querySelectorAll('[name^="items["]').forEach(function (el) {
@@ -1345,15 +1412,18 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             var photoStrip = row.querySelector('.li-photo');
             if (photoStrip) {
                 photoStrip.dataset.prefix = 'items[' + idx + ']';
-                photoStrip.querySelectorAll('input[type="hidden"]').forEach(function (inp) {
-                    inp.name = 'items[' + idx + '][photos][]';
-                });
             }
-            // Only item-rows get a visible number; section and subdesc rows do not
+            if (row.classList.contains('section-row') && restartPerSection) {
+                itemNo = 0;
+            }
             if (row.classList.contains('item-row')) {
-                itemNo++;
                 var noEl = row.querySelector('.li-no');
-                if (noEl) noEl.textContent = itemNo;
+                if (row.dataset.kind === 'note') {
+                    if (noEl) noEl.textContent = '';
+                } else {
+                    itemNo++;
+                    if (noEl) noEl.textContent = itemNo;
+                }
             }
         });
         syncGroupRowspans();
@@ -1475,6 +1545,21 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         return blocks;
     }
 
+    // a section heading with every row under it, up to the next heading; rows above the first heading form one block
+    function sectionBlocks() {
+        var blocks = [];
+        Array.prototype.forEach.call(document.getElementById('itemsBody').children, function (row) {
+            if (row.classList.contains('section-row') || !blocks.length) {
+                blocks.push([row]);
+            } else {
+                blocks[blocks.length - 1].push(row);
+            }
+        });
+        return blocks;
+    }
+
+    // an item (with its sub-descriptions) steps over one row at a time, so it can move into the next or previous
+    // section; a section heading moves together with its items, past the whole neighbouring section
     function moveGroupRow(row, direction) {
         if (row.classList.contains('subdesc-row')) {
             var sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
@@ -1487,7 +1572,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             return;
         }
 
-        var blocks = itemBlocks();
+        var blocks = row.classList.contains('section-row') ? sectionBlocks() : itemBlocks();
         var blockIndex = blocks.findIndex(function (block) { return block[0] === row; });
         var nextIndex = blockIndex + direction;
         if (blockIndex < 0 || nextIndex < 0 || nextIndex >= blocks.length) return;
@@ -1516,7 +1601,26 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     function removeSectionRow(btn) {
         btn.closest('.section-row').remove();
         reindexAndRenumber();
+        calcTotals();
     }
+
+    // the summary's VAT box is in percent; the form sends the fraction (5 → 0.05)
+    function syncVatRate() {
+        var percent = parseFloat(document.getElementById('vatPercent').value);
+        document.getElementById('taxRate').value = isNaN(percent) ? 0 : Math.min(100, Math.max(0, percent)) / 100;
+    }
+
+    // switching the type only changes the layout: every field, row and section is kept
+    function onQuoteTypeChange() {
+        var type = currentQuoteType();
+        var label = document.getElementById('projectTitleLabel');
+        if (label) label.textContent = type === 'simple' ? 'Subject' : 'Project Name';
+        reindexAndRenumber();
+        calcTotals();
+        var previewType = document.querySelector('input[name="previewType"][value="' + type + '"]');
+        if (previewType) previewType.checked = true;
+    }
+    document.addEventListener('DOMContentLoaded', calcTotals);
 
     function setSectionMenu(open) {
         var menu = document.getElementById('sectionMenu');
@@ -1542,31 +1646,11 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 
     function addLineItemRow() {
         var tbody = document.getElementById('itemsBody');
-        var index = nextItemIndex();
-
-        var tr = document.createElement('tr');
-        tr.className = 'item-row';
-        tr.innerHTML = `
-            <td class="li-no">${tbody.querySelectorAll('.item-row').length + 1}</td>
-            <td>${document.getElementById('rteTemplate').innerHTML.replace('__NAME__', 'items[' + index + '][description]')}${document.getElementById('photoTemplate').innerHTML.replace('__PREFIX__', 'items[' + index + ']')}<div class="subdesc-add-wrap" style="margin-top:4px;"><button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" style="font-size:11px;padding:2px 8px;color:var(--muted);">+ Sub-description</button></div></td>
-            <td class="num"><input class="li-in li-qty" type="number" step="any" min="0" name="items[${index}][quantity]" value="1" oninput="calcRow(this)" required></td>
-            <td><input class="li-in li-unit" list="unitList" name="items[${index}][unit]" value="nos" placeholder="unit"></td>
-            <td class="num"><input class="li-in li-price" type="number" step="0.01" min="0" name="items[${index}][unit_price]" value="0" oninput="calcRow(this)" required></td>
-            <td class="num li-total"><b>AED 0.00</b></td>
-            <td class="ta-c" style="white-space: nowrap;">
-                <div class="row-actions" style="display: inline-flex; gap: 3px; align-items: center; justify-content: center;">
-                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowUp(this)" title="Move up" aria-label="Move up">
-                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up"/></svg>
-                    </button>
-                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowDown(this)" title="Move down" aria-label="Move down">
-                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                    </button>
-                    <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="removeRow(this)" title="Remove item" aria-label="Remove item">
-                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                    </button>
-                </div>
-            </td>
-        `;
+        var holder = document.createElement('tbody');
+        holder.innerHTML = document.getElementById('itemRowTemplate').innerHTML
+            .match(/<tr[\s\S]*<\/tr>/)[0]
+            .replace(/__PREFIX__/g, 'items[' + nextItemIndex() + ']');
+        var tr = holder.firstElementChild;
         tbody.appendChild(tr);
         reindexAndRenumber();
         rteInit(tr);
@@ -1574,11 +1658,92 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         fitItemsToThreeRows();
         var wrap = tr.closest('.items-wrap');
         if (wrap) wrap.scrollTop = wrap.scrollHeight;
+        return tr;
+    }
+
+    // "Add Line Item" on a section heading: the new row goes after the section's last row (before the next heading)
+    function addItemToSection(btn) {
+        var section = btn.closest('tr.section-row');
+        var last = section;
+        while (last.nextElementSibling && !last.nextElementSibling.classList.contains('section-row')) {
+            last = last.nextElementSibling;
+        }
+        var tr = addLineItemRow();
+        last.parentNode.insertBefore(tr, last.nextElementSibling);
+        reindexAndRenumber();
+        calcTotals();
+        tr.scrollIntoView({ block: 'nearest' });
+        var area = tr.querySelector('.rte-area');
+        if (area) area.focus();
+        return tr;
+    }
+
+    /* ---------- Row kinds: Priced / Included / Excluded / Description only ---------- */
+    // Included and Excluded rows carry no price (optionally printed as one merged cell); a description-only row has
+    // no number, qty or price at all. Switching keeps whatever was typed, so switching back restores it.
+    function applyRowKind(tr) {
+        var kind = tr.querySelector('.li-kind').value;
+        var unpriced = kind !== 'priced';
+        tr.dataset.kind = kind;
+        tr.classList.toggle('is-unpriced', unpriced);
+        tr.classList.toggle('is-note', kind === 'note');
+        tr.querySelector('.li-type').value = kind === 'note' ? 'note' : 'item';
+        tr.querySelector('.li-pricing').value = kind === 'note' ? 'priced' : kind;
+        tr.querySelector('.li-hide').hidden = kind !== 'included' && kind !== 'excluded';
+        tr.querySelector('.li-qty').disabled = kind === 'note';
+        tr.querySelector('.li-unit').disabled = kind === 'note';
+        tr.querySelector('.li-price').disabled = unpriced;
+        var override = tr.querySelector('.li-override');
+        if (override) override.hidden = unpriced;
+        var amountWrap = tr.querySelector('.li-amount-wrap');
+        if (amountWrap && unpriced) setAmountOverride(tr, false);
+        reindexAndRenumber();
+        calcRow(tr.querySelector('.li-qty'));
+    }
+
+    // approvers only: type the amount instead of Qty × Rate (the server ignores it from anyone else)
+    function setAmountOverride(tr, on) {
+        var wrap = tr.querySelector('.li-amount-wrap');
+        if (!wrap) return;
+        var amount = tr.querySelector('.li-amount');
+        wrap.hidden = !on;
+        tr.querySelector('.li-manual').value = on ? '1' : '0';
+        if (on && !amount.value) amount.value = rowCalculated(tr).toFixed(2);
+        var btn = tr.querySelector('.li-override');
+        btn.textContent = on ? 'Use Qty × Rate' : 'Override';
+        btn.title = on ? 'Use Qty × Rate again' : 'Type the amount instead of Qty × Rate';
+    }
+
+    function toggleAmountOverride(btn) {
+        var tr = btn.closest('tr');
+        var on = tr.querySelector('.li-manual').value !== '1';
+        setAmountOverride(tr, on);
+        if (on) tr.querySelector('.li-amount').select();
+        calcRow(btn);
+    }
+
+    function rowCalculated(tr) {
+        return (parseFloat(tr.querySelector('.li-qty').value) || 0) * (parseFloat(tr.querySelector('.li-price').value) || 0);
+    }
+
+    // the amount a row adds to the total: 0 for Included / Excluded / description-only rows, the typed override if set
+    function rowAmount(tr) {
+        if ((tr.dataset.kind || 'priced') !== 'priced') return 0;
+        var manual = tr.querySelector('.li-manual');
+        var typed = tr.querySelector('.li-amount');
+        if (manual && manual.value === '1' && typed && typed.value !== '') {
+            return parseFloat(typed.value) || 0;
+        }
+        return rowCalculated(tr);
+    }
+
+    function money(v) {
+        return 'AED ' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     /* ---------- Line item description editor (quotations.partials.rte) ---------- */
-    // B / text colour / background colour on the selected text; the HTML is mirrored into the hidden .li-desc field
-    // (the server keeps only bold, italic, underline and colours — App\Support\RichText)
+    // Bold, text colour, background colour and bullet / numbered lists; the HTML is mirrored into the hidden .li-desc
+    // field (the server keeps only that formatting — App\Support\RichText)
     var rteSaved = null; // last selection inside an editor, restored after a colour picker steals focus
 
     function rteEscape(s) {
@@ -1693,31 +1858,71 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         window.addEventListener('resize', fitItemsToThreeRows);
     });
 
-    /* ---------- Add from catalog ---------- */
+    /* ---------- Pop-up menus: line item catalog, scope catalog, Templates / Add from catalog on each clause box ---------- */
+    // one menu open at a time; a click outside or Escape closes it
+    function menuButtonFor(menu) {
+        return document.querySelector('[data-menu-btn="' + menu.id + '"]') || document.getElementById(menu.id.replace(/Menu$/, 'Btn'));
+    }
+    function closeMenus(except) {
+        document.querySelectorAll('#catalogMenu, #techCatalogMenu, .clause-field .catalog-menu').forEach(function (menu) {
+            if (menu === except) return;
+            menu.hidden = true;
+            var btn = menuButtonFor(menu);
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+        });
+    }
+    function toggleMenu(menu) {
+        var open = menu.hidden;
+        closeMenus(menu);
+        menu.hidden = !open;
+        var btn = menuButtonFor(menu);
+        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
     function setCatalogMenu(open) {
         var menu = document.getElementById('catalogMenu');
-        if (!menu) return;
-        menu.hidden = !open;
-        var btn = document.getElementById('catalogBtn');
-        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (menu && menu.hidden === open) toggleMenu(menu);
     }
     function toggleCatalogMenu(event) {
         event.stopPropagation();
-        setTechCatalogMenu(false);
-        setCatalogMenu(document.getElementById('catalogMenu').hidden);
+        toggleMenu(document.getElementById('catalogMenu'));
     }
     function setTechCatalogMenu(open) {
         var menu = document.getElementById('techCatalogMenu');
-        if (!menu) return;
-        menu.hidden = !open;
-        var btn = document.getElementById('techCatalogBtn');
-        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (menu && menu.hidden === open) toggleMenu(menu);
     }
     function toggleTechCatalogMenu(event) {
         event.stopPropagation();
-        setCatalogMenu(false);
-        setTechCatalogMenu(document.getElementById('techCatalogMenu').hidden);
+        toggleMenu(document.getElementById('techCatalogMenu'));
     }
+
+    function touchField(field) {
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        field.focus();
+    }
+
+    // Terms / Payment Terms: a single clause is added as the next numbered line (never twice); the standard set
+    // fills an empty box or is appended below what is there
+    function addClause(textarea, text, isFullSet) {
+        var current = textarea.value.trim();
+        if (isFullSet) {
+            textarea.value = current ? current + '\n\n' + text : text;
+        } else {
+            var lines = current ? current.split('\n') : [];
+            if (lines.some(function (line) { return line.trim() === text || line.replace(/^\s*\d+[.)]\s*/, '') === text; })) {
+                textarea.focus();
+                return;
+            }
+            var lastNumber = 0;
+            lines.forEach(function (line) {
+                var m = line.match(/^\s*(\d+)[.)]/);
+                if (m) lastNumber = parseInt(m[1], 10);
+            });
+            textarea.value = (current ? current + '\n' : '') + (lastNumber + 1) + '. ' + text;
+        }
+        touchField(textarea);
+    }
+
     function addTechCatalogItem(text) {
         var textarea = document.getElementById('technicalDescriptionInput');
         if (!textarea) return;
@@ -1725,25 +1930,15 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         if (!current) {
             textarea.value = text;
         } else {
-            if (text.indexOf('\n') === -1) {
-                textarea.value = current + '\n• ' + text;
-            } else {
-                textarea.value = current + '\n\n' + text;
-            }
+            textarea.value = current + (text.indexOf('\n') === -1 ? '\n• ' : '\n\n') + text;
         }
-        textarea.dispatchEvent(new Event('input', { bubbles: true }));
-        textarea.dispatchEvent(new Event('change', { bubbles: true }));
-        textarea.focus();
+        touchField(textarea);
     }
+
     // fills the first row with an empty description (or a new row) with the item and unit, then jumps to its price
     function addCatalogItem(desc, unit) {
         var rows = Array.prototype.slice.call(document.querySelectorAll('#itemsBody .item-row'));
-        var row = rows.find(function (r) { return !r.querySelector('.li-desc').value.trim(); });
-        if (!row) {
-            addLineItemRow();
-            rows = document.querySelectorAll('#itemsBody .item-row');
-            row = rows[rows.length - 1];
-        }
+        var row = rows.find(function (r) { return !r.querySelector('.li-desc').value.trim(); }) || addLineItemRow();
         var area = row.querySelector('.rte-area');
         area.textContent = desc;
         rteSync(area);
@@ -1752,30 +1947,220 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         if (!parseFloat(qty.value)) qty.value = 1;
         calcRow(qty);
         var price = row.querySelector('.li-price');
-        price.focus();
-        price.select();
+        if (!price.disabled) {
+            price.focus();
+            price.select();
+        }
     }
+
+    /* ---------- Saved templates (Terms & Conditions, Payment Terms), shared company-wide ---------- */
+    var quoteTemplates = @json($quoteTemplates);
+    var currentUserId = {{ (int) auth()->id() }};
+    var canManageShared = @json($canOverrideAmount);
+
+    // a saved template or contact can be deleted by its author or by an approver (as the server checks)
+    function canDeleteShared(record) {
+        return canManageShared || record.created_by_id === currentUserId;
+    }
+    var templateUrl = "{{ route('quotation-templates.store') }}";
+
+    function jsonRequest(url, method, payload) {
+        return fetch(url, {
+            method: method,
+            headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: payload ? JSON.stringify(payload) : undefined
+        }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                if (!res.ok) {
+                    var errors = data.errors ? Object.values(data.errors).flat() : [];
+                    throw new Error(errors[0] || data.message || 'The request failed. Please try again.');
+                }
+                return data;
+            });
+        });
+    }
+
+    function renderTemplateList(kind) {
+        var list = document.querySelector('[data-template-list="' + kind + '"]');
+        if (!list) return;
+        var items = quoteTemplates.filter(function (t) { return t.kind === kind; });
+        list.innerHTML = '';
+        if (!items.length) {
+            list.innerHTML = '<div class="pop-empty" style="padding: 6px 12px; font-size: 12px; color: var(--muted);">No saved templates yet</div>';
+            return;
+        }
+        items.forEach(function (tpl) {
+            var row = document.createElement('div');
+            row.className = 'tpl-item';
+            row.innerHTML = '<button type="button" class="pop-item" role="menuitem" data-template-use><span><strong></strong><br><small></small></span></button>'
+                + (canDeleteShared(tpl) ? '<button type="button" class="tpl-del" data-template-delete title="Delete template"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>' : '');
+            row.querySelector('strong').textContent = tpl.name;
+            row.querySelector('small').textContent = tpl.body.split('\n')[0].slice(0, 70);
+            row.dataset.id = tpl.id;
+            list.appendChild(row);
+        });
+    }
+
+    function textareaForKind(kind) {
+        return document.getElementById(kind + 'ClauseInput');
+    }
+
+    function useTemplate(kind, id) {
+        var tpl = quoteTemplates.find(function (t) { return String(t.id) === String(id); });
+        var textarea = textareaForKind(kind);
+        if (!tpl || !textarea) return;
+        if (textarea.value.trim() && textarea.value.trim() !== tpl.body.trim()
+            && !confirm('Replace the current text with "' + tpl.name + '"?')) {
+            return;
+        }
+        textarea.value = tpl.body;
+        touchField(textarea);
+    }
+
+    function saveTemplate(kind) {
+        var textarea = textareaForKind(kind);
+        if (!textarea || !textarea.value.trim()) {
+            alert('Type some text first, then save it as a template.');
+            return;
+        }
+        var name = prompt('Template name (saving under an existing name replaces it):');
+        if (!name || !name.trim()) return;
+        jsonRequest(templateUrl, 'POST', { kind: kind, name: name.trim(), body: textarea.value })
+            .then(function (data) {
+                quoteTemplates = quoteTemplates.filter(function (t) { return t.id !== data.template.id; });
+                quoteTemplates.push(data.template);
+                quoteTemplates.sort(function (a, b) { return a.name.localeCompare(b.name); });
+                renderTemplateList(kind);
+            })
+            .catch(function (err) { alert(err.message); });
+    }
+
+    function deleteTemplate(kind, id) {
+        var tpl = quoteTemplates.find(function (t) { return String(t.id) === String(id); });
+        if (!tpl || !confirm('Delete the template "' + tpl.name + '" for everyone?')) return;
+        jsonRequest(templateUrl + '/' + id, 'DELETE')
+            .then(function () {
+                quoteTemplates = quoteTemplates.filter(function (t) { return t.id !== tpl.id; });
+                renderTemplateList(kind);
+            })
+            .catch(function (err) { alert(err.message); });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        renderTemplateList('terms');
+        renderTemplateList('payment');
+    });
+
+    /* ---------- Point of Contact: saved contacts, shared company-wide ---------- */
+    var quoteContacts = @json($quoteContacts);
+    var contactUrl = "{{ route('quotation-contacts.store') }}";
+
+    function renderContactOptions(selectedId) {
+        var select = document.getElementById('pocSaved');
+        if (!select) return;
+        select.innerHTML = '<option value="">Saved contacts…</option>';
+        quoteContacts.forEach(function (c) {
+            var opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.name + (c.position ? ' · ' + c.position : '');
+            select.appendChild(opt);
+        });
+        select.value = selectedId ? String(selectedId) : '';
+        refreshContactDelete();
+    }
+    function refreshContactDelete() {
+        var select = document.getElementById('pocSaved');
+        var contact = quoteContacts.find(function (c) { return String(c.id) === select.value; });
+        document.getElementById('pocDeleteBtn').hidden = !(contact && canDeleteShared(contact));
+    }
+    function usePocContact(id) {
+        var contact = quoteContacts.find(function (c) { return String(c.id) === String(id); });
+        refreshContactDelete();
+        if (!contact) return;
+        document.getElementById('pocName').value = contact.name;
+        document.getElementById('pocPosition').value = contact.position || '';
+        document.getElementById('pocPhone').value = contact.phone || '';
+        touchField(document.getElementById('pocName'));
+    }
+    function savePocContact() {
+        var payload = {
+            name: document.getElementById('pocName').value.trim(),
+            position: document.getElementById('pocPosition').value.trim(),
+            phone: document.getElementById('pocPhone').value.trim()
+        };
+        if (!payload.name) {
+            alert('Enter the engineer name first.');
+            return;
+        }
+        jsonRequest(contactUrl, 'POST', payload)
+            .then(function (data) {
+                quoteContacts = quoteContacts.filter(function (c) { return c.id !== data.contact.id; });
+                quoteContacts.push(data.contact);
+                quoteContacts.sort(function (a, b) { return a.name.localeCompare(b.name); });
+                renderContactOptions(data.contact.id);
+            })
+            .catch(function (err) { alert(err.message); });
+    }
+    function deletePocContact() {
+        var select = document.getElementById('pocSaved');
+        var contact = quoteContacts.find(function (c) { return String(c.id) === select.value; });
+        if (!contact || !confirm('Delete the saved contact "' + contact.name + '" for everyone?')) return;
+        jsonRequest(contactUrl + '/' + contact.id, 'DELETE')
+            .then(function () {
+                quoteContacts = quoteContacts.filter(function (c) { return c.id !== contact.id; });
+                renderContactOptions();
+            })
+            .catch(function (err) { alert(err.message); });
+    }
+    document.addEventListener('DOMContentLoaded', function () { renderContactOptions(); });
+
     document.addEventListener('click', function (e) {
+        var menuBtn = e.target.closest('[data-menu-btn]');
+        if (menuBtn) {
+            toggleMenu(document.getElementById(menuBtn.dataset.menuBtn));
+            return;
+        }
         var item = e.target.closest('[data-catalog-desc]');
         if (item) {
-            setCatalogMenu(false);
+            closeMenus();
             addCatalogItem(item.dataset.catalogDesc, item.dataset.catalogUnit);
             return;
         }
         var techItem = e.target.closest('[data-tech-catalog]');
         if (techItem) {
-            setTechCatalogMenu(false);
+            closeMenus();
             addTechCatalogItem(techItem.dataset.techCatalog);
             return;
         }
-        if (!e.target.closest('#catalogMenu') && !e.target.closest('#catalogBtn')) setCatalogMenu(false);
-        if (!e.target.closest('#techCatalogMenu') && !e.target.closest('#techCatalogBtn')) setTechCatalogMenu(false);
+        var clause = e.target.closest('[data-clause-add]');
+        if (clause) {
+            closeMenus();
+            addClause(document.getElementById(clause.dataset.target), clause.dataset.clauseAdd, clause.dataset.clauseSet === '1');
+            return;
+        }
+        var tplSave = e.target.closest('[data-template-save]');
+        if (tplSave) {
+            closeMenus();
+            saveTemplate(tplSave.dataset.templateSave);
+            return;
+        }
+        var tplRow = e.target.closest('.tpl-item');
+        if (tplRow) {
+            var kind = tplRow.closest('[data-template-list]').dataset.templateList;
+            if (e.target.closest('[data-template-delete]')) {
+                deleteTemplate(kind, tplRow.dataset.id);
+            } else {
+                closeMenus();
+                useTemplate(kind, tplRow.dataset.id);
+            }
+            return;
+        }
+        if (!e.target.closest('.catalog-menu') && !e.target.closest('#catalogBtn') && !e.target.closest('#techCatalogBtn')) {
+            closeMenus();
+        }
     });
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            setCatalogMenu(false);
-            setTechCatalogMenu(false);
-        }
+        if (e.key === 'Escape') closeMenus();
     });
 
     /* ---------- Line item photos (quotations.partials.line-photos): up to 3, click to enlarge ---------- */
@@ -1788,6 +2173,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         add.querySelector('.ph-add-text').textContent = count ? 'Add' : 'Add photo';
     }
 
+    // same markup as quotations.partials.line-photos: thumbnail, Remove, Replace, path and caption fields
     function addPhotoThumb(strip, path, url) {
         var n = strip.querySelectorAll('.ph').length + 1;
         var ph = document.createElement('span');
@@ -1795,35 +2181,70 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         ph.innerHTML = '<img alt="Item photo ' + n + '" title="Click to enlarge" data-photo-view>'
             + '<button type="button" data-photo-remove title="Remove photo" aria-label="Remove photo ' + n + '">'
             + '<svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>'
-            + '<input type="hidden">';
+            + '<label class="ph-replace" title="Replace photo">'
+            + '<svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-image"/></svg>'
+            + '<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-photo-replace data-plain aria-label="Replace photo ' + n + '"></label>'
+            + '<input type="hidden" class="ph-path">'
+            + '<input type="text" class="ph-cap" maxlength="150" placeholder="Caption" aria-label="Caption for photo ' + n + '">';
         ph.querySelector('img').src = url;
-        var hidden = ph.querySelector('input');
+        var hidden = ph.querySelector('.ph-path');
         hidden.name = strip.dataset.prefix + '[photos][]';
         hidden.value = path;
+        ph.querySelector('.ph-cap').name = strip.dataset.prefix + '[photo_captions][]';
         strip.insertBefore(ph, strip.querySelector('.ph-add'));
         refreshPhotoAdd(strip);
+        touchField(hidden);
     }
 
-    document.addEventListener('change', function (e) {
-        var input = e.target.closest('[data-photo-input]');
-        if (!input || !input.files.length) return;
-        var strip = input.closest('.li-photo');
-        var file = input.files[0];
-        input.value = ''; // the same file can be picked again after removing it
-        if (strip.querySelectorAll('.ph').length >= MAX_LINE_PHOTOS) return;
-        if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { alert('Please choose a JPG, PNG, WebP or GIF image.'); return; }
-        if (file.size > 5 * 1024 * 1024) { alert('Photos can be up to 5 MB.'); return; }
+    function photoFileProblem(file) {
+        if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) return 'Please choose a JPG, PNG, WebP or GIF image.';
+        if (file.size > 5 * 1024 * 1024) return 'Photos can be up to 5 MB.';
+        return null;
+    }
 
-        var text = strip.querySelector('.ph-add-text');
-        text.textContent = 'Uploading…';
+    function uploadLinePhoto(file) {
         var body = new FormData();
         body.append('photo', file);
-        fetch("{{ route('quotations.line-photo') }}", {
+        return fetch("{{ route('quotations.line-photo') }}", {
             method: 'POST',
             body: body,
             headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json' }
-        })
-            .then(function (res) { return res.ok ? res.json() : Promise.reject(res); })
+        }).then(function (res) { return res.ok ? res.json() : Promise.reject(res); });
+    }
+
+    document.addEventListener('change', function (e) {
+        // Replace: uploads the new image into the same place, keeping its caption
+        var replace = e.target.closest('[data-photo-replace]');
+        if (replace && replace.files.length) {
+            var file = replace.files[0];
+            replace.value = '';
+            var problem = photoFileProblem(file);
+            if (problem) { alert(problem); return; }
+            var ph = replace.closest('.ph');
+            ph.classList.add('is-uploading');
+            uploadLinePhoto(file)
+                .then(function (data) {
+                    ph.querySelector('img').src = data.url;
+                    var path = ph.querySelector('input[type="hidden"]');
+                    path.value = data.path;
+                    touchField(path);
+                })
+                .catch(function () { alert('The photo could not be uploaded. Please try again.'); })
+                .finally(function () { ph.classList.remove('is-uploading'); });
+            return;
+        }
+
+        var input = e.target.closest('[data-photo-input]');
+        if (!input || !input.files.length) return;
+        var strip = input.closest('.li-photo');
+        var picked = input.files[0];
+        input.value = ''; // the same file can be picked again after removing it
+        if (strip.querySelectorAll('.ph').length >= MAX_LINE_PHOTOS) return;
+        var issue = photoFileProblem(picked);
+        if (issue) { alert(issue); return; }
+
+        strip.querySelector('.ph-add-text').textContent = 'Uploading…';
+        uploadLinePhoto(picked)
             .then(function (data) { addPhotoThumb(strip, data.path, data.url); })
             .catch(function () { alert('The photo could not be uploaded. Please try again.'); refreshPhotoAdd(strip); });
     });
@@ -1945,20 +2366,32 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 
     function calcRow(input) {
         var tr = input.closest('.item-row');
-        var qty = parseFloat(tr.querySelector('.li-qty').value) || 0;
-        var price = parseFloat(tr.querySelector('.li-price').value) || 0;
-        var total = qty * price;
-        tr.querySelector('.li-total b').textContent = 'AED ' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var kind = tr.dataset.kind || 'priced';
+        tr.querySelector('.li-total b').textContent = kind === 'priced'
+            ? money(rowAmount(tr))
+            : (kind === 'note' ? '—' : kind.charAt(0).toUpperCase() + kind.slice(1));
         calcTotals();
     }
 
+    // grand totals, plus each section heading's subtotal (its priced rows up to the next heading)
     function calcTotals() {
         var subtotal = 0;
-        document.querySelectorAll('.item-row').forEach(function(tr) {
-            var qty = parseFloat(tr.querySelector('.li-qty').value) || 0;
-            var price = parseFloat(tr.querySelector('.li-price').value) || 0;
-            subtotal += (qty * price);
+        var sectionCell = null, sectionSum = 0;
+        function closeSection() {
+            if (sectionCell) sectionCell.textContent = money(sectionSum);
+        }
+        document.querySelectorAll('#itemsBody > tr').forEach(function (tr) {
+            if (tr.classList.contains('section-row')) {
+                closeSection();
+                sectionCell = tr.querySelector('.sec-subtotal b');
+                sectionSum = 0;
+            } else if (tr.classList.contains('item-row')) {
+                var amount = rowAmount(tr);
+                subtotal += amount;
+                sectionSum += amount;
+            }
         });
+        closeSection();
 
         var discVal = parseFloat(document.getElementById('discountValue').value) || 0;
         var discType = document.getElementById('discountType').value;
@@ -1970,7 +2403,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         }
 
         var taxable = Math.max(0, subtotal - discountAmount);
-        var vatRate = parseFloat(document.getElementById('taxRate').value) || 0.05;
+        var vatRate = parseFloat(document.getElementById('taxRate').value) || 0;
         var vatAmount = taxable * vatRate;
         var grandTotal = taxable + vatAmount;
 
@@ -2259,15 +2692,80 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         });
     }
 
-    /* ---------- Interactive Quotation Preview Modal ---------- */
-    var currentPreviewMode = 'tax';
+    /* ---------- PDF preview / download / print (QuotationController::previewPdf) ---------- */
+    // the server renders the form exactly as it is on screen, saved or not, so the preview follows every edit
+    var previewUrl = "{{ route('quotations.preview-pdf') }}";
+    var previewObjectUrl = null;
+    var previewRequest = 0;
+
+    function previewFormData(download) {
+        var form = document.getElementById('quoteMainForm');
+        var data = new FormData(form);
+        data.delete('_method');
+        data.delete('submit_for_approval');
+        var savedId = typeof currentQuoteId !== 'undefined' ? currentQuoteId : {{ $quote ? $quote->id : 'null' }};
+        if (savedId) {
+            data.set('quotation_id', savedId);
+            data.delete('lead_id');
+        } else {
+            data.set('lead_id', '{{ $lead->id }}');
+        }
+        var type = document.querySelector('input[name="previewType"]:checked');
+        if (type) data.set('quote_type', type.value);
+        var mode = document.querySelector('input[name="previewMode"]:checked');
+        data.set('preview_output', mode ? mode.value : document.getElementById('outputType').value);
+        if (download) data.set('download', '1');
+        return data;
+    }
+
+    function fetchPdf(download) {
+        return fetch(previewUrl, {
+            method: 'POST',
+            body: previewFormData(download),
+            headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/pdf, application/json' }
+        }).then(function (res) {
+            if (res.ok) return res.blob();
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                var errors = data.errors ? Object.values(data.errors).flat() : [];
+                throw new Error(errors[0] || data.message || 'The PDF could not be created.');
+            });
+        });
+    }
+
+    // loads the PDF into the preview; resolves once the viewer has it (Print waits for this)
+    function refreshPdfPreview() {
+        var ticket = ++previewRequest;
+        var loading = document.getElementById('pdfPreviewLoading');
+        var frame = document.getElementById('pdfPreviewFrame');
+        loading.hidden = false;
+        loading.textContent = 'Rendering PDF…';
+        return fetchPdf(false)
+            .then(function (blob) {
+                if (ticket !== previewRequest) return;
+                if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+                previewObjectUrl = URL.createObjectURL(blob);
+                return new Promise(function (resolve) {
+                    frame.onload = function () { resolve(); };
+                    frame.src = previewObjectUrl;
+                    loading.hidden = true;
+                });
+            })
+            .catch(function (err) {
+                if (ticket !== previewRequest) return;
+                loading.textContent = err.message;
+            });
+    }
 
     function openQuotePreviewModal() {
         var m = document.getElementById('quotePreviewModal');
-        if (m) {
-            m.style.display = 'grid';
-            renderQuoteDoc(currentPreviewMode);
-        }
+        if (!m) return Promise.resolve();
+        // the preview starts from the quotation's own type and output mode
+        var type = document.querySelector('input[name="previewType"][value="' + currentQuoteType() + '"]');
+        if (type) type.checked = true;
+        var mode = document.querySelector('input[name="previewMode"][value="' + document.getElementById('outputType').value + '"]');
+        if (mode) mode.checked = true;
+        m.style.display = 'grid';
+        return refreshPdfPreview();
     }
 
     function closeQuotePreviewModal() {
@@ -2275,258 +2773,42 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         if (m) m.style.display = 'none';
     }
 
-    function switchPreviewMode(mode) {
-        currentPreviewMode = mode;
-        var tabTax = document.getElementById('tabTax');
-        var tabNoTax = document.getElementById('tabNoTax');
-        var tabTech = document.getElementById('tabTech');
-
-        var activeBg = 'var(--primary, #A30D2D)';
-        var inactiveBg = 'transparent';
-        var activeCol = '#fff';
-        var inactiveCol = '#475569';
-
-        if (tabTax) {
-            tabTax.style.background = mode === 'tax' ? activeBg : inactiveBg;
-            tabTax.style.color = mode === 'tax' ? activeCol : inactiveCol;
-            tabTax.style.fontWeight = mode === 'tax' ? '600' : '500';
+    // a layout tab in the preview also switches the quotation's own type (nothing entered is lost)
+    function onPreviewTypeChange(type) {
+        var main = document.querySelector('input[name="quote_type"][value="' + type + '"]');
+        if (main && !main.checked) {
+            main.checked = true;
+            main.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        if (tabNoTax) {
-            tabNoTax.style.background = mode === 'notax' ? activeBg : inactiveBg;
-            tabNoTax.style.color = mode === 'notax' ? activeCol : inactiveCol;
-            tabNoTax.style.fontWeight = mode === 'notax' ? '600' : '500';
-        }
-        if (tabTech) {
-            tabTech.style.background = mode === 'tech' ? activeBg : inactiveBg;
-            tabTech.style.color = mode === 'tech' ? activeCol : inactiveCol;
-            tabTech.style.fontWeight = mode === 'tech' ? '600' : '500';
-        }
-
-        renderQuoteDoc(mode);
+        refreshPdfPreview();
     }
 
-    function numFmt(v) {
-        return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    function downloadPdf() {
+        fetchPdf(true)
+            .then(function (blob) {
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                var number = document.getElementById('qLeadQuoteNumber').textContent.trim();
+                link.download = 'Quotation_' + (/[0-9]/.test(number) ? number.replace(/[^A-Za-z0-9-]+/g, '_') : 'draft') + '.pdf';
+                document.body.appendChild(link);
+                link.click();
+                setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+            })
+            .catch(function (err) { alert(err.message); });
     }
 
-    var ONES = ['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'];
-    var TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
-    function words(n) {
-        if (n < 20) return ONES[n];
-        if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '');
-        if (n < 1000) return ONES[Math.floor(n / 100)] + ' HUNDRED' + (n % 100 ? ' AND ' + words(n % 100) : '');
-        var scales = [[1e9, 'BILLION'], [1e6, 'MILLION'], [1e3, 'THOUSAND']];
-        for (var i = 0; i < scales.length; i++) {
-            var v = scales[i][0], w = scales[i][1];
-            if (n >= v) return words(Math.floor(n / v)) + ' ' + w + (n % v ? (n % v < 100 ? ' AND ' : ' ') + words(n % v) : '');
-        }
-        return '';
-    }
-    function amountWords(amt) {
-        var fils = Math.round(amt * 100) % 100;
-        var aed = Math.floor(Math.round(amt * 100) / 100);
-        return 'UAE DIRHAMS ' + (aed ? words(aed) : 'ZERO') + (fils ? ' AND ' + words(fils) + ' FILS' : '') + ' ONLY';
-    }
-
-    function renderQuoteDoc(mode) {
-        var host = document.getElementById('previewDocHost');
-        if (!host) return;
-
-        var priced = mode !== 'tech';
-        var rowsHtml = '';
-        var subtotal = 0;
-
-        var itemRows = document.querySelectorAll('#itemsBody .item-row');
-        var itemNo = 0;
-        // A priced row and its following sub-descriptions form one item group.
-        document.querySelectorAll('#itemsBody > tr').forEach(function(row) {
-            if (row.classList.contains('section-row')) {
-                var title = row.querySelector('.li-section').value.trim();
-                if (title) rowsHtml += `<tr class="sect"><td colspan="${priced ? 6 : 4}">${rteEscape(title)}</td></tr>`;
-                return;
+    function printPdf() {
+        var modal = document.getElementById('quotePreviewModal');
+        var ready = modal.style.display === 'grid' && previewObjectUrl ? Promise.resolve() : openQuotePreviewModal();
+        ready.then(function () {
+            var frame = document.getElementById('pdfPreviewFrame');
+            try {
+                frame.contentWindow.focus();
+                frame.contentWindow.print();
+            } catch (e) {
+                window.open(previewObjectUrl, '_blank'); // viewers that block printing from the page: print from the tab
             }
-            if (!row.classList.contains('item-row')) return;
-            var idx = itemNo++;
-            var desc = row.querySelector('.li-desc') ? row.querySelector('.li-desc').value.trim() : '';
-            var qty = parseFloat(row.querySelector('.li-qty') ? row.querySelector('.li-qty').value : 0) || 0;
-            var unit = row.querySelector('.li-unit') ? row.querySelector('.li-unit').value : 'nos';
-            var price = parseFloat(row.querySelector('.li-price') ? row.querySelector('.li-price').value : 0) || 0;
-            var lineTot = qty * price;
-            subtotal += lineTot;
-            var groupRows = groupRowsFor(row);
-            var rowspan = groupRows.length;
-            // the row's photos (thumbnails already uploaded) show under the description, as in the document
-            var photos = Array.prototype.map.call(row.querySelectorAll('.li-photo img[data-photo-view]'), function (img) {
-                return '<img src="' + img.src + '" alt="Item ' + (idx + 1) + ' image">';
-            }).join('');
-            var priceCells = priced
-                ? `<td class="c" rowspan="${rowspan}" style="vertical-align: middle;">${price ? numFmt(price) : '0.00'}</td><td class="r" rowspan="${rowspan}" style="vertical-align: middle;">${numFmt(lineTot)}</td>`
-                : '';
-
-            rowsHtml += `<tr>
-                <td class="c" rowspan="${rowspan}" style="vertical-align: middle;">${idx + 1}</td>
-                <td class="d">${desc || 'Item ' + (idx + 1)}${photos ? '<div class="qd-photos">' + photos + '</div>' : ''}</td>
-                <td class="c" rowspan="${rowspan}" style="vertical-align: middle;">${qty}</td>
-                <td class="c" rowspan="${rowspan}" style="vertical-align: middle;">${rteEscape(unit)}</td>
-                ${priceCells}
-            </tr>`;
-            groupRows.slice(1).forEach(function (subdescRow) {
-                var subdesc = subdescRow.querySelector('.li-desc') ? subdescRow.querySelector('.li-desc').value.trim() : '';
-                rowsHtml += `<tr><td class="d">${subdesc}</td></tr>`;
-            });
         });
-
-        if (!itemRows.length) {
-            rowsHtml = `<tr><td colspan="${priced ? 6 : 4}" class="c" style="padding: 16px;">No line items added yet.</td></tr>`;
-        }
-
-        var discVal = parseFloat(document.getElementById('discountValue') ? document.getElementById('discountValue').value : 0) || 0;
-        var discType = document.getElementById('discountType') ? document.getElementById('discountType').value : 'fixed';
-        var discountAmount = (discType === 'pct') ? (subtotal * (discVal / 100)) : Math.min(subtotal, discVal);
-        var taxable = Math.max(0, subtotal - discountAmount);
-        var vatRate = parseFloat(document.getElementById('taxRate') ? document.getElementById('taxRate').value : 0.05) || 0.05;
-        var vatAmount = taxable * vatRate;
-        var grandTotal = taxable + vatAmount;
-        var effectiveTotal = mode === 'tax' ? grandTotal : taxable;
-
-        var sumRow = function(label, val, cls) {
-            return `<tr class="${cls || 'sum'}"><td colspan="4" style="text-align:right">${label}</td><td class="c">AED</td><td class="r">${val}</td></tr>`;
-        };
-
-        var totalsHtml = '';
-        if (priced) {
-            if (discountAmount > 0 || mode === 'tax') {
-                totalsHtml += sumRow('SUB TOTAL', numFmt(subtotal));
-            }
-            if (discountAmount > 0) {
-                totalsHtml += sumRow('DISCOUNT', '− ' + numFmt(discountAmount));
-            }
-            if (mode === 'tax') {
-                totalsHtml += sumRow('VAT ' + Math.round(vatRate * 100) + '%', numFmt(vatAmount));
-            }
-            totalsHtml += sumRow(mode === 'tax' ? 'TOTAL AMOUNT (INCL. VAT)' : 'TOTAL AMOUNT', numFmt(effectiveTotal), 'grand');
-            totalsHtml += `<tr class="words"><td colspan="6">${amountWords(effectiveTotal)}</td></tr>`;
-        }
-
-        var qDateInput = document.querySelector('input[name="quote_date"]');
-        var qDateRaw = qDateInput ? qDateInput.value : '{{ $quote?->quote_date?->format("Y-m-d") ?? date("Y-m-d") }}';
-        var qDate = qDateRaw;
-        try {
-            var parts = qDateRaw.split('-');
-            if (parts.length === 3) {
-                var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-                qDate = parts[2] + ' ' + (months[parseInt(parts[1], 10) - 1] || parts[1]) + ' ' + parts[0];
-            }
-        } catch(e) {}
-
-        var quoteNum = '{{ $quote ? $quote->quote_number : "QT-" . date("Y") . "-DRAFT" }}';
-        var clientName = '{{ addslashes($lead->company_name ?: ($lead->customer_name ?: "—")) }}';
-        var contactPerson = '{{ addslashes($lead->contact_person ?: ($lead->customer_name ?: "—")) }}';
-        var contactInfo = '{{ addslashes($lead->phone ? $lead->phone . ($lead->email ? " • " . $lead->email : "") : ($lead->email ?: "—")) }}';
-        var prNum = '{{ addslashes($lead->rfq_number ?: "N/A") }}';
-        var validityDays = '{{ $quote->validity_days ?? 30 }} Days';
-        var engineerName = '{{ addslashes(strtoupper($lead->assignedEngineer?->name ?? "—")) }}';
-        var engineerEmail = '{{ addslashes($lead->assignedEngineer?->email ?? "engineer@richmount.ae") }}';
-        var subject = '{{ addslashes($lead->subject) }}';
-
-        var termsEl = document.querySelector('textarea[name="terms_conditions"]') || document.querySelector('textarea[name="terms_and_conditions"]');
-        var termsVal = termsEl ? termsEl.value.trim() : @json($quote ? ($quote->terms_conditions ?? '') : "1. 50% Advance payment with confirmed Purchase Order.\n2. 40% Progressive payment against delivery and installation.\n3. 10% Final retention upon completion and client handover.\n4. Quotation valid for 30 calendar days from issue date.");
-
-        var techDescEl = document.querySelector('textarea[name="technical_description"]');
-        var techDescVal = techDescEl ? techDescEl.value.trim() : @json($quote?->technical_description ?? '');
-
-        var html = `
-            <div class="qdoc">
-                <div class="qd-head">
-                    <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount Contracting &amp; Interiors">
-                    <div class="qd-co">
-                        <div class="ar">ريتش ماونت للمقاولات والداخلية ذ م م</div>
-                        <div class="en">Rich Mount Contracting &amp; Interiors L.L.C</div>
-                        <small>Tel: 042950285 | PO Box 97921 | Dubai, UAE</small>
-                        <small>www.rich-mounts.com | info@rich-mounts.com</small>
-                    </div>
-                </div>
-
-                <div class="qd-title">${mode === 'tech' ? 'TECHNICAL QUOTATION' : 'QUOTATION'}</div>
-
-                <table class="qd-info">
-                    <tr><th colspan="2">CLIENT DETAILS:</th><th colspan="2">QUOTE DETAILS:</th></tr>
-                    <tr><td class="k">Company / Client:</td><td>${clientName}</td><td class="k">Date:</td><td>${qDate}</td></tr>
-                    <tr><td class="k">Contact Person:</td><td>${contactPerson}</td><td class="k">Quote Number:</td><td>${quoteNum}</td></tr>
-                    <tr><td class="k">Phone / Email:</td><td>${contactInfo}</td><td class="k">Validity:</td><td>${validityDays}</td></tr>
-                    <tr><td class="k">PR / RFQ Number:</td><td>${prNum}</td><td class="k">Site Visited By:</td><td>${engineerName}</td></tr>
-                </table>
-
-                <div class="qd-proj">PROJECT: ${subject}</div>
-
-                <table class="qd-items">
-                    <thead>
-                        <tr>
-                            <th>Sl. No.</th>
-                            <th>Description</th>
-                            <th>Qty</th>
-                            <th>Unit</th>
-                            ${priced ? '<th>Rate</th><th>Price</th>' : ''}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${rowsHtml}
-                        ${totalsHtml}
-                    </tbody>
-                </table>
-
-                ${techDescVal ? `
-                <table class="qd-box">
-                    <tr><th>TECHNICAL DESCRIPTION &amp; SCOPE OF WORK:</th></tr>
-                    <tr><td><p>${rteEscape(techDescVal)}</p></td></tr>
-                </table>
-                ` : ''}
-
-                ${termsVal ? `
-                <table class="qd-box">
-                    <tr><th>TERMS AND CONDITIONS:</th></tr>
-                    <tr><td><p>${rteEscape(termsVal)}</p></td></tr>
-                </table>
-                ` : ''}
-
-                ${priced ? `
-                <table class="qd-box">
-                    <tr><th>PAYMENT TERMS:</th></tr>
-                    <tr>
-                        <td>
-                            <p><span class="red">1. 50% Advance against security cheque and balance after completion of work.</span><br>2. All invoices will be charged ${Math.round(vatRate * 100)}% VAT as per UAE law.<br>3. Payment Cheque or Bank Payee to: <b>RICH MOUNT CONTRACTING &amp; INTERIORS L.L.C.</b></p>
-                        </td>
-                    </tr>
-                </table>
-                ` : ''}
-
-                <table class="qd-box">
-                    <tr><th colspan="2">POINT OF CONTACT</th></tr>
-                    <tr><td class="k">Engineer Name:</td><td>${engineerName}</td></tr>
-                    <tr><td class="k">Position:</td><td>Project Engineer</td></tr>
-                    <tr><td class="k">Email:</td><td>${engineerEmail}</td></tr>
-                </table>
-
-                <div class="qd-foot">Office No. 05, Al Wasl Building, Street 47, Al Khor 2. Dubai UAE</div>
-            </div>
-        `;
-
-        host.innerHTML = html;
-    }
-
-    function printPreviewDoc() {
-        window.print();
-    }
-
-    function sharePreviewLink() {
-        var url = window.location.href.split('#')[0];
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(url).then(function() {
-                alert('Quotation link copied to clipboard!');
-            });
-        } else {
-            prompt('Copy quotation link:', url);
-        }
     }
 
     // Auto-open preview modal if requested in URL parameter (?preview=1)

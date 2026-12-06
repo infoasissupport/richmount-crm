@@ -14,7 +14,7 @@ class InvoicePolicy
 
     public function view(User $user, Invoice $invoice): bool
     {
-        if (!$user->can('invoices.view')) {
+        if (! $user->can('invoices.view')) {
             return false;
         }
 
@@ -28,6 +28,14 @@ class InvoicePolicy
     public function create(User $user): bool
     {
         return $user->can('invoices.create');
+    }
+
+    /**
+     * Edit an invoice: anyone who can raise invoices, on an invoice they can see.
+     */
+    public function update(User $user, Invoice $invoice): bool
+    {
+        return $user->can('invoices.create') && $this->view($user, $invoice);
     }
 
     public function pay(User $user, Invoice $invoice): bool

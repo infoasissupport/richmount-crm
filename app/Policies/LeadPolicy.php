@@ -33,9 +33,10 @@ class LeadPolicy
             if ($user->isEngineer()) {
                 return $lead->assigned_engineer_id === $user->id
                     && $lead->status !== 'Closed'
-                    && !in_array($lead->stage, ['sent', 'awarded']);
+                    && ! in_array($lead->stage, ['sent', 'awarded']);
             }
         }
+
         return false;
     }
 
@@ -46,7 +47,7 @@ class LeadPolicy
 
     public function update(User $user, Lead $lead): bool
     {
-        if (!$user->can('leads.edit')) {
+        if (! $user->can('leads.edit')) {
             return false;
         }
 
@@ -54,7 +55,7 @@ class LeadPolicy
             return true;
         }
 
-        if ($user->isEstimation()) {
+        if ($user->isEstimation() || $user->isEngineer()) {
             return $user->canAccessBranch($lead->branch_id);
         }
 
@@ -63,7 +64,7 @@ class LeadPolicy
 
     public function assign(User $user, Lead $lead): bool
     {
-        if (!$user->can('leads.assign')) {
+        if (! $user->can('leads.assign')) {
             return false;
         }
 
@@ -80,7 +81,7 @@ class LeadPolicy
 
     public function delete(User $user, Lead $lead): bool
     {
-        if (!$user->can('leads.delete') || $lead->quotations()->count() > 0) {
+        if (! $user->can('leads.delete') || $lead->quotations()->count() > 0) {
             return false;
         }
 

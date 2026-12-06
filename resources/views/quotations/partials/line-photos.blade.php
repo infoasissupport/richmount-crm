@@ -1,9 +1,13 @@
 {{--
-    Line item photo strip (up to 3): thumbnails (click to enlarge) + "Add photo". Photos upload right away
-    (quotations.line-photo); each keeps a hidden {prefix}[photos][] field so Save and autosave carry it.
-    Needs: $prefix (e.g. items[0]), $photos (array of public-disk paths). Behaviour: builder script.
+    Line item photo strip (up to 3): thumbnails (click to enlarge) with an optional caption, Replace and Remove,
+    + "Add photo". Photos upload right away (quotations.line-photo); each keeps a hidden {prefix}[photos][] field
+    and a {prefix}[photo_captions][] field so Save and autosave carry them.
+    Needs: $prefix (e.g. items[0]), $photos (array of public-disk paths), optional $captions. Behaviour: builder script.
 --}}
-@php $photos = array_values($photos ?? []); @endphp
+@php
+    $photos = array_values($photos ?? []);
+    $captions = array_values($captions ?? []);
+@endphp
 <div class="li-photo" data-prefix="{{ $prefix }}">
     @foreach($photos as $n => $path)
         <span class="ph">
@@ -11,7 +15,12 @@
             <button type="button" data-photo-remove title="Remove photo" aria-label="Remove photo {{ $n + 1 }}">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
+            <label class="ph-replace" title="Replace photo">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-image"/></svg>
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-photo-replace data-plain aria-label="Replace photo {{ $n + 1 }}">
+            </label>
             <input type="hidden" name="{{ $prefix }}[photos][]" value="{{ $path }}">
+            <input type="text" class="ph-cap" name="{{ $prefix }}[photo_captions][]" value="{{ $captions[$n] ?? '' }}" maxlength="150" placeholder="Caption" aria-label="Caption for photo {{ $n + 1 }}">
         </span>
     @endforeach
     <label class="ph-add" title="Add up to 3 photos" @if(count($photos) >= 3) hidden @endif>

@@ -59,6 +59,10 @@
         </ol>
     </section>
 
+    @php
+        $hideLinkedQuotations = auth()->user()->isEngineer() || auth()->user()->isSuperAdmin();
+    @endphp
+
     {{-- Details Grid --}}
     <div class="detail-grid">
         <section class="card">
@@ -96,6 +100,7 @@
             </dl>
         </section>
 
+        <div class="detail-stack">
         <section class="card">
             <header class="card-head">
                 <h2>
@@ -113,9 +118,7 @@
 
             <div class="dr-section" >
                 <h5>Notes &amp; Scope Requirements</h5>
-                <p class="notes" style="background:#fafafa; border:1px solid #eee; padding:10px; border-radius:4px; font-size:12px;">
-                    {{ $lead->notes ?: 'No additional notes provided.' }}
-                </p>
+                <p class="notes" style="background:#fafafa; border:1px solid #eee; padding:10px; border-radius:4px; font-size:12px;">{{ trim((string) $lead->notes) ?: 'No additional notes provided.' }}</p>
             </div>
 
             <div class="dr-section" >
@@ -133,9 +136,16 @@
                 </ul>
             </div>
         </section>
+
+        @if($hideLinkedQuotations)
+            @include('leads.partials.activity-timeline')
+        @endif
+        </div>
     </div>
 
-    {{-- Quotations & Timeline Grid (quotations table gets the wider column) --}}
+    {{-- Quotations & Timeline Grid (quotations table gets the wider column). Not shown to project engineers and
+         super admins: they get no Linked Quotations, and their timeline sits under Contact & Documents instead. --}}
+    @unless($hideLinkedQuotations)
     <div class="detail-grid wide-first">
         <section class="card">
             <header class="card-head recent-head">
@@ -240,30 +250,9 @@
             </div>
         </section>
 
-        <section class="card">
-            <header class="card-head">
-                <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                    </span>
-                    Activity Timeline
-                </h2>
-            </header>
-            <ul class="events">
-                @forelse($lead->activities as $act)
-                    <li class="ev">
-                        <span class="ev-dot"></span>
-                        <div>
-                            <strong>{{ $act->text }}</strong>
-                            <small><time data-local-dt="dot" datetime="{{ $act->created_at->toIso8601String() }}">{{ $act->created_at->format('d M Y · h:i A') }}</time> &bull; {{ $act->user?->name ?? 'System' }}</small>
-                        </div>
-                    </li>
-                @empty
-                    <li class="empty-state">No timeline activity logged.</li>
-                @endforelse
-            </ul>
-        </section>
+        @include('leads.partials.activity-timeline')
     </div>
+    @endunless
 </div>
 
 {{-- Edit Lead: the same popup as Lead Management and the dashboard --}}

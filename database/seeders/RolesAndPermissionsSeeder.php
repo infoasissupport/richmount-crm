@@ -101,7 +101,6 @@ class RolesAndPermissionsSeeder extends Seeder
             'quotes.view', 'quotes.create', 'quotes.edit', 'quotes.submit',
             'projects.view',
             'expenses.view', 'expenses.create',
-            'payments.create',
             'transfers.view', 'transfers.create',
             'reports.view', 'reports.export',
         ]);
@@ -113,6 +112,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'quotes.view',
             'projects.view', 'projects.create', 'projects.open', 'projects.edit',
             'expenses.view', 'expenses.approve',
+            'payments.create',
             'transfers.view', 'transfers.create', 'transfers.edit', 'transfers.approve',
             'transactions.view', 'transactions.approve',
             'invoices.view', 'invoices.create', 'invoices.submit',

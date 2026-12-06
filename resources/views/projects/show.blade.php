@@ -112,14 +112,12 @@
         @endcan
         @endif
 
-        {{-- Customer Payment Received on Site --}}
-        @if(in_array($project->status, ['open', 'inprogress', 'completed']))
-        @can('payments.create')
+        {{-- Customer Payment Received (Accountant / Super Admin only) --}}
+        @if(in_array($project->status, ['open', 'inprogress', 'completed']) && (auth()->user()->isAccountant() || auth()->user()->isSuperAdmin()))
         <button class="btn btn-ghost" type="button" onclick="openCustomerPaymentModal()">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
             Customer Payment
         </button>
-        @endcan
         @endif
 
         @if($project->status === 'inprogress')
@@ -630,13 +628,11 @@
                                     <a class="act" href="{{ route('invoices.pdf', $inv) }}" title="Download Tax Invoice PDF" aria-label="Download {{ $inv->invoice_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
                                     </a>
-                                    @if($inv->balance_due > 0)
-                                        @can('payments.create')
+                                    @can('pay', $inv)
                                         <button class="btn btn-soft btn-sm" type="button" onclick="openPaymentModal({{ json_encode($inv) }})" title="Record Payment">
                                             Pay
                                         </button>
-                                        @endcan
-                                    @endif
+                                    @endcan
                                 </td>
                             </tr>
                         @empty

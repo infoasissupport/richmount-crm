@@ -8,7 +8,9 @@ class RecordPaymentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('payments.create') ?? false;
+        $user = $this->user();
+
+        return $user !== null && ($user->isAccountant() || $user->isSuperAdmin());
     }
 
     public function rules(): array

@@ -40,6 +40,6 @@ class InvoicePolicy
 
     public function pay(User $user, Invoice $invoice): bool
     {
-        return $user->can('payments.create') && $invoice->balance_due > 0;
+        return ($user->isAccountant() || $user->isSuperAdmin()) && $invoice->balance_due > 0;
     }
 }

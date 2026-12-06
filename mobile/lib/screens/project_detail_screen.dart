@@ -345,7 +345,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                                           icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
                                           label: const Text('PDF'),
                                         ),
-                                        if (widget.auth.can('payments.create') && inv['status'] != 'paid') ...[
+                                        if ((widget.auth.role == 'accountant' || widget.auth.role == 'super_admin') && inv['status'] != 'paid') ...[
                                           const SizedBox(width: 8),
                                           ElevatedButton.icon(
                                             onPressed: () => _recordCustomerPayment(inv),

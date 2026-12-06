@@ -7,11 +7,83 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Quotation extends Model
 {
     use HasFactory, SoftDeletes;
+
+    /**
+     * Quotation types (the builder's selector), each with its own PDF layout in quotations.pdf.standard.
+     *
+     * @var array<string, string>
+     */
+    public const TYPES = [
+        'simple' => 'Simple Quotation',
+        'multiple' => 'Multiple Items Quotation',
+        'section' => 'Section-Based Detailed Quotation',
+    ];
+
+    /**
+     * New quotations start with the type matching their branch's format (Branches page): the company's
+     * reference formats are 1 = section-based, 2 = multiple items, 3 = simple.
+     */
+    public static function defaultTypeForBranch(?Branch $branch): string
+    {
+        return match ($branch?->quote_format) {
+            'format_2' => 'multiple',
+            'format_3' => 'simple',
+            default => 'section',
+        };
+    }
+
+    /** Terms & Conditions a new quotation starts with (the company's standard clauses). */
+    public const DEFAULT_TERMS = "1. All Permits & Approvals mentioned will be taken by Rich Mount & all others should be arranged by the Client.\n"
+        ."2. Electricity, Storage & Water source to be provided by Client.\n"
+        ."3. Quotation validity up to 30 days.\n"
+        ."4. No Retention to be withheld. All items remain the property of Rich Mount until paid in full.\n"
+        ."5. The price mentioned in the proposal is for the whole project. Price may vary in case of part work.\n"
+        ."6. Commencement: Work starts immediately after getting the confirmation.\n"
+        .'7. Project Completion Period: Immediately after all approvals and permits.';
+
+    /** Payment Terms a new quotation starts with. */
+    public const DEFAULT_PAYMENT_TERMS = "1. 50% Advance against security cheque and balance after completion of work.\n"
+        ."2. All invoices will be charged 5% VAT as per UAE law.\n"
+        .'3. Payment Cheque or Bank Payee to: RICH MOUNT CONTRACTING & INTERIORS L.L.C.';
+
+    /**
+     * Client details, quote details and point of contact a new quotation for $lead starts with:
+     * the lead's company, PR number and subject, its branch's emirate, and its assigned engineer.
+     *
+     * @return array<string, string|null>
+     */
+    public static function defaultsForLead(Lead $lead): array
+    {
+        $engineer = $lead->assignedEngineer;
+
+        return [
+            'quote_type' => static::defaultTypeForBranch($lead->branch),
+            'client_company' => $lead->company_name,
+            'client_address' => strtoupper(trim(preg_replace('/\s*branch\s*$/i', '', (string) $lead->branch?->name))) ?: null,
+            'pr_number' => $lead->rfq_number,
+            'site_visited_by' => $engineer?->name,
+            'project_title' => $lead->subject,
+            'terms_conditions' => static::DEFAULT_TERMS,
+            'payment_terms' => static::DEFAULT_PAYMENT_TERMS,
+            'poc_name' => $engineer?->name,
+            'poc_position' => $engineer ? 'Project Engineer' : null,
+            'poc_phone' => $engineer?->phone,
+        ];
+    }
+
+    /** The quotation's type, or the branch default for quotations saved before types existed. */
+    public function resolvedType(): string
+    {
+        return array_key_exists((string) $this->quote_type, static::TYPES)
+            ? $this->quote_type
+            : static::defaultTypeForBranch($this->branch);
+    }
 
     protected $fillable = [
         'quote_number',
@@ -22,6 +94,12 @@ class Quotation extends Model
         'quote_date',
         'validity_days',
         'output_type',
+        'quote_type',
+        'client_company',
+        'client_address',
+        'pr_number',
+        'site_visited_by',
+        'project_title',
         'status',
         'subtotal',
         'discount_type',
@@ -33,6 +111,10 @@ class Quotation extends Model
         'grand_total',
         'technical_description',
         'terms_conditions',
+        'payment_terms',
+        'poc_name',
+        'poc_position',
+        'poc_phone',
         'internal_notes',
         'rejection_reason',
         'auto_saved_at',
@@ -77,7 +159,7 @@ class Quotation extends Model
         if ($user->isEngineer()) {
             return $query->where(function ($q) use ($user) {
                 $q->where('prepared_by_id', $user->id)
-                  ->orWhereHas('lead', fn($lq) => $lq->where('assigned_engineer_id', $user->id));
+                    ->orWhereHas('lead', fn ($lq) => $lq->where('assigned_engineer_id', $user->id));
             });
         }
 
@@ -114,7 +196,7 @@ class Quotation extends Model
         $latest = static::withTrashed()
             ->where(function ($q) use ($prefix) {
                 $q->where('quote_number', 'like', "{$prefix}%")
-                  ->orWhere('quote_number', 'like', "%{$prefix}%");
+                    ->orWhere('quote_number', 'like', "%{$prefix}%");
             })
             ->orderByDesc('id')
             ->first();
@@ -124,7 +206,7 @@ class Quotation extends Model
             $seq = ((int) $matches[1]) + 1;
         }
 
-        return $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -132,26 +214,31 @@ class Quotation extends Model
      */
     public function recalculateTotals(): void
     {
-        $subtotal = $this->lineItems()->sum('total_amount');
-        $discountAmount = 0.00;
+        $this->updateQuietly($this->totalsFor((float) $this->lineItems()->sum('total_amount')));
+    }
 
-        if ($this->discount_type === 'pct') {
-            $discountAmount = round(($subtotal * ($this->discount_value / 100)), 2);
-        } else {
-            $discountAmount = min($subtotal, (float) $this->discount_value);
-        }
+    /**
+     * Subtotal, discount, taxable amount, VAT and grand total for a line item subtotal, without saving
+     * (also used by the builder's live PDF preview of an unsaved quotation).
+     *
+     * @return array{subtotal: float, discount_amount: float, taxable_amount: float, vat_amount: float, grand_total: float}
+     */
+    public function totalsFor(float $subtotal): array
+    {
+        $discountAmount = $this->discount_type === 'pct'
+            ? round($subtotal * ((float) $this->discount_value / 100), 2)
+            : min($subtotal, (float) $this->discount_value);
 
         $taxable = max(0, $subtotal - $discountAmount);
         $vat = round($taxable * (float) $this->vat_rate, 2);
-        $grandTotal = round($taxable + $vat, 2);
 
-        $this->updateQuietly([
+        return [
             'subtotal' => $subtotal,
             'discount_amount' => $discountAmount,
             'taxable_amount' => $taxable,
             'vat_amount' => $vat,
-            'grand_total' => $grandTotal,
-        ]);
+            'grand_total' => round($taxable + $vat, 2),
+        ];
     }
 
     public function lead(): BelongsTo
@@ -189,7 +276,7 @@ class Quotation extends Model
         return $this->hasMany(QuotationHistory::class)->latest();
     }
 
-    public function project(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function project(): HasOne
     {
         return $this->hasOne(Project::class);
     }
@@ -204,8 +291,8 @@ class Quotation extends Model
         $aed = intdiv($cents, 100);
         $fils = $cents % 100;
 
-        return 'UAE DIRHAMS ' . ($aed ? self::numberWords($aed) : 'ZERO')
-            . ($fils ? ' AND ' . self::numberWords($fils) . ' FILS' : '') . ' ONLY';
+        return 'UAE DIRHAMS '.($aed ? self::numberWords($aed) : 'ZERO')
+            .($fils ? ' AND '.self::numberWords($fils).' FILS' : '').' ONLY';
     }
 
     protected static function numberWords(int $n): string
@@ -218,17 +305,17 @@ class Quotation extends Model
             return $ones[$n];
         }
         if ($n < 100) {
-            return $tens[intdiv($n, 10)] . ($n % 10 ? ' ' . $ones[$n % 10] : '');
+            return $tens[intdiv($n, 10)].($n % 10 ? ' '.$ones[$n % 10] : '');
         }
         if ($n < 1000) {
-            return $ones[intdiv($n, 100)] . ' HUNDRED' . ($n % 100 ? ' AND ' . self::numberWords($n % 100) : '');
+            return $ones[intdiv($n, 100)].' HUNDRED'.($n % 100 ? ' AND '.self::numberWords($n % 100) : '');
         }
         foreach ([[1_000_000_000, 'BILLION'], [1_000_000, 'MILLION'], [1_000, 'THOUSAND']] as [$value, $word]) {
             if ($n >= $value) {
                 $rest = $n % $value;
 
-                return self::numberWords(intdiv($n, $value)) . ' ' . $word
-                    . ($rest ? ($rest < 100 ? ' AND ' : ' ') . self::numberWords($rest) : '');
+                return self::numberWords(intdiv($n, $value)).' '.$word
+                    .($rest ? ($rest < 100 ? ' AND ' : ' ').self::numberWords($rest) : '');
             }
         }
 

@@ -8,7 +8,9 @@ class UpdateLeadRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('leads.edit') ?? false;
+        $lead = $this->route('lead');
+
+        return $lead !== null && ($this->user()?->can('update', $lead) ?? false);
     }
 
     public function rules(): array

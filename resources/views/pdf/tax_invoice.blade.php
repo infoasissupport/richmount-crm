@@ -1,164 +1,241 @@
+@php
+    /*
+     * Tax Invoice (UAE FTA), rendered by dompdf.
+     * Layout follows the company's Zoho-style invoice: letterhead, invoice meta,
+     * Bill To, line items with per-line VAT, totals + bank details, tax summary.
+     */
+    $logo = public_path('images/rich-mount-logo.png');
+    $vatRate = (float) $invoice->vat_rate;
+    $vatPercent = $vatRate * 100;
+    $money = fn ($value) => number_format((float) $value, 2);
+    $termsDays = $invoice->invoice_date && $invoice->due_date
+        ? (int) $invoice->invoice_date->diffInDays($invoice->due_date)
+        : null;
+    $quoteNumber = $invoice->quotation?->quote_number ?? $project?->quotation?->quote_number;
+    $projectName = trim(($project->project_number ?? '') . ' - ' . ($project->name ?? ''), ' -');
+@endphp
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
     <title>{{ $invoice->invoice_number }} - Tax Invoice</title>
     <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11.5px; color: #121418; line-height: 1.4; margin: 0; padding: 15px; }
-        .header-table { width: 100%; border-bottom: 3px solid #941C3C; padding-bottom: 12px; margin-bottom: 15px; }
-        .logo-box { width: 55%; vertical-align: top; }
-        .logo-box strong { font-size: 16px; color: #121418; display: block; margin-top: 4px; }
-        .logo-box small { color: #666; font-size: 10px; }
-        .title-box { width: 45%; text-align: right; vertical-align: top; }
-        .title-box h1 { margin: 0; font-size: 18px; color: #941C3C; text-transform: uppercase; }
-        .title-box h2 { margin: 0; font-size: 13px; color: #555; }
-        .title-box small { color: #555; font-size: 11px; }
+        @page { margin: 28px 34px 50px 34px; }
+        body { font-family: Helvetica, Arial, sans-serif; font-size: 10px; color: #222; line-height: 1.35; margin: 0; }
+        table { border-collapse: collapse; width: 100%; }
+        td, th { vertical-align: top; }
 
-        .meta-table { width: 100%; margin-bottom: 15px; background: #fafafa; border: 1px solid #eee; border-radius: 4px; padding: 10px; }
-        .meta-table td { vertical-align: top; width: 33.33%; font-size: 11px; }
-        .meta-table small { display: block; color: #888; text-transform: uppercase; font-size: 9px; margin-bottom: 3px; }
-        .meta-table b { display: block; font-size: 12px; color: #000; }
+        #page-foot { position: fixed; bottom: -32px; left: 0; right: 0; text-align: center; font-size: 8.5px; color: #777; }
 
-        .items-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-        .items-table th { background: #F4F5F7; text-align: left; padding: 8px; border-bottom: 2px solid #ddd; font-size: 10.5px; text-transform: uppercase; }
-        .items-table td { padding: 8px; border-bottom: 1px solid #eee; vertical-align: top; font-size: 11px; }
-        .items-table .num { text-align: right; white-space: nowrap; }
+        .sheet { border: 1px solid #a9a9a9; }
+        .section { border-bottom: 1px solid #a9a9a9; }
 
-        .totals-table { width: 45%; margin-left: 55%; border-collapse: collapse; margin-bottom: 20px; }
-        .totals-table td { padding: 4px 8px; font-size: 11px; }
-        .totals-table .grand { border-top: 2px solid #941C3C; font-weight: bold; font-size: 13px; color: #941C3C; }
+        .head td { padding: 12px 10px; }
+        .head .logo { width: 30%; text-align: center; }
+        .head .logo img { width: 150px; }
+        .head .company { width: 38%; font-size: 9.5px; color: #333; }
+        .head .company strong { display: block; font-size: 13px; color: #111; line-height: 1.15; margin-bottom: 3px; }
+        .head .title { width: 32%; text-align: right; vertical-align: middle; }
+        .head .title h1 { margin: 0 0 14px; font-size: 24px; font-weight: normal; color: #111; letter-spacing: 0.3px; }
+        .head .title span { font-size: 9.5px; color: #555; }
 
-        .bank-box { background: #fdfdfd; border: 1px solid #ddd; border-left: 3px solid #941C3C; padding: 10px; margin-bottom: 15px; font-size: 10.5px; }
-        .bank-box b { color: #941C3C; text-transform: uppercase; font-size: 10px; display: block; margin-bottom: 4px; }
+        .meta > tbody > tr > td { width: 50%; padding: 8px 10px; }
+        .meta .divider { border-left: 1px solid #a9a9a9; }
+        .kv td { padding: 1px 0; font-size: 9.5px; }
+        .kv .k { width: 46%; color: #444; }
+        .kv .v { font-weight: bold; color: #111; }
 
-        .footer { font-size: 9px; color: #888; text-align: center; margin-top: 25px; border-top: 1px solid #eee; padding-top: 8px; }
+        .band { background: #f0f0f0; padding: 4px 8px; font-weight: bold; font-size: 9.5px; border-bottom: 1px solid #a9a9a9; }
+        .bill-to { padding: 6px 8px 8px; font-size: 9.5px; }
+        .bill-to strong { font-size: 11px; color: #111; }
+
+        .items th { background: #f0f0f0; font-size: 9.5px; padding: 4px 6px; border-bottom: 1px solid #a9a9a9; border-right: 1px solid #a9a9a9; text-align: left; }
+        .items td { padding: 4px 6px; font-size: 9.5px; border-right: 1px solid #a9a9a9; border-bottom: 1px solid #a9a9a9; }
+        .items th:last-child, .items td:last-child { border-right: none; }
+        .items .num { text-align: right; white-space: nowrap; }
+        .items .idx { text-align: center; }
+        .spacer { height: 70px; }
+
+        .summary > tbody > tr > td { padding: 10px; }
+        .summary .left { width: 50%; border-right: 1px solid #a9a9a9; }
+        .words { font-weight: bold; font-style: italic; font-size: 10px; margin: 2px 0 14px; }
+        .bank b { display: block; font-size: 10px; margin-bottom: 2px; }
+        .bank td { padding: 0; font-size: 9.5px; }
+        .bank .k { width: 112px; }
+        .totals td { padding: 3px 0; font-size: 9.5px; text-align: right; }
+        .totals .label { width: 62%; padding-right: 18px; }
+        .totals .strong td { font-weight: bold; font-size: 10px; }
+        .totals .due td { font-weight: bold; font-size: 11.5px; }
+
+        .notes { padding: 8px 10px; font-size: 9px; color: #444; }
+        .tax-title { padding: 34px 8px 6px; font-size: 12px; color: #333; }
+        .tax-summary th, .tax-summary td { padding: 6px 8px; font-size: 9.5px; border-top: 1px solid #a9a9a9; border-right: 1px solid #a9a9a9; }
+        .tax-summary th { background: #f0f0f0; font-weight: normal; text-align: center; }
+        .tax-summary th:first-child { text-align: left; }
+        .tax-summary th:last-child, .tax-summary td:last-child { border-right: none; }
+        .tax-summary .num { text-align: right; }
+        .tax-summary .total td { font-weight: bold; border-bottom: 1px solid #a9a9a9; }
+        .filler { height: 300px; }
     </style>
 </head>
 <body>
-    <table class="header-table">
-        <tr>
-            <td class="logo-box">
-                <strong>RICH MOUNT CONTRACTING LLC</strong>
-                <small>{{ $branch->name }}</small><br>
-                <small>TRN (Tax Registration Number): <b>{{ $branch->trn_number ?? '100 234 567 800 001' }}</b></small><br>
-                <small>{{ $branch->address ?? 'Dubai, United Arab Emirates' }} &bull; Tel: {{ $branch->phone }}</small>
-            </td>
-            <td class="title-box">
-                <h1>TAX INVOICE</h1>
-                <h2>فاتورة ضريبية</h2>
-                <small>Invoice No: <b>{{ $invoice->invoice_number }}</b></small><br>
-                <small>Invoice Date: {{ $invoice->invoice_date->format('d M Y') }} &bull; Due: {{ $invoice->due_date->format('d M Y') }}</small>
-            </td>
-        </tr>
-    </table>
+    <div id="page-foot">THIS IS A COMPUTER-GENERATED DOCUMENT AND BEARS NO SIGNATURE</div>
 
-    <table class="meta-table">
-        <tr>
-            <td>
-                <small>Bill To / Customer (العميل)</small>
-                <b>{{ $invoice->client_name }}</b>
-                @if($invoice->client_trn)
-                    <span>Customer TRN: {{ $invoice->client_trn }}</span><br>
-                @endif
-                @if($invoice->client_address)
-                    <span>{{ $invoice->client_address }}</span>
-                @else
-                    <span>United Arab Emirates</span>
-                @endif
-            </td>
-            <td>
-                <small>Project Reference</small>
-                <b>{{ $project->project_number }}</b>
-                <span>{{ $project->name }}</span><br>
-                @if($invoice->client_po_number)
-                    <small style="margin-top:4px;">Client PO: {{ $invoice->client_po_number }}</small>
-                @endif
-            </td>
-            <td>
-                <small>Payment Status & Type</small>
-                <b>{{ $invoice->is_final ? 'Final Tax Invoice' : 'Progress Milestone' }}</b>
-                <span>Status: <b style="color:#941C3C;">{{ strtoupper($invoice->status) }}</b></span><br>
-                <span>Balance Due: <b>AED {{ number_format($invoice->balance_due, 2) }}</b></span>
-            </td>
-        </tr>
-    </table>
-
-    <table class="items-table">
-        <thead>
+    <div class="sheet">
+        {{-- Letterhead --}}
+        <table class="head section">
             <tr>
-                <th style="width: 5%;">#</th>
-                <th style="width: 50%;">Description (الوصف)</th>
-                <th class="num" style="width: 8%;">Qty</th>
-                <th style="width: 8%;">Unit</th>
-                <th class="num" style="width: 14%;">Rate (AED)</th>
-                <th class="num" style="width: 15%;">Taxable (AED)</th>
+                <td class="logo">
+                    @if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@else<strong>RICH MOUNT</strong>@endif
+                </td>
+                <td class="company">
+                    <strong>RICH MOUNT CONTRACTING &amp; INTERIORS L.L.C</strong>
+                    AL WASL BUILDING, OFFICE NO. 05,<br>
+                    WAREHOUSE STREET 47, ROAD 34B,<br>
+                    RAS AL KHOR INDUSTRIAL AREA 2 - 97921<br>
+                    Dubai U.A.E<br>
+                    TRN 100448941300003
+                </td>
+                <td class="title">
+                    <h1>TAX INVOICE</h1>
+                    <span>Invoice# <b style="color:#111;">{{ $invoice->invoice_number }}</b></span>
+                </td>
             </tr>
-        </thead>
-        <tbody>
-            @foreach($items as $idx => $it)
-                <tr>
-                    <td>{{ $idx + 1 }}</td>
-                    <td>{{ $it->description }}</td>
-                    <td class="num">{{ number_format($it->quantity, 2) }}</td>
-                    <td>{{ $it->unit }}</td>
-                    <td class="num">{{ number_format($it->unit_price, 2) }}</td>
-                    <td class="num">{{ number_format($it->total_amount, 2) }}</td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table>
+        </table>
 
-    <table class="totals-table">
-        <tr>
-            <td>Gross Subtotal (الإجمالي):</td>
-            <td class="num">AED {{ number_format($invoice->subtotal, 2) }}</td>
-        </tr>
-        @if($invoice->discount_amount > 0)
+        {{-- Invoice meta --}}
+        <table class="meta section">
             <tr>
-                <td>Discount (الخصم):</td>
-                <td class="num">- AED {{ number_format($invoice->discount_amount, 2) }}</td>
+                <td>
+                    <table class="kv">
+                        <tr><td class="k">Invoice Date</td><td class="v">: {{ $invoice->invoice_date?->format('d M Y') }}</td></tr>
+                        @if($termsDays !== null)
+                            <tr><td class="k">Terms</td><td class="v">: Net {{ $termsDays }}</td></tr>
+                        @endif
+                        <tr><td class="k">Due Date</td><td class="v">: {{ $invoice->due_date?->format('d M Y') }}</td></tr>
+                        @if($invoice->client_po_number)
+                            <tr><td class="k">P.O Number</td><td class="v">: {{ $invoice->client_po_number }}</td></tr>
+                        @endif
+                    </table>
+                </td>
+                <td class="divider">
+                    <table class="kv">
+                        @if($projectName)
+                            <tr><td class="k" style="width:38%;">Project Name</td><td class="v">: {{ $projectName }}</td></tr>
+                        @endif
+                        @if($quoteNumber)
+                            <tr><td class="k" style="width:38%;">Quote Number</td><td class="v">: {{ $quoteNumber }}</td></tr>
+                        @endif
+                    </table>
+                </td>
             </tr>
-        @endif
-        <tr>
-            <td>Net Taxable Amount (الخاضع للضريبة):</td>
-            <td class="num">AED {{ number_format($invoice->taxable_amount, 2) }}</td>
-        </tr>
-        <tr>
-            <td>UAE VAT 5% (ضريبة القيمة المضافة):</td>
-            <td class="num">AED {{ number_format($invoice->vat_amount, 2) }}</td>
-        </tr>
-        <tr class="grand">
-            <td>Invoice Total (المجموع الكلي):</td>
-            <td class="num">AED {{ number_format($invoice->grand_total, 2) }}</td>
-        </tr>
-        @if($invoice->paid_amount > 0)
-            <tr>
-                <td>Amount Paid (المدفوع):</td>
-                <td class="num" style="color:green;">- AED {{ number_format($invoice->paid_amount, 2) }}</td>
-            </tr>
-            <tr style="font-weight:bold;">
-                <td>Remaining Balance (المتبقي):</td>
-                <td class="num">AED {{ number_format($invoice->balance_due, 2) }}</td>
-            </tr>
-        @endif
-    </table>
+        </table>
 
-    <div class="bank-box">
-        <b>Bank Remittance Details (بيانات الحساب البنكي):</b>
-        Bank Name: Emirates NBD Bank PJSC &bull; Branch: Al Barsha, Dubai<br>
-        Account Name: Rich Mount Contracting LLC<br>
-        Account Number: 102 345 678 901 &bull; IBAN: AE07 0260 0010 2345 6789 01<br>
-        Swift Code: ENBD AE AD
-    </div>
-
-    @if($invoice->payment_terms)
-        <div style="font-size:10px; color:#555; margin-bottom: 10px;">
-            <b>Payment Terms:</b> {{ $invoice->payment_terms }}
+        {{-- Bill To --}}
+        <div class="band">Bill To</div>
+        <div class="bill-to section">
+            <strong>{{ $invoice->client_name }}</strong><br>
+            @if($invoice->client_address)
+                {!! nl2br(e($invoice->client_address)) !!}<br>
+            @else
+                U.A.E<br>
+            @endif
+            @if($invoice->client_trn)
+                TRN {{ $invoice->client_trn }}
+            @endif
         </div>
-    @endif
 
-    <div class="footer">
-        Official UAE VAT Compliant Tax Invoice &bull; Generated by Rich Mount ERP on {{ now()->format('d M Y, h:i A') }} &bull; Page 1 of 1
+        {{-- Line items --}}
+        <table class="items">
+            <thead>
+                <tr>
+                    <th class="idx" style="width:4%;">#</th>
+                    <th style="width:40%;">Item &amp; Description</th>
+                    <th class="num" style="width:10%;">Qty</th>
+                    <th class="num" style="width:12%;">Rate</th>
+                    <th class="num" style="width:10%;">Tax %</th>
+                    <th class="num" style="width:11%;">Tax</th>
+                    <th class="num" style="width:13%;">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($items as $idx => $it)
+                    <tr>
+                        <td class="idx">{{ $idx + 1 }}</td>
+                        <td>{!! nl2br(e($it->description)) !!}</td>
+                        <td class="num">{{ $money($it->quantity) }}@if($it->unit)<br><span style="color:#666;">{{ $it->unit }}</span>@endif</td>
+                        <td class="num">{{ $money($it->unit_price) }}</td>
+                        <td class="num">{{ $money($vatPercent) }}</td>
+                        <td class="num">{{ $money(round((float) $it->total_amount * $vatRate, 2)) }}</td>
+                        <td class="num">{{ $money($it->total_amount) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+        <div class="spacer section"></div>
+
+        {{-- Amount in words, bank details and totals --}}
+        <table class="summary section">
+            <tr>
+                <td class="left">
+                    Total In Words
+                    <div class="words">{{ \App\Models\Quotation::amountInWords((float) $invoice->grand_total) }}</div>
+
+                    <div class="bank">
+                        <b>Company's Bank Details</b>
+                        <table>
+                            <tr><td class="k">Bank Name</td><td>: ADCB Bank Current Account</td></tr>
+                            <tr><td class="k">A/c No.</td><td>: 13872566820001</td></tr>
+                            <tr><td class="k">IBAN</td><td>: AE930030013872566820001</td></tr>
+                            <tr><td class="k">Branch &amp; SWIFT Code</td><td>: AL BUSTAN CENTER &amp; ADCBAEAA</td></tr>
+                        </table>
+                    </div>
+                </td>
+                <td>
+                    <table class="totals">
+                        @if((float) $invoice->discount_amount > 0)
+                            <tr><td class="label">Sub Total</td><td>{{ $money($invoice->subtotal) }}</td></tr>
+                            <tr><td class="label">Discount</td><td>(-) {{ $money($invoice->discount_amount) }}</td></tr>
+                        @endif
+                        <tr><td class="label">Total Taxable Amount</td><td>{{ $money($invoice->taxable_amount) }}</td></tr>
+                        <tr><td class="label">Standard Rate ({{ rtrim(rtrim(number_format($vatPercent, 2), '0'), '.') }}%)</td><td>{{ $money($invoice->vat_amount) }}</td></tr>
+                        <tr class="strong"><td class="label">Total Amount</td><td>AED {{ $money($invoice->grand_total) }}</td></tr>
+                        @if((float) $invoice->paid_amount > 0)
+                            <tr><td class="label">Payment Made</td><td style="color:#b00020;">(-) {{ $money($invoice->paid_amount) }}</td></tr>
+                        @endif
+                        <tr class="due"><td class="label">Balance Due</td><td>AED {{ $money($invoice->balance_due) }}</td></tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+
+        @if($invoice->payment_terms)
+            <div class="notes section"><b>Terms &amp; Conditions:</b> {{ $invoice->payment_terms }}</div>
+        @endif
+
+        {{-- Tax summary --}}
+        <div class="tax-title">Tax Summary</div>
+        <table class="tax-summary">
+            <tr>
+                <th style="width:40%;">Tax Details</th>
+                <th style="width:22%;">Taxable Amount (AED)</th>
+                <th style="width:17%;">Tax Amount (AED)</th>
+                <th style="width:21%;">Total Amount (AED)</th>
+            </tr>
+            <tr>
+                <td>Standard Rate ({{ rtrim(rtrim(number_format($vatPercent, 2), '0'), '.') }}%)</td>
+                <td class="num">{{ $money($invoice->taxable_amount) }}</td>
+                <td class="num">{{ $money($invoice->vat_amount) }}</td>
+                <td class="num">{{ $money($invoice->grand_total) }}</td>
+            </tr>
+            <tr class="total">
+                <td>Total</td>
+                <td class="num">AED {{ $money($invoice->taxable_amount) }}</td>
+                <td class="num">AED {{ $money($invoice->vat_amount) }}</td>
+                <td class="num">AED {{ $money($invoice->grand_total) }}</td>
+            </tr>
+        </table>
+        <div class="filler"></div>
     </div>
 </body>
 </html>

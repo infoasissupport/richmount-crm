@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Models\Quotation;
 use App\Models\QuotationAttachment;
 use App\Models\QuotationHistory;
+use App\Models\QuotationLineItem;
 use App\Models\User;
 use App\Notifications\QuotationApprovedNotification;
 use App\Notifications\QuotationRejectedNotification;
@@ -18,11 +19,29 @@ use Illuminate\Support\Str;
 class QuotationService
 {
     /**
+     * Quotation fields the builder sends besides items and totals: type, client / quote details printed on
+     * the PDF, payment terms and point of contact. A new quotation takes Quotation::defaultsForLead() for
+     * any of them the request leaves out.
+     *
+     * @var list<string>
+     */
+    public const HEADER_FIELDS = [
+        'quote_type', 'client_company', 'client_address', 'pr_number', 'site_visited_by', 'project_title',
+        'payment_terms', 'poc_name', 'poc_position', 'poc_phone',
+    ];
+
+    /**
      * Create a new draft quotation for a lead.
      */
     public function createDraft(Lead $lead, array $data, User $author): Quotation
     {
         return DB::transaction(function () use ($lead, $data, $author) {
+            $defaults = Quotation::defaultsForLead($lead);
+            $headerFields = [];
+            foreach (self::HEADER_FIELDS as $field) {
+                $headerFields[$field] = array_key_exists($field, $data) ? $data[$field] : $defaults[$field];
+            }
+
             $quote = Quotation::create([
                 'quote_number' => Quotation::nextQuoteNumber(),
                 'lead_id' => $lead->id,
@@ -39,36 +58,10 @@ class QuotationService
                 'terms_conditions' => $data['terms_conditions'] ?? null,
                 'internal_notes' => $data['internal_notes'] ?? null,
                 'auto_saved_at' => now(),
-            ]);
+            ] + $headerFields);
 
-            // Add line items if provided
             if (! empty($data['items']) && is_array($data['items'])) {
-                $position = 0;
-                $items = $data['items'];
-                ksort($items);
-                foreach ($items as $item) {
-                    if ($section = $this->sectionRow($item, $position + 1)) {
-                        $quote->lineItems()->create($section);
-                        $position++;
-
-                        continue;
-                    }
-                    $desc = trim($item['description'] ?? '');
-                    $price = (float) ($item['unit_price'] ?? 0);
-                    $qty = (float) ($item['quantity'] ?? 1);
-                    if ($desc === '' && $price == 0.0) {
-                        continue;
-                    }
-                    $quote->lineItems()->create([
-                        'sort_order' => ++$position,
-                        'description' => $desc !== '' ? $desc : 'Item specifications & scope',
-                        'quantity' => $qty,
-                        'unit' => $item['unit'] ?? 'nos',
-                        'unit_price' => $price,
-                        'total_amount' => round($qty * $price, 2),
-                        'photos' => $this->linePhotos($item),
-                    ]);
-                }
+                $this->syncLineItems($quote, $data['items'], $author);
             }
 
             $quote->recalculateTotals();
@@ -83,7 +76,7 @@ class QuotationService
             if (in_array(strtolower((string) $lead->status), ['new', 'opened', 'draft'])) {
                 $leadUpdates['status'] = 'Proposal';
             }
-            if (!empty($leadUpdates)) {
+            if (! empty($leadUpdates)) {
                 $lead->update($leadUpdates);
             }
 
@@ -103,10 +96,17 @@ class QuotationService
     /**
      * Auto-save or update draft line items and totals.
      */
-    public function autosaveDraft(Quotation $quotation, array $data): Quotation
+    public function autosaveDraft(Quotation $quotation, array $data, ?User $editor = null): Quotation
     {
-        return DB::transaction(function () use ($quotation, $data) {
-            $quotation->update([
+        return DB::transaction(function () use ($quotation, $data, $editor) {
+            $headerFields = [];
+            foreach (self::HEADER_FIELDS as $field) {
+                if (array_key_exists($field, $data)) {
+                    $headerFields[$field] = $data[$field];
+                }
+            }
+
+            $quotation->update($headerFields + [
                 'quote_date' => $data['quote_date'] ?? $quotation->quote_date,
                 'validity_days' => $data['validity_days'] ?? $quotation->validity_days,
                 'output_type' => $data['output_type'] ?? $quotation->output_type,
@@ -121,32 +121,7 @@ class QuotationService
             ]);
 
             if (isset($data['items']) && is_array($data['items'])) {
-                $quotation->lineItems()->delete();
-                $position = 0;
-                $items = $data['items'];
-                ksort($items);
-                foreach ($items as $item) {
-                    if ($section = $this->sectionRow($item, $position + 1)) {
-                        $quotation->lineItems()->create($section);
-                        $position++;
-
-                        continue;
-                    }
-                    if (empty(trim($item['description'] ?? ''))) {
-                        continue;
-                    }
-                    $qty = (float) ($item['quantity'] ?? 1);
-                    $price = (float) ($item['unit_price'] ?? 0);
-                    $quotation->lineItems()->create([
-                        'sort_order' => ++$position,
-                        'description' => $item['description'],
-                        'quantity' => $qty,
-                        'unit' => $item['unit'] ?? 'nos',
-                        'unit_price' => $price,
-                        'total_amount' => round($qty * $price, 2),
-                        'photos' => $this->linePhotos($item),
-                    ]);
-                }
+                $this->syncLineItems($quotation, $data['items'], $editor);
             }
 
             $quotation->recalculateTotals();
@@ -191,66 +166,137 @@ class QuotationService
     }
 
     /**
-     * A section heading row from the builder (type=section): just its title, no quantity / price / photos,
-     * so it never affects the totals. Null when the row isn't a section or its title is empty (dropped).
+     * Replace the quotation's line items with the builder's rows (see lineItemRows()).
+     *
+     * @param  array<int|string, array<string, mixed>>  $items
      */
-    protected function sectionRow(array $item, int $sortOrder): ?array
+    protected function syncLineItems(Quotation $quotation, array $items, ?User $editor): void
     {
-        $type = $item['type'] ?? 'item';
+        $rows = $this->lineItemRows($items, $editor, $quotation);
 
-        // Sub-description row: description-only, no pricing, belongs to the item above it
-        if ($type === 'subdesc') {
-            $desc = trim((string) ($item['description'] ?? ''));
-            if ($desc === '') {
-                return null; // skip blank sub-descs
+        $quotation->lineItems()->delete();
+        foreach ($rows as $row) {
+            $quotation->lineItems()->create($row);
+        }
+    }
+
+    /**
+     * The builder's rows as line item attributes, in order, without saving them:
+     *  - section: heading title only;  subdesc / note: description only (no pricing);
+     *  - item: qty × rate, or "included" / "excluded" with no amount, or an amount typed by an approver.
+     * Blank rows are dropped. A typed amount is kept only when $editor may approve quotations, or when it is
+     * one an approver already set on $existing (same qty, rate and amount), so other editors can't change it.
+     *
+     * @param  array<int|string, array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    public function lineItemRows(array $items, ?User $editor, ?Quotation $existing = null): array
+    {
+        $canOverride = $editor?->can('quotes.approve') ?? false;
+        $approvedAmounts = $existing
+            ? $existing->lineItems()->where('manual_amount', true)->get()
+                ->map(fn (QuotationLineItem $line) => $this->amountKey((float) $line->quantity, (float) $line->unit_price, (float) $line->total_amount))
+                ->all()
+            : [];
+
+        ksort($items);
+        $rows = [];
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $type = in_array($item['type'] ?? 'item', ['section', 'subdesc', 'note'], true) ? $item['type'] : 'item';
+            $description = trim((string) ($item['description'] ?? ''));
+            $blank = trim(strip_tags($description)) === '';
+            $base = ['sort_order' => count($rows) + 1, 'type' => $type, 'pricing' => 'priced', 'hide_pricing' => false,
+                'quantity' => 0, 'unit' => '', 'unit_price' => 0, 'total_amount' => 0, 'manual_amount' => false];
+
+            if ($type === 'section') {
+                $title = trim(strip_tags($description));
+                if ($title !== '') {
+                    $rows[] = ['description' => mb_substr($title, 0, 200)] + $base;
+                }
+
+                continue;
             }
 
-            return [
-                'sort_order' => $sortOrder,
-                'type' => 'subdesc',
-                'description' => mb_substr($desc, 0, 5000),
-                'quantity' => 0,
-                'unit' => '',
-                'unit_price' => 0,
-                'total_amount' => 0,
-            ];
+            if ($type === 'subdesc' || $type === 'note') {
+                if (! $blank) {
+                    $rows[] = ['description' => mb_substr($description, 0, 5000)] + $base;
+                }
+
+                continue;
+            }
+
+            $pricing = $item['pricing'] ?? 'priced';
+            if (! in_array($pricing, QuotationLineItem::PRICING, true)) {
+                $pricing = 'priced';
+            }
+            $qty = (float) ($item['quantity'] ?? 1);
+            $price = $pricing === 'priced' ? (float) ($item['unit_price'] ?? 0) : 0.0;
+            if ($blank && $price == 0.0 && $pricing === 'priced') {
+                continue;
+            }
+
+            $amount = round($qty * $price, 2);
+            $manual = false;
+            if ($pricing === 'priced' && ! empty($item['manual_amount']) && isset($item['amount']) && is_numeric($item['amount'])) {
+                $typed = round((float) $item['amount'], 2);
+                if ($canOverride || in_array($this->amountKey($qty, $price, $typed), $approvedAmounts, true)) {
+                    $amount = $typed;
+                    $manual = true;
+                }
+            }
+
+            [$photos, $captions] = $this->linePhotos($item);
+            $rows[] = [
+                'description' => $blank ? 'Item specifications & scope' : $description,
+                'pricing' => $pricing,
+                'hide_pricing' => $pricing !== 'priced' && ! empty($item['hide_pricing']),
+                'quantity' => $qty,
+                'unit' => mb_substr(trim((string) ($item['unit'] ?? '')), 0, 20) ?: 'Nos',
+                'unit_price' => $price,
+                'total_amount' => $pricing === 'priced' ? $amount : 0,
+                'manual_amount' => $manual,
+                'photos' => $photos,
+                'photo_captions' => $captions,
+            ] + $base;
         }
 
-        if ($type !== 'section') {
-            return null;
-        }
-        $title = trim(strip_tags((string) ($item['description'] ?? '')));
-        if ($title === '') {
-            return null;
-        }
+        return $rows;
+    }
 
-        return [
-            'sort_order' => $sortOrder,
-            'type' => 'section',
-            'description' => mb_substr($title, 0, 200),
-            'quantity' => 0,
-            'unit' => '',
-            'unit_price' => 0,
-            'total_amount' => 0,
-        ];
+    protected function amountKey(float $qty, float $price, float $amount): string
+    {
+        return number_format($qty, 3, '.', '').'|'.number_format($price, 2, '.', '').'|'.number_format($amount, 2, '.', '');
     }
 
     /**
      * Line item photos sent back by the builder: only files the photo upload stored
-     * (quotation_photos/<random>.<image ext> on the public disk), at most 3.
+     * (quotation_photos/<random>.<image ext> on the public disk), at most 3, with their optional captions.
+     *
+     * @return array{0: list<string>|null, 1: list<string>|null}
      */
-    protected function linePhotos(array $item): ?array
+    protected function linePhotos(array $item): array
     {
-        $photos = collect($item['photos'] ?? [])
-            ->filter(fn ($path) => is_string($path)
-                && preg_match('#^quotation_photos/[A-Za-z0-9]{20,64}\.(jpe?g|png|webp|gif)$#', $path)
-                && Storage::disk('public')->exists($path))
-            ->unique()
-            ->take(3)
+        $captions = is_array($item['photo_captions'] ?? null) ? array_values($item['photo_captions']) : [];
+        $kept = collect($item['photos'] ?? [])
             ->values()
-            ->all();
+            ->map(fn ($path, $index) => ['path' => $path, 'caption' => mb_substr(trim((string) ($captions[$index] ?? '')), 0, 150)])
+            ->filter(fn ($photo) => is_string($photo['path'])
+                && preg_match('#^quotation_photos/[A-Za-z0-9]{20,64}\.(jpe?g|png|webp|gif)$#', $photo['path'])
+                && Storage::disk('public')->exists($photo['path']))
+            ->unique('path')
+            ->take(3)
+            ->values();
 
-        return $photos ?: null;
+        if ($kept->isEmpty()) {
+            return [null, null];
+        }
+
+        $captionList = $kept->pluck('caption')->all();
+
+        return [$kept->pluck('path')->all(), array_filter($captionList) ? $captionList : null];
     }
 
     /**
@@ -345,10 +391,10 @@ class QuotationService
         $estimators = User::where('is_active', true)
             ->where(function ($q) {
                 $q->where('role_name', 'estimation')
-                  ->orWhereHas('roles', fn($rq) => $rq->where('name', 'estimation'));
+                    ->orWhereHas('roles', fn ($rq) => $rq->where('name', 'estimation'));
             })
             ->get()
-            ->filter(fn(User $u) => $u->canAccessBranch($quotation->branch_id));
+            ->filter(fn (User $u) => $u->canAccessBranch($quotation->branch_id));
 
         $recipients = $recipients->merge($estimators);
 
@@ -356,13 +402,13 @@ class QuotationService
         $superAdmins = User::where('is_active', true)
             ->where(function ($q) {
                 $q->where('role_name', 'super_admin')
-                  ->orWhereHas('roles', fn($rq) => $rq->where('name', 'super_admin'));
+                    ->orWhereHas('roles', fn ($rq) => $rq->where('name', 'super_admin'));
             })
             ->get();
 
         $recipients = $recipients->merge($superAdmins)
             ->unique('id')
-            ->reject(fn(User $u) => $u->id === $author->id);
+            ->reject(fn (User $u) => $u->id === $author->id);
 
         foreach ($recipients as $recipient) {
             $recipient->notify(new QuotationSubmittedNotification($quotation, $author));

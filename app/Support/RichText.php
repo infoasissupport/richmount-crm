@@ -12,9 +12,12 @@ use DOMNode;
  */
 class RichText
 {
-    /** Tags kept as-is (attributes stripped); block tags become line breaks. */
+    /** Tags kept as-is (attributes stripped); block tags become line breaks; list tags are kept without attributes. */
     protected const INLINE = ['b', 'strong', 'i', 'em', 'u', 'span'];
+
     protected const BLOCK = ['div', 'p'];
+
+    protected const LIST = ['ul', 'ol', 'li'];
 
     public static function isHtml(?string $text): bool
     {
@@ -31,9 +34,9 @@ class RichText
             return $html;
         }
 
-        $doc = new DOMDocument();
+        $doc = new DOMDocument;
         libxml_use_internal_errors(true);
-        $doc->loadHTML('<?xml encoding="utf-8"?><div id="rt-root">' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        $doc->loadHTML('<?xml encoding="utf-8"?><div id="rt-root">'.$html.'</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
         libxml_clear_errors();
 
         $root = $doc->getElementById('rt-root');
@@ -57,7 +60,7 @@ class RichText
         if (! self::isHtml($text)) {
             return (string) $text;
         }
-        $withBreaks = preg_replace('#<br\s*/?>#i', "\n", self::clean($text));
+        $withBreaks = preg_replace(['#<br\s*/?>#i', '#<li>#i'], ["\n", "\n• "], self::clean($text));
 
         return trim(html_entity_decode(strip_tags($withBreaks), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
@@ -91,15 +94,20 @@ class RichText
 
         $inner = self::cleanChildren($node);
 
+        if (in_array($tag, self::LIST, true)) {
+            // bullet / numbered lists from the editor; a list item's own leading line break is not needed
+            return '<'.$tag.'>'.($tag === 'li' ? preg_replace('/^(<br>)+/', '', $inner) : $inner).'</'.$tag.'>';
+        }
+
         if (in_array($tag, self::BLOCK, true)) {
             // browsers wrap each new line in a <div>: start it on its own line (a leading break is trimmed later)
-            return '<br>' . ($inner === '<br>' ? '' : $inner);
+            return '<br>'.($inner === '<br>' ? '' : $inner);
         }
         if ($tag === 'font' && $node->hasAttribute('color')) {
             // older browsers' execCommand('foreColor') output
             $color = self::safeColor($node->getAttribute('color'));
 
-            return $color ? '<span style="color: ' . $color . '">' . $inner . '</span>' : $inner;
+            return $color ? '<span style="color: '.$color.'">'.$inner.'</span>' : $inner;
         }
         if (! in_array($tag, self::INLINE, true)) {
             return $inner;
@@ -107,10 +115,10 @@ class RichText
 
         $style = self::safeStyle($node->getAttribute('style'));
         if ($tag === 'span') {
-            return $style ? '<span style="' . $style . '">' . $inner . '</span>' : $inner;
+            return $style ? '<span style="'.$style.'">'.$inner.'</span>' : $inner;
         }
 
-        return '<' . $tag . ($style ? ' style="' . $style . '"' : '') . '>' . $inner . '</' . $tag . '>';
+        return '<'.$tag.($style ? ' style="'.$style.'"' : '').'>'.$inner.'</'.$tag.'>';
     }
 
     /** Keep only color / background-color / font-weight / font-style / text-decoration with safe values. */
@@ -121,9 +129,9 @@ class RichText
             [$prop, $value] = array_pad(array_map('trim', explode(':', $rule, 2)), 2, '');
             $prop = strtolower($prop);
             if (in_array($prop, ['color', 'background-color'], true) && ($c = self::safeColor($value))) {
-                $kept[] = $prop . ': ' . $c;
+                $kept[] = $prop.': '.$c;
             } elseif ($prop === 'font-weight' && preg_match('/^(bold|[1-9]00)$/i', $value)) {
-                $kept[] = 'font-weight: ' . strtolower($value);
+                $kept[] = 'font-weight: '.strtolower($value);
             } elseif ($prop === 'font-style' && strtolower($value) === 'italic') {
                 $kept[] = 'font-style: italic';
             } elseif ($prop === 'text-decoration' && preg_match('/^underline$/i', $value)) {

@@ -68,7 +68,7 @@ class LeadTest extends TestCase
 
         // Verify Ali can see it initially
         $this->actingAs($aliKhan);
-        $response = $this->get('/leads/' . $lead->id);
+        $response = $this->get('/leads/'.$lead->id);
         $response->assertStatus(200);
 
         // Mark lead stage as 'sent' and status as 'Closed'
@@ -78,12 +78,35 @@ class LeadTest extends TestCase
         ]);
 
         // Engineer should now get 403 Forbidden or not find it in scope
-        $response2 = $this->get('/leads/' . $lead->id);
+        $response2 = $this->get('/leads/'.$lead->id);
         $response2->assertStatus(403);
 
         // Should not be in the leads list
         $response3 = $this->get('/leads');
         $response3->assertDontSee($lead->lead_number);
+    }
+
+    public function test_linked_quotations_card_is_hidden_from_engineers_and_super_admins(): void
+    {
+        $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
+        $lead = Lead::where('assigned_engineer_id', $aliKhan->id)->where('stage', 'draft')->first();
+        $this->assertNotNull($lead);
+
+        $this->actingAs($aliKhan)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('Activity Timeline')
+            ->assertDontSee('id="linkedQuotes"', false);
+
+        $superAdmin = User::where('role_name', 'super_admin')->first();
+        $this->actingAs($superAdmin)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('Activity Timeline')
+            ->assertDontSee('id="linkedQuotes"', false);
+
+        $estimator = User::where('role_name', 'estimation')->first();
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('id="linkedQuotes"', false);
     }
 
     public function test_can_create_new_lead_with_auto_generated_number(): void
@@ -127,7 +150,7 @@ class LeadTest extends TestCase
 
         $lead = Lead::first();
 
-        $response = $this->put('/leads/' . $lead->id, [
+        $response = $this->put('/leads/'.$lead->id, [
             'company_name' => $lead->company_name,
             'customer_name' => $lead->customer_name,
             'contact_person' => $lead->contact_person,
@@ -145,6 +168,29 @@ class LeadTest extends TestCase
             'subject' => 'Updated Project Subject Line',
             'estimated_value' => 400000.00,
         ]);
+    }
+
+    public function test_engineer_can_update_lead_in_own_branch_only(): void
+    {
+        $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
+        $this->actingAs($aliKhan);
+
+        $ownBranchLead = Lead::where('branch_id', $aliKhan->branch_id)->first();
+        $otherBranchLead = Lead::where('branch_id', '!=', $aliKhan->branch_id)->first();
+        $this->assertNotNull($ownBranchLead);
+        $this->assertNotNull($otherBranchLead);
+
+        $payload = fn (Lead $lead) => [
+            'company_name' => $lead->company_name,
+            'subject' => 'Engineer Updated Subject',
+            'branch_id' => $lead->branch_id,
+        ];
+
+        $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
+        $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Engineer Updated Subject']);
+
+        $this->put('/leads/'.$otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
+        $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Engineer Updated Subject']);
     }
 
     public function test_can_assign_engineer_to_lead(): void

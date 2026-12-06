@@ -3,11 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Quotation\AutosaveQuotationRequest;
+use App\Http\Requests\Quotation\PreviewQuotationRequest;
 use App\Http\Requests\Quotation\StoreQuotationRequest;
 use App\Models\Branch;
 use App\Models\Lead;
 use App\Models\Quotation;
 use App\Models\QuotationAttachment;
+use App\Models\QuotationContact;
+use App\Models\QuotationLineItem;
+use App\Models\QuotationTemplate;
 use App\Models\User;
 use App\Services\DashboardService;
 use App\Services\PdfService;
@@ -167,7 +171,17 @@ class QuotationController extends Controller
             ->when($lead->branch_id, fn ($q) => $q->where(fn ($sq) => $sq->where('branch_id', $lead->branch_id)->orWhereNull('branch_id')))
             ->get();
 
-        return view('quotations.builder', compact('quote', 'lead', 'openQuotes', 'availableLeads', 'branchEngineers'));
+        // dynamic builder: starting values for a new quotation, saved company-wide templates and contacts
+        $lead->loadMissing(['branch', 'assignedEngineer']);
+        $builderDefaults = Quotation::defaultsForLead($lead);
+        $quoteTemplates = QuotationTemplate::orderBy('name')->get(['id', 'kind', 'name', 'body', 'created_by_id']);
+        $quoteContacts = QuotationContact::orderBy('name')->get(['id', 'name', 'position', 'phone', 'created_by_id']);
+        $canOverrideAmount = $user->can('quotes.approve');
+
+        return view('quotations.builder', compact(
+            'quote', 'lead', 'openQuotes', 'availableLeads', 'branchEngineers',
+            'builderDefaults', 'quoteTemplates', 'quoteContacts', 'canOverrideAmount',
+        ));
     }
 
     /**
@@ -227,7 +241,7 @@ class QuotationController extends Controller
     {
         $this->authorize('update', $quotation);
 
-        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
         $submitted = $this->submitAfterSave($request, $quote);
 
         if ($request->wantsJson()) {
@@ -274,7 +288,7 @@ class QuotationController extends Controller
     {
         $this->authorize('update', $quotation);
 
-        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
 
         return response()->json([
             'success' => true,
@@ -449,6 +463,50 @@ class QuotationController extends Controller
 
         // ?inline=1 displays the PDF in the browser instead of downloading it
         return $this->pdfService->generateQuotationPdf($quotation, $outputType, $request->boolean('inline'));
+    }
+
+    /**
+     * The builder's current form as the quotation PDF, without saving anything: shown inline for the live
+     * preview and printing, or downloaded (?download=1). Works for unsaved quotations too (lead_id).
+     */
+    public function previewPdf(PreviewQuotationRequest $request): Response
+    {
+        $data = $request->validated();
+
+        if (! empty($data['quotation_id'])) {
+            $existing = Quotation::with(['lead.assignedEngineer', 'branch'])->findOrFail($data['quotation_id']);
+            $this->authorize('view', $existing);
+            $lead = $existing->lead;
+            $quote = $existing->replicate();
+            $quote->quote_number = $existing->quote_number;
+        } else {
+            $this->authorize('create', Quotation::class);
+            $existing = null;
+            $lead = Lead::accessibleBy($request->user())->with(['branch', 'assignedEngineer'])->findOrFail($data['lead_id']);
+            $quote = new Quotation(Quotation::defaultsForLead($lead));
+            $quote->quote_number = 'DRAFT';
+            $quote->branch_id = $lead->branch_id;
+        }
+
+        $quote->fill(collect($data)->only(array_merge(QuotationService::HEADER_FIELDS, [
+            'quote_date', 'validity_days', 'output_type', 'discount_type', 'discount_value', 'vat_rate',
+            'technical_description', 'terms_conditions',
+        ]))->all());
+        $quote->quote_date ??= now();
+        $quote->vat_rate ??= 0.05;
+        $quote->setRelation('lead', $lead);
+        $quote->setRelation('branch', $lead->branch);
+
+        $lines = collect($this->quotationService->lineItemRows($data['items'] ?? [], $request->user(), $existing))
+            ->map(fn (array $row) => new QuotationLineItem($row));
+        $quote->setRelation('lineItems', $lines);
+        $quote->forceFill($quote->totalsFor((float) $lines->sum('total_amount')));
+
+        $outputMode = $data['preview_output'] ?? $quote->output_type ?? 'tax';
+        $pdf = $this->pdfService->quotationPdf($quote, $outputMode);
+        $fileName = "Quotation_{$quote->quote_number}_{$outputMode}.pdf";
+
+        return $request->boolean('download') ? $pdf->download($fileName) : $pdf->stream($fileName);
     }
 
     /**

@@ -1,0 +1,311 @@
+@php
+    /*
+     * Rich Mount quotation (company format, rendered by dompdf) for the three quotation types:
+     *  - simple:   subject line, item rows, photos in a "REFERENCE" row under their item (reference format 3);
+     *  - multiple: project line, item rows with their photos inside the description (reference format 2);
+     *  - section:  project line, red section headings (PRELIMINARIES, SCOPE OF WORK...) with numbering restarting
+     *              in each section, Included / description-only rows, section subtotals (reference format 1).
+     * All three: letterhead, client / quote details, green total band with the amount in words, Terms and
+     * Conditions, Payment Terms, Point of Contact and the burgundy address footer on every page.
+     * Needs: $quote, $lead, $branch, $items, $outputMode (tax | notax | tech), $quoteType.
+     */
+    use App\Models\Quotation;
+    use App\Support\RichText;
+
+    $priced = $outputMode !== 'tech';
+    $cols = $priced ? 6 : 4;
+    $letterhead = public_path('images/quotation-letterhead.png');
+    $logo = public_path('images/rich-mount-logo.png');
+    $money = fn ($value) => number_format((float) $value, 2);
+    $qty = fn ($value) => rtrim(rtrim(number_format((float) $value, 3, '.', ','), '0'), '.');
+    $vatPercent = rtrim(rtrim(number_format((float) $quote->vat_rate * 100, 2), '0'), '.');
+    $totalDue = $outputMode === 'tax' ? $quote->grand_total : $quote->taxable_amount;
+
+    $client = $quote->client_company ?: $lead?->company_name;
+    $project = $quote->project_title ?: $lead?->subject;
+    $projectLabel = $quoteType === 'simple' ? 'SUBJECT' : 'PROJECT';
+
+    // photo inside a fixed box without distortion (dompdf has no object-fit)
+    $fit = function (string $path, int $maxW, int $maxH): ?array {
+        $file = storage_path('app/public/' . $path);
+        if (! is_file($file)) {
+            return null;
+        }
+        [$w, $h] = @getimagesize($file) ?: [0, 0];
+        if (! $w || ! $h) {
+            return null;
+        }
+        $scale = min($maxW / $w, $maxH / $h, 1);
+
+        return ['src' => $file, 'w' => (int) floor($w * $scale), 'h' => (int) floor($h * $scale)];
+    };
+
+    // group rows: each item / note keeps the sub-descriptions that follow it; section rows stay on their own
+    $rows = [];
+    foreach ($items as $line) {
+        if ($line->isSubDesc()) {
+            if ($rows && in_array(end($rows)['kind'], ['item', 'note'], true)) {
+                $rows[array_key_last($rows)]['subdescs'][] = $line;
+            }
+            continue;
+        }
+        $rows[] = ['kind' => $line->isSection() ? 'section' : ($line->isNote() ? 'note' : 'item'), 'line' => $line, 'subdescs' => []];
+    }
+
+    // section subtotals (section type, when more than one section has priced items)
+    $sectionTotals = [];
+    $current = null;
+    foreach ($rows as $i => $row) {
+        if ($row['kind'] === 'section') {
+            $current = $i;
+            $sectionTotals[$i] = 0;
+        } elseif ($current !== null && $row['kind'] === 'item' && ! $row['line']->isUnpriced()) {
+            $sectionTotals[$current] += (float) $row['line']->total_amount;
+        }
+    }
+    $showSectionTotals = $priced && $quoteType === 'section' && count(array_filter($sectionTotals)) > 1;
+
+    // "Label: text" clauses print the label in bold red, like the company's standard terms
+    $clauseLines = fn (?string $text) => array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $text)), fn ($l) => $l !== ''));
+    $clause = function (string $line): string {
+        if (preg_match('/^(\d+[.)]?\s*)?([^:]{2,40}):\s+(.+)$/u', $line, $m) && ! preg_match('/https?$/i', $m[2])) {
+            return e($m[1]) . '<b class="hl">' . e($m[2]) . ':</b> ' . e($m[3]);
+        }
+
+        return e($line);
+    };
+    $paymentClause = function (string $line, int $index): string {
+        $html = preg_replace('/(RICH MOUNT CONTRACTING &amp; INTERIORS L\.L\.C\.?)/', '<b>$1</b>', e($line));
+        if ($index === 0 && preg_match('/^(\d+[.)]?\s*)(.+)$/u', $line, $m)) {
+            return e($m[1]) . '<b class="hl">' . e($m[2]) . '</b>';
+        }
+
+        return $html;
+    };
+    $terms = $clauseLines($quote->terms_conditions);
+    $payment = $clauseLines($quote->payment_terms);
+    $hasContact = $quote->poc_name || $quote->poc_position || $quote->poc_phone;
+@endphp
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{ $quote->quote_number }} - Quotation</title>
+    <style>
+        @page { margin: 34px 44px 96px 44px; }
+        body { font-family: Helvetica, Arial, sans-serif; font-size: 10px; color: #111; line-height: 1.3; margin: 0; }
+        table { border-collapse: collapse; width: 100%; }
+        td, th { vertical-align: top; }
+
+        #foot { position: fixed; bottom: -70px; left: -10px; right: -10px; height: 26px; background: #9b1b3a; color: #fff;
+                border-radius: 13px; text-align: center; font-size: 12px; line-height: 26px; }
+
+        .lh-img { width: 100%; }
+        .lh td { vertical-align: middle; }
+        .lh .logo img { width: 170px; }
+        .lh .co { text-align: right; }
+        .lh .co .en { color: #9b1b3a; font-size: 17px; font-weight: bold; margin-bottom: 6px; }
+        .lh .co .ln { font-size: 11.5px; color: #111; margin-top: 2px; }
+        .lh-rule { border-top: 1.5px solid #111; margin: 8px 0 10px; }
+        h1 { text-align: center; font-size: 24px; margin: 6px 0 12px; letter-spacing: 0.5px; }
+
+        .grid td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; }
+        .grid .head { background: #f2f2f2; font-weight: bold; }
+        .grid .lbl { background: #f2f2f2; font-weight: bold; width: 27%; }
+        .grid .lbl-r { background: #f2f2f2; font-weight: bold; width: 21%; }
+
+        .project { border: 1px solid #111; padding: 5px 6px; margin: 10px 0; font-weight: bold; font-size: 10.5px; min-height: 26px; text-transform: uppercase; }
+
+        .items th { border: 1px solid #111; padding: 6px 4px; font-size: 10.5px; text-align: center; background: #fff; }
+        .items td { border: 1px solid #111; padding: 5px 4px; font-size: 10px; }
+        .items .no, .items .c { text-align: center; vertical-align: middle; }
+        .items .r { text-align: right; vertical-align: middle; font-weight: bold; white-space: nowrap; }
+        .items .sec { color: #c00000; font-weight: bold; font-size: 11px; text-transform: uppercase; padding: 6px 4px; }
+        .items .sub-t td { background: #f7f7f7; font-weight: bold; text-align: right; }
+        .items .desc ul, .items .desc ol { margin: 2px 0 2px 14px; padding: 0; }
+        .items .subdesc { margin-top: 4px; }
+        .items .ref-label { color: #c00000; font-weight: bold; font-size: 11px; text-align: center; vertical-align: middle; line-height: 1.25; }
+        .photo { display: inline-block; margin: 5px 6px 0 0; text-align: center; vertical-align: top; }
+        .photo img { border: 1px solid #ccc; }
+        .photo small { display: block; font-size: 8.5px; color: #444; font-style: italic; margin-top: 2px; }
+
+        .total td { background: #d5efd9; border: 1px solid #111; padding: 5px 6px; font-weight: bold; font-size: 10.5px; }
+        .total .amt { text-align: right; white-space: nowrap; }
+        .words td { background: #d5efd9; border: 1px solid #111; padding: 7px 6px; text-align: center; font-weight: bold; font-size: 10.5px; }
+
+        .box { margin-top: 10px; page-break-inside: avoid; }
+        .box .bh { background: #dae8fc; border: 1px solid #111; padding: 5px 5px; font-weight: bold; font-size: 10.5px; }
+        .box .bb { border: 1px solid #111; border-top: none; padding: 4px 5px; font-size: 10px; }
+        .box .bb div { margin: 1.5px 0; }
+        .hl { color: #c00000; }
+        .poc td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; }
+        .poc .k { font-weight: bold; width: 56%; }
+    </style>
+</head>
+<body>
+    <div id="foot">Office No. 05, Al Wasl Building, Street 47, Ras Al Khor 2. Dubai UAE</div>
+
+    {{-- Letterhead: the company's letterhead image when public/images/quotation-letterhead.png exists --}}
+    @if(is_file($letterhead))
+        <img class="lh-img" src="{{ $letterhead }}" alt="Rich Mount Contracting &amp; Interiors L.L.C">
+    @else
+        <table class="lh">
+            <tr>
+                <td class="logo">@if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@else<b>RICH MOUNT</b>@endif</td>
+                <td class="co">
+                    <div class="en">Rich Mount Contracting &amp; Interiors L.L.C</div>
+                    <div class="ln">Tel: 042950285 | PO Box 97921 | Dubai, UAE</div>
+                    <div class="ln">www.rich-mounts.com | info@rich-mounts.com</div>
+                </td>
+            </tr>
+        </table>
+    @endif
+    <div class="lh-rule"></div>
+
+    <h1>QUOTATION</h1>
+
+    <table class="grid">
+        <tr>
+            <td class="head" colspan="2">CLIENT DETAILS:</td>
+            <td class="head" colspan="2">QUOTE DETAILS:</td>
+        </tr>
+        <tr>
+            <td class="lbl">Company Name:</td><td>{{ $client ?: '—' }}</td>
+            <td class="lbl-r">Date:</td><td>{{ ($quote->quote_date ?? now())->format('d/m/Y') }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">Address:</td><td>{{ $quote->client_address ?: '—' }}</td>
+            <td class="lbl-r">Quote Number:</td><td>{{ $quote->quote_number }}</td>
+        </tr>
+        <tr>
+            <td class="lbl">PR Number:</td><td>{{ $quote->pr_number ?: 'N/A' }}</td>
+            <td class="lbl-r">Site Visited By:</td><td>{{ $quote->site_visited_by ? strtoupper($quote->site_visited_by) : '—' }}</td>
+        </tr>
+    </table>
+
+    <div class="project">{{ $projectLabel }}: {{ $project }}</div>
+
+    <table class="items">
+        <tr>
+            <th style="width: 7%;">SL. No.</th>
+            <th style="width: {{ $priced ? 40 : 63 }}%;">Description</th>
+            <th style="width: 9%;">Qty</th>
+            <th style="width: {{ $priced ? 10 : 21 }}%;">Unit</th>
+            @if($priced)
+                <th style="width: 12%;">Rate</th>
+                <th style="width: 22%;">Price</th>
+            @endif
+        </tr>
+
+        @php $number = 0; @endphp
+        @foreach($rows as $index => $row)
+            @php $line = $row['line']; @endphp
+
+            @if($row['kind'] === 'section')
+                @if($showSectionTotals && $loop->index > 0)
+                    @include('quotations.pdf.partials.section-subtotal', ['rows' => $rows, 'sectionTotals' => $sectionTotals, 'before' => $index, 'cols' => $cols, 'money' => $money])
+                @endif
+                <tr><td class="sec" colspan="{{ $cols }}">{{ $line->description }}</td></tr>
+                @php if ($quoteType === 'section') { $number = 0; } @endphp
+                @continue
+            @endif
+
+            @php
+                $number++;
+                $photos = collect($line->photos ?? [])->map(fn ($path, $i) => ($img = $fit($path, $quoteType === 'simple' ? 190 : 175, $quoteType === 'simple' ? 150 : 135)) ? $img + ['caption' => $line->photoCaption($i)] : null)->filter();
+                $photosInCell = $quoteType !== 'simple';
+            @endphp
+            <tr>
+                <td class="no">{{ $number }}</td>
+                <td class="desc">
+                    {!! RichText::toHtml($line->description) !!}
+                    @foreach($row['subdescs'] as $subdesc)
+                        <div class="subdesc">{!! RichText::toHtml($subdesc->description) !!}</div>
+                    @endforeach
+                    @if($photosInCell)
+                        @foreach($photos as $photo)
+                            <span class="photo"><img src="{{ $photo['src'] }}" width="{{ $photo['w'] }}" height="{{ $photo['h'] }}" alt="">@if($photo['caption'])<small>{{ $photo['caption'] }}</small>@endif</span>
+                        @endforeach
+                    @endif
+                </td>
+                @if($row['kind'] === 'note')
+                    <td colspan="{{ $cols - 2 }}"></td>
+                @elseif($line->isUnpriced() && $line->hide_pricing)
+                    <td class="c" colspan="{{ $cols - 2 }}"><b>{{ ucfirst($line->pricing) }}</b></td>
+                @else
+                    <td class="c">{{ $qty($line->quantity) }}</td>
+                    <td class="c">{{ $line->unit }}</td>
+                    @if($priced)
+                        @if($line->isUnpriced())
+                            <td class="c"></td>
+                            <td class="c"><b>{{ ucfirst($line->pricing) }}</b></td>
+                        @else
+                            <td class="c">{{ (float) $line->unit_price > 0 ? $qty($line->unit_price) : '' }}</td>
+                            <td class="r">{{ (float) $line->total_amount > 0 ? $money($line->total_amount) : '' }}</td>
+                        @endif
+                    @endif
+                @endif
+            </tr>
+
+            @if(! $photosInCell && $photos->isNotEmpty())
+                <tr>
+                    <td class="ref-label">@foreach(str_split('REFERENCE') as $letter){{ $letter }}<br>@endforeach</td>
+                    <td colspan="{{ $cols - 1 }}">
+                        @foreach($photos as $photo)
+                            <span class="photo"><img src="{{ $photo['src'] }}" width="{{ $photo['w'] }}" height="{{ $photo['h'] }}" alt="">@if($photo['caption'])<small>{{ $photo['caption'] }}</small>@endif</span>
+                        @endforeach
+                    </td>
+                </tr>
+            @endif
+        @endforeach
+
+        @if($showSectionTotals)
+            @include('quotations.pdf.partials.section-subtotal', ['rows' => $rows, 'sectionTotals' => $sectionTotals, 'before' => count($rows), 'cols' => $cols, 'money' => $money])
+        @endif
+
+        @if($priced)
+            @if($outputMode === 'tax')
+                <tr class="total"><td colspan="4" class="amt">SUBTOTAL</td><td>AED</td><td class="amt">{{ $money($quote->subtotal) }}</td></tr>
+                @if((float) $quote->discount_amount > 0)
+                    <tr class="total"><td colspan="4" class="amt">DISCOUNT</td><td>AED</td><td class="amt">- {{ $money($quote->discount_amount) }}</td></tr>
+                @endif
+                <tr class="total"><td colspan="4" class="amt">VAT {{ $vatPercent }}%</td><td>AED</td><td class="amt">{{ $money($quote->vat_amount) }}</td></tr>
+            @elseif((float) $quote->discount_amount > 0)
+                <tr class="total"><td colspan="4" class="amt">SUBTOTAL</td><td>AED</td><td class="amt">{{ $money($quote->subtotal) }}</td></tr>
+                <tr class="total"><td colspan="4" class="amt">DISCOUNT</td><td>AED</td><td class="amt">- {{ $money($quote->discount_amount) }}</td></tr>
+            @endif
+            <tr class="total"><td colspan="4" class="amt">TOTAL AMOUNT</td><td>AED</td><td class="amt">{{ $money($totalDue) }}</td></tr>
+            <tr class="words"><td colspan="6">{{ Quotation::amountInWords((float) $totalDue) }}</td></tr>
+        @endif
+    </table>
+
+    @if($terms)
+        <div class="box">
+            <div class="bh">TERMS AND CONDITIONS:</div>
+            <div class="bb">
+                @foreach($terms as $line)<div>{!! $clause($line) !!}</div>@endforeach
+            </div>
+        </div>
+    @endif
+
+    @if($payment)
+        <div class="box">
+            <div class="bh">PAYMENT TERMS:</div>
+            <div class="bb">
+                @foreach($payment as $i => $line)<div>{!! $paymentClause($line, $i) !!}</div>@endforeach
+            </div>
+        </div>
+    @endif
+
+    @if($hasContact)
+        <div class="box">
+            <table class="poc">
+                <tr><td colspan="2" style="background: #dae8fc; font-weight: bold;">POINT OF CONTACT</td></tr>
+                <tr><td class="k">Engineer Name:</td><td>{{ $quote->poc_name }}</td></tr>
+                <tr><td class="k">Position:</td><td>{{ $quote->poc_position }}</td></tr>
+                <tr><td class="k">Contact Number:</td><td>{{ $quote->poc_phone }}</td></tr>
+            </table>
+        </div>
+    @endif
+</body>
+</html>

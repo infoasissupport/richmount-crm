@@ -83,7 +83,7 @@
 
                     <label class="field">
                         <span class="field-label">Budget (AED)</span>
-                        <input name="estimated_value" id="leadBudgetInput" type="number" step="1000" min="0" placeholder="0">
+                        <input name="estimated_value" id="leadBudgetInput" type="number" step="any" min="0" placeholder="0">
                     </label>
 
                     {{-- Row 6: Source & Branch (Branch is hidden when editing, so Assigned Engineer moves up beside Source) --}}
@@ -207,7 +207,7 @@
         filterEngineersByBranch(String(lead.branch_id || ''));
         document.getElementById('leadEngineerSelect').value = lead.assigned_engineer_id || '';
         document.getElementById('leadSourceSelect').value = lead.source || 'Website';
-        document.getElementById('leadBudgetInput').value = lead.estimated_value ? Math.round(lead.estimated_value) : '';
+        document.getElementById('leadBudgetInput').value = Number(lead.estimated_value) > 0 ? lead.estimated_value : '';
         document.getElementById('leadDateInput').value = lead.lead_date ? String(lead.lead_date).substring(0, 10) : '{{ date('Y-m-d') }}';
         document.getElementById('leadNotesInput').value = lead.notes || '';
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg> Save Changes';

@@ -136,6 +136,42 @@ class InvoiceTest extends TestCase
         $response->assertHeader('content-type', 'application/pdf');
     }
 
+    public function test_pending_invoice_is_payable_by_accountant_only_and_not_engineer(): void
+    {
+        $invoice = Invoice::where('balance_due', '>', 0)->first();
+        $this->assertNotNull($invoice);
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->actingAs($engineer)
+            ->post("/invoices/{$invoice->id}/payment", [
+                'amount' => 100.00,
+                'payment_method' => 'bank_transfer',
+            ])
+            ->assertForbidden();
+
+        // Engineer project page must not show Pay or Customer Payment buttons
+        $this->actingAs($engineer)
+            ->get("/projects/{$invoice->project_id}")
+            ->assertOk()
+            ->assertDontSee('title="Record Payment"', false)
+            ->assertDontSee('openCustomerPaymentModal()', false);
+
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $this->actingAs($accountant)
+            ->get("/projects/{$invoice->project_id}")
+            ->assertOk()
+            ->assertSee('title="Record Payment"', false);
+        $this->actingAs($accountant)
+            ->post("/invoices/{$invoice->id}/payment", [
+                'amount' => 100.00,
+                'payment_method' => 'bank_transfer',
+                'payment_reference' => 'ACC-PAY-01',
+            ])
+            ->assertRedirect();
+
+        $this->assertGreaterThanOrEqual(100.00, (float) $invoice->fresh()->paid_amount);
+    }
+
     public function test_mobile_api_invoice_endpoints(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();

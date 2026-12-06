@@ -1035,8 +1035,23 @@ PROMPT;
         ];
     }
 
+    protected function canRunShellExec(): bool
+    {
+        if (! function_exists('shell_exec')) {
+            return false;
+        }
+
+        $disabled = array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions'))));
+
+        return ! in_array('shell_exec', $disabled, true);
+    }
+
     protected function tryServerCliOcr(UploadedFile $file): ?string
     {
+        if (! $this->canRunShellExec()) {
+            return null;
+        }
+
         $path = $file->getRealPath();
         if (! $path || ! is_file($path)) {
             return null;

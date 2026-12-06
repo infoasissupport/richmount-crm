@@ -98,4 +98,35 @@ class UserManagementTest extends TestCase
 
         $this->assertSoftDeleted('users', ['id' => $ramesh->id]);
     }
+
+    public function test_cannot_create_or_promote_second_super_admin(): void
+    {
+        $admin = User::where('email', 'john.doe@richmount.ae')->firstOrFail();
+        $ali = User::where('email', 'ali.khan@richmount.ae')->firstOrFail();
+        $this->actingAs($admin);
+
+        $this->post('/users', [
+            'name' => 'Second Admin',
+            'email' => 'second.admin@richmount.ae',
+            'password' => 'secret123',
+            'role_name' => 'super_admin',
+        ])->assertSessionHasErrors('role_name');
+
+        $this->assertDatabaseMissing('users', ['email' => 'second.admin@richmount.ae']);
+
+        $this->put("/users/{$ali->id}", [
+            'name' => $ali->name,
+            'email' => $ali->email,
+            'role_name' => 'super_admin',
+        ])->assertSessionHasErrors('role_name');
+
+        $this->assertEquals('engineer', $ali->fresh()->role_name);
+
+        // Existing Super Admin can still update their own account
+        $this->put("/users/{$admin->id}", [
+            'name' => 'John Doe',
+            'email' => $admin->email,
+            'role_name' => 'super_admin',
+        ])->assertSessionHasNoErrors();
+    }
 }

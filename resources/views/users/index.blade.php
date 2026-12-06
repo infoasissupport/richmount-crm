@@ -305,7 +305,7 @@
                         <span class="field-label">Role *</span>
                         <span class="select-wrap">
                             <select name="role_name" id="userRoleSelect" required onchange="syncRoleFields(this.value)">
-                                <option value="super_admin">Super Admin (All access)</option>
+                                <option value="super_admin" id="superAdminRoleOption">Super Admin (All access)</option>
                                 <option value="estimation">Estimation User</option>
                                 <option value="engineer" selected>Project Engineer</option>
                                 <option value="accountant">Accountant</option>
@@ -363,6 +363,15 @@
 </div>
 
 <script>
+    const hasSuperAdmin = @json($hasSuperAdmin ?? false);
+
+    function toggleSuperAdminOption(allow) {
+        const opt = document.getElementById('superAdminRoleOption');
+        if (!opt) return;
+        opt.hidden = !allow;
+        opt.disabled = !allow;
+    }
+
     function openCreateUserModal() {
         document.getElementById('modalTitle').textContent = 'Create New User';
         document.getElementById('modalSub').textContent = 'Assign role, branch scope, and credentials';
@@ -370,6 +379,7 @@
         document.getElementById('userForm').action = "{{ route('users.store') }}";
         document.getElementById('userPasswordInput').required = true;
         document.getElementById('pwdHint').style.display = 'none';
+        toggleSuperAdminOption(!hasSuperAdmin);
         
         document.getElementById('userNameInput').value = '';
         document.getElementById('userEmailInput').value = '';
@@ -391,6 +401,7 @@
         document.getElementById('userForm').action = "/users/" + user.id;
         document.getElementById('userPasswordInput').required = false;
         document.getElementById('pwdHint').style.display = 'inline';
+        toggleSuperAdminOption(!hasSuperAdmin || user.role_name === 'super_admin');
 
         document.getElementById('userNameInput').value = user.name || '';
         document.getElementById('userEmailInput').value = user.email || '';

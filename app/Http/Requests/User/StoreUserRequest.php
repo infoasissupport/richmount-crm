@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\User;
 
+use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreUserRequest extends FormRequest
@@ -17,7 +18,16 @@ class StoreUserRequest extends FormRequest
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:100', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
-            'role_name' => ['required', 'string', 'in:super_admin,estimation,engineer,accountant'],
+            'role_name' => [
+                'required',
+                'string',
+                'in:super_admin,estimation,engineer,accountant',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if ($value === 'super_admin' && User::where('role_name', 'super_admin')->exists()) {
+                        $fail('A Super Admin account already exists. Only one Super Admin is allowed.');
+                    }
+                },
+            ],
             'branch_id' => ['nullable', 'exists:branches,id'],
             'all_branches' => ['nullable', 'boolean'],
             'phone' => ['nullable', 'string', 'max:30'],

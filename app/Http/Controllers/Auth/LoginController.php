@@ -22,7 +22,9 @@ class LoginController extends Controller
             return redirect()->route('dashboard');
         }
 
-        return view('auth.login');
+        $canRegisterSuperAdmin = ! User::where('role_name', 'super_admin')->exists();
+
+        return view('auth.login', compact('canRegisterSuperAdmin'));
     }
 
     /**

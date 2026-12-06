@@ -71,16 +71,41 @@ class AuthTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_guest_can_view_registration_page(): void
+    public function test_login_hides_super_admin_signup_when_super_admin_exists(): void
     {
+        $response = $this->get('/login');
+        $response->assertOk();
+        $response->assertDontSee('Sign up as Super Admin');
+
+        $this->get('/register')->assertRedirect('/login');
+
+        $this->post('/register', [
+            'name' => 'Another Admin',
+            'email' => 'another.admin@richmount.ae',
+            'password' => 'secret1234',
+            'password_confirmation' => 'secret1234',
+        ])->assertRedirect('/login');
+
+        $this->assertDatabaseMissing('users', ['email' => 'another.admin@richmount.ae']);
+        $this->assertGuest();
+    }
+
+    public function test_guest_can_view_registration_page_when_no_super_admin_exists(): void
+    {
+        User::where('role_name', 'super_admin')->forceDelete();
+
+        $this->get('/login')->assertOk()->assertSee('Sign up as Super Admin');
+
         $response = $this->get('/register');
         $response->assertStatus(200);
         $response->assertSee('Sign up');
         $response->assertSee('Super Admin');
     }
 
-    public function test_guest_can_register_as_super_admin_only(): void
+    public function test_guest_can_register_initial_super_admin_when_none_exists(): void
     {
+        User::where('role_name', 'super_admin')->forceDelete();
+
         $response = $this->post('/register', [
             'name' => 'Sara Al Nuaimi',
             'email' => 'sara@richmount.ae',
@@ -102,6 +127,8 @@ class AuthTest extends TestCase
 
     public function test_registration_requires_valid_data(): void
     {
+        User::where('role_name', 'super_admin')->forceDelete();
+
         $response = $this->post('/register', [
             'name' => '',
             'email' => 'invalid-email',

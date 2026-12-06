@@ -39,6 +39,7 @@ class UserController extends Controller
         $roles = Role::with('permissions')->get();
         $permissions = Permission::all();
         $auditLogs = AuditLog::with('user')->latest()->take(20)->get();
+        $hasSuperAdmin = User::where('role_name', 'super_admin')->exists();
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -47,7 +48,7 @@ class UserController extends Controller
             ]);
         }
 
-        return view('users.index', compact('users', 'branches', 'roles', 'permissions', 'auditLogs'));
+        return view('users.index', compact('users', 'branches', 'roles', 'permissions', 'auditLogs', 'hasSuperAdmin'));
     }
 
     /**

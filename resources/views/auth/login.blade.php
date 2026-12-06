@@ -57,10 +57,12 @@
 
         <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
 
+        @if($canRegisterSuperAdmin ?? false)
         <div style="text-align: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line, #e2e8f0); font-size: 13px; color: var(--muted, #64748b);">
             Don't have an account?
             <a href="{{ route('register') }}" style="color: var(--primary, #941C3C); font-weight: 600; text-decoration: none;">Sign up as Super Admin</a>
         </div>
+        @endif
     </form>
 </div>
 

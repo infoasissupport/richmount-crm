@@ -23,16 +23,26 @@ class RegisterController extends Controller
             return redirect()->route('dashboard');
         }
 
+        if (User::where('role_name', 'super_admin')->exists()) {
+            return redirect()->route('login')
+                ->withErrors(['email' => 'A Super Admin account already exists. Public registration is disabled.']);
+        }
+
         return view('auth.register');
     }
 
     /**
      * Handle an incoming Super Admin registration request.
-     * Public registration exclusively provisions Super Admin accounts.
+     * Public registration exclusively provisions the initial Super Admin account.
      * Other user accounts (Estimation, Engineer, Accountant) are created internally in Users & Roles.
      */
     public function register(Request $request): RedirectResponse
     {
+        if (User::where('role_name', 'super_admin')->exists()) {
+            return redirect()->route('login')
+                ->withErrors(['email' => 'A Super Admin account already exists. Cannot create another Super Admin account.']);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:100', 'unique:users,email'],

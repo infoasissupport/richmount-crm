@@ -114,6 +114,8 @@ Route::middleware('auth')->group(function () {
 
     // Work Completion Certificates
     Route::get('/work-completion-certificates/{wcc}/pdf', [WorkCompletionCertificateController::class, 'downloadPdf'])->name('wcc.pdf');
+    Route::post('/projects/{project}/work-completion-preview', [WorkCompletionCertificateController::class, 'preview'])->name('wcc.preview');
+    Route::put('/work-completion-certificates/{wcc}', [WorkCompletionCertificateController::class, 'update'])->name('wcc.update');
 
     // Invoices & Payments
     Route::post('/projects/{project}/invoices', [InvoiceController::class, 'store'])->name('invoices.store');

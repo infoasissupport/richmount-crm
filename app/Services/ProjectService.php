@@ -2,10 +2,14 @@
 
 namespace App\Services;
 
+use App\Jobs\SyncProjectToZohoJob;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\User;
+use App\Models\WorkCompletionCertificate;
+use App\Models\WorkCompletionPhoto;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 class ProjectService
@@ -18,7 +22,7 @@ class ProjectService
         $project = DB::transaction(function () use ($data, $author) {
             $data['project_number'] = Project::nextProjectNumber();
             $data['created_by_id'] = $author->id;
-            $data['status'] = !empty($data['client_po_number']) ? 'open' : 'popending';
+            $data['status'] = ! empty($data['client_po_number']) ? 'open' : 'popending';
 
             $project = Project::create($data);
 
@@ -33,7 +37,7 @@ class ProjectService
             return $project;
         });
 
-        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+        ZohoService::dispatchEntitySync(SyncProjectToZohoJob::class, $project);
 
         return $project;
     }
@@ -72,7 +76,7 @@ class ProjectService
             return $project;
         });
 
-        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+        ZohoService::dispatchEntitySync(SyncProjectToZohoJob::class, $project);
 
         return $project;
     }
@@ -89,7 +93,7 @@ class ProjectService
                 'client_po_amount' => $data['client_po_amount'] ?? $project->contract_value,
             ];
 
-            if (!empty($data['client_po_file'])) {
+            if (! empty($data['client_po_file'])) {
                 $update['client_po_file'] = $data['client_po_file'];
             }
 
@@ -111,7 +115,7 @@ class ProjectService
             return $project;
         });
 
-        ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+        ZohoService::dispatchEntitySync(SyncProjectToZohoJob::class, $project);
 
         return $project;
     }
@@ -137,8 +141,8 @@ class ProjectService
                 'inprogress' => $oldStatus === 'onhold' ? "Work resumed by {$user->name}" : "Work started by {$user->name}. Site mobilized.",
                 'onhold' => "Project put on hold: {$reason}",
                 'completed' => "Work completed report submitted by {$user->name}",
-                'invoicepending' => "Final invoice raised. Awaiting review to close.",
-                'closed' => "Project officially closed on final invoice settlement.",
+                'invoicepending' => 'Final invoice raised. Awaiting review to close.',
+                'closed' => 'Project officially closed on final invoice settlement.',
                 default => "Status changed from {$oldStatus} to {$status}",
             };
 
@@ -160,37 +164,12 @@ class ProjectService
     public function completeWork(Project $project, array $data, User $user): Project
     {
         return DB::transaction(function () use ($project, $data, $user) {
-            $checklist = collect($data['checklist'] ?? [])
-                ->only(array_keys(\App\Models\WorkCompletionCertificate::CHECKLIST))
-                ->map(fn ($row) => ['answer' => $row['answer'] ?? null, 'comment' => $row['comment'] ?? null])
-                ->all();
-            $scopeItems = array_values(array_filter(array_map('trim', $data['scope_items'] ?? []), 'strlen'));
-
             $wcc = $project->workCompletionCertificates()->create([
-                'certificate_number' => \App\Models\WorkCompletionCertificate::nextCertificateNumber(),
-                'certificate_date' => $data['certificate_date'] ?? now()->toDateString(),
-                'completion_date' => $data['completion_date'] ?? now()->toDateString(),
-                'work_description' => $data['work_description'] ?? ($project->name . ' - All scope of works executed in accordance with approved specifications.'),
-                'property' => $data['property'] ?? null,
-                'location' => $data['location'] ?? null,
-                'work_summary' => $data['work_summary'] ?? null,
-                'job_types' => array_values($data['job_types'] ?? []),
-                'job_type_other' => $data['job_type_other'] ?? null,
-                'checklist' => $checklist ?: null,
-                'scope_items' => $scopeItems ?: null,
-                'inspector_comments' => $data['inspector_comments'] ?? null,
-                'photo_layout' => $data['photo_layout'] ?? 'grid',
-                'retention_pct' => $data['retention_pct'] ?? 10.00,
-                'retention_amount' => $data['retention_amount'] ?? round($project->contract_value * 0.10, 2),
+                ...$this->workCompletionAttributes($project, $data, $user),
+                'certificate_number' => WorkCompletionCertificate::nextCertificateNumber(),
                 'engineer_id' => $user->id,
-                'rm_representative_name' => $data['rm_representative_name'] ?? $user->name,
-                'rm_manager_name' => $data['rm_manager_name'] ?? null,
-                'client_representative_name' => $data['client_representative_name'] ?? null,
-                'client_representative_title' => $data['client_representative_title'] ?? null,
-                'client_manager_name' => $data['client_manager_name'] ?? null,
-                'client_signed_at' => !empty($data['client_representative_name']) ? now() : null,
+                'client_signed_at' => ! empty($data['client_representative_name']) ? now() : null,
                 'status' => 'signed',
-                'notes' => $data['notes'] ?? null,
             ]);
 
             $this->storeCompletionPhotos($wcc, $data);
@@ -215,42 +194,168 @@ class ProjectService
     }
 
     /**
+     * Edit an issued work completion report. Existing photos are kept; uploaded photos are added after them.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateWorkCompletion(WorkCompletionCertificate $wcc, array $data, User $user): WorkCompletionCertificate
+    {
+        return DB::transaction(function () use ($wcc, $data, $user) {
+            $project = $wcc->project;
+            $clientName = $data['client_representative_name'] ?? null;
+
+            $wcc->update([
+                ...$this->workCompletionAttributes($project, $data, $user),
+                'client_signed_at' => empty($clientName) ? null : ($wcc->client_signed_at ?? now()),
+            ]);
+
+            $this->storeCompletionPhotos($wcc, $data);
+
+            $project->update([
+                'actual_end_date' => $wcc->completion_date,
+                'completion_report' => $wcc->work_description,
+            ]);
+
+            $project->activities()->create([
+                'user_id' => $user->id,
+                'kind' => 'completed',
+                'text' => "Work Completion Report {$wcc->certificate_number} updated.",
+            ]);
+
+            AuditService::log('updated', $project, "Updated WCC {$wcc->certificate_number} for project {$project->project_number}");
+
+            return $wcc;
+        });
+    }
+
+    /**
+     * Report fields shared by issuing and editing a work completion report.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function workCompletionAttributes(Project $project, array $data, User $user): array
+    {
+        $checklist = collect($data['checklist'] ?? [])
+            ->only(array_keys(WorkCompletionCertificate::CHECKLIST))
+            ->map(fn ($row) => ['answer' => $row['answer'] ?? null, 'comment' => $row['comment'] ?? null])
+            ->all();
+        $scopeItems = array_values(array_filter(array_map('trim', $data['scope_items'] ?? []), 'strlen'));
+
+        return [
+            'certificate_date' => $data['certificate_date'] ?? now()->toDateString(),
+            'completion_date' => $data['completion_date'] ?? now()->toDateString(),
+            'work_description' => $data['work_description'] ?? ($project->name.' - All scope of works executed in accordance with approved specifications.'),
+            'property' => $data['property'] ?? null,
+            'location' => $data['location'] ?? null,
+            'work_summary' => $data['work_summary'] ?? null,
+            'job_types' => array_values($data['job_types'] ?? []),
+            'job_type_other' => $data['job_type_other'] ?? null,
+            'checklist' => $checklist ?: null,
+            'scope_items' => $scopeItems ?: null,
+            'inspector_comments' => $data['inspector_comments'] ?? null,
+            'photo_layout' => $data['photo_layout'] ?? 'grid',
+            'retention_pct' => $data['retention_pct'] ?? 10.00,
+            'retention_amount' => $data['retention_amount'] ?? round($project->contract_value * 0.10, 2),
+            'rm_representative_name' => $data['rm_representative_name'] ?? $user->name,
+            'rm_manager_name' => $data['rm_manager_name'] ?? null,
+            'client_representative_name' => $data['client_representative_name'] ?? null,
+            'client_representative_title' => $data['client_representative_title'] ?? null,
+            'client_manager_name' => $data['client_manager_name'] ?? null,
+            'notes' => $data['notes'] ?? null,
+        ];
+    }
+
+    /**
      * Saves the report's site photos. "grid" layout: photos[] printed two per row.
      * "before_after" layout: photo_pairs[n][before|after] printed side by side (Before left, After right).
+     * New photos are numbered after any the report already has.
      */
-    protected function storeCompletionPhotos(\App\Models\WorkCompletionCertificate $wcc, array $data): void
+    protected function storeCompletionPhotos(WorkCompletionCertificate $wcc, array $data): void
     {
-        $sort = 0;
-        $store = function ($file, string $position, int $pair = 0, ?string $caption = null) use ($wcc, &$sort) {
-            if (! $file instanceof \Illuminate\Http\UploadedFile) {
+        $hasPhotos = $wcc->exists && $wcc->photos()->exists();
+        $sortStart = $hasPhotos ? (int) $wcc->photos()->max('sort_order') + 1 : 0;
+        $pairStart = $hasPhotos ? (int) $wcc->photos()->max('pair_index') + 1 : 0;
+
+        foreach ($this->uploadedCompletionPhotos($data, $sortStart, $pairStart) as $photo) {
+            $wcc->photos()->create([
+                ...$photo['attributes'],
+                'file_path' => $photo['file']->store('completion_photos', 'public'),
+            ]);
+        }
+    }
+
+    /**
+     * Builds an unsaved report from the form, for the PDF preview: an issued report's own number and
+     * photos are kept, and the uploaded photos are shown after them from their temporary files.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function previewWorkCompletion(Project $project, array $data, User $user, ?WorkCompletionCertificate $existing = null): WorkCompletionCertificate
+    {
+        $wcc = new WorkCompletionCertificate([
+            ...$this->workCompletionAttributes($project, $data, $user),
+            'certificate_number' => $existing?->certificate_number ?? WorkCompletionCertificate::nextCertificateNumber(),
+        ]);
+        $wcc->setRelation('project', $project->loadMissing(['branch', 'lead', 'quotation']));
+        $wcc->setRelation('engineer', $existing?->engineer ?? $user);
+
+        $photos = $existing ? $existing->photos()->get() : collect();
+        $sortStart = $photos->isEmpty() ? 0 : (int) $photos->max('sort_order') + 1;
+        $pairStart = $photos->isEmpty() ? 0 : (int) $photos->max('pair_index') + 1;
+
+        foreach ($this->uploadedCompletionPhotos($data, $sortStart, $pairStart) as $upload) {
+            $photo = new WorkCompletionPhoto($upload['attributes']);
+            $photo->preview_path = $upload['file']->getRealPath();
+            $photos->push($photo);
+        }
+        $wcc->setRelation('photos', $photos->sortBy('sort_order')->values());
+
+        return $wcc;
+    }
+
+    /**
+     * The uploaded photos of the chosen layout, numbered from the given sort order and pair index.
+     * "grid" layout: photos[] printed two per row.
+     * "before_after" layout: photo_pairs[n][before|after] printed side by side (Before left, After right).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array{file: UploadedFile, attributes: array{position: string, pair_index: int, caption: ?string, sort_order: int}}>
+     */
+    protected function uploadedCompletionPhotos(array $data, int $sortStart, int $pairStart): array
+    {
+        $photos = [];
+        $add = function ($file, string $position, int $pair = 0, ?string $caption = null) use (&$photos, &$sortStart) {
+            if (! $file instanceof UploadedFile) {
                 return;
             }
-            $wcc->photos()->create([
-                'file_path' => $file->store('completion_photos', 'public'),
+            $photos[] = ['file' => $file, 'attributes' => [
                 'position' => $position,
                 'pair_index' => $pair,
                 'caption' => $caption,
-                'sort_order' => $sort++,
-            ]);
+                'sort_order' => $sortStart++,
+            ]];
         };
 
         if (($data['photo_layout'] ?? 'grid') === 'before_after') {
-            $pair = 0;
+            $pair = $pairStart;
             foreach ($data['photo_pairs'] ?? [] as $row) {
                 if (empty($row['before']) && empty($row['after'])) {
                     continue;
                 }
                 $caption = filled($row['caption'] ?? null) ? trim($row['caption']) : null;
-                $store($row['before'] ?? null, 'before', $pair, $caption);
-                $store($row['after'] ?? null, 'after', $pair, $caption);
+                $add($row['before'] ?? null, 'before', $pair, $caption);
+                $add($row['after'] ?? null, 'after', $pair, $caption);
                 $pair++;
             }
 
-            return;
+            return $photos;
         }
 
         foreach ($data['photos'] ?? [] as $file) {
-            $store($file, 'photo');
+            $add($file, 'photo');
         }
+
+        return $photos;
     }
 }

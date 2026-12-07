@@ -89,6 +89,14 @@ class PdfService
     {
         $wcc->load(['project.branch', 'project.lead', 'project.quotation', 'engineer', 'photos']);
 
+        return $this->workCompletionPdf($wcc)->download("Work_Completion_Report_{$wcc->certificate_number}.pdf");
+    }
+
+    /**
+     * Render a Work Completion Report, saved or not; its project, engineer and photos relations must be set.
+     */
+    public function workCompletionPdf(WorkCompletionCertificate $wcc): \Barryvdh\DomPDF\PDF
+    {
         $pdf = Pdf::loadView('pdf.work_completion_certificate', [
             'wcc' => $wcc,
             'project' => $wcc->project,
@@ -111,7 +119,7 @@ class PdfService
             [0.27, 0.27, 0.27]
         );
 
-        return $pdf->download("Work_Completion_Report_{$wcc->certificate_number}.pdf");
+        return $pdf;
     }
 
     /**

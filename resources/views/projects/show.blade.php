@@ -112,14 +112,6 @@
         @endcan
         @endif
 
-        {{-- Customer Payment Received (Accountant / Super Admin only) --}}
-        @if(in_array($project->status, ['open', 'inprogress', 'completed']) && (auth()->user()->isAccountant() || auth()->user()->isSuperAdmin()))
-        <button class="btn btn-ghost" type="button" onclick="openCustomerPaymentModal()">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-            Customer Payment
-        </button>
-        @endif
-
         @if($project->status === 'inprogress')
             @can('invoices.create')
             <button class="btn btn-ghost" type="button" onclick="openInvoiceModal(false)">
@@ -349,11 +341,42 @@
                     <p class="notes" style="margin: 0; font-size: 11.5px;">{{ $project->completion_report }}</p>
 
                     @if($project->latestWorkCompletionCertificate)
-                        <div style="margin-top: 8px;">
-                            <a class="btn btn-ghost btn-sm" href="{{ route('wcc.pdf', $project->latestWorkCompletionCertificate) }}" target="_blank">
+                        @php $wcc = $project->latestWorkCompletionCertificate; @endphp
+                        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
+                            <a class="btn btn-ghost btn-sm" href="{{ route('wcc.pdf', $wcc) }}" target="_blank">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-                                Work Completion Report ({{ $project->latestWorkCompletionCertificate->certificate_number }})
+                                Work Completion Report ({{ $wcc->certificate_number }})
                             </a>
+                            @can('projects.edit')
+                                <button class="btn btn-ghost btn-sm" type="button" onclick="openCompleteModal(this)"
+                                    data-wcc="{{ json_encode([
+                                        'id' => $wcc->id,
+                                        'action' => route('wcc.update', $wcc),
+                                        'certificate_number' => $wcc->certificate_number,
+                                        'completion_date' => $wcc->completion_date?->format('Y-m-d'),
+                                        'certificate_date' => $wcc->certificate_date?->format('Y-m-d'),
+                                        'property' => $wcc->property,
+                                        'location' => $wcc->location,
+                                        'work_summary' => $wcc->work_summary,
+                                        'job_types' => $wcc->job_types ?? [],
+                                        'job_type_other' => $wcc->job_type_other,
+                                        'checklist' => $wcc->checklist ?? [],
+                                        'scope_items' => $wcc->scope_items ?? [],
+                                        'inspector_comments' => $wcc->inspector_comments,
+                                        'work_description' => $wcc->work_description,
+                                        'rm_representative_name' => $wcc->rm_representative_name,
+                                        'client_representative_name' => $wcc->client_representative_name,
+                                        'rm_manager_name' => $wcc->rm_manager_name,
+                                        'client_manager_name' => $wcc->client_manager_name,
+                                        'client_representative_title' => $wcc->client_representative_title,
+                                        'photo_layout' => $wcc->photo_layout ?? 'grid',
+                                        'retention_pct' => $wcc->retention_pct,
+                                        'photo_count' => $wcc->photos()->count(),
+                                    ]) }}">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                                    Edit Report
+                                </button>
+                            @endcan
                         </div>
                     @endif
                 </div>
@@ -571,29 +594,21 @@
                 @endcan
             </header>
 
-            <div class="table-wrap page">
-                <table class="table" style="font-size: 11.5px;">
-                    <thead>
-                        <tr>
-                            <th>Invoice No</th>
-                            <th>Date</th>
-                            <th>Type</th>
-                            <th>Status</th>
-                            <th class="num">Total (AED)</th>
-                            <th class="num">Balance</th>
-                            <th class="ta-c">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+            <ul class="inv-cards">
                         @forelse($projectInvoices as $inv)
-                            <tr>
-                                <td class="strong">{{ $inv->invoice_number }}</td>
-                                <td>{{ $inv->invoice_date->format('d M Y') }}</td>
-                                <td>{{ $inv->is_final ? 'Final' : 'Progress' }}</td>
-                                <td><span class="pill pill-{{ $inv->statusTone() }}">{{ ucfirst($inv->status) }}</span></td>
-                                <td class="num"><b>{{ number_format($inv->grand_total, 2) }}</b></td>
-                                <td class="num">{{ number_format($inv->balance_due, 2) }}</td>
-                                <td class="ta-c" style="display: flex; gap: 4px; justify-content: center;">
+                            <li class="inv-card">
+                                <div class="inv-card-top">
+                                    <div>
+                                        <strong class="inv-card-no">{{ $inv->invoice_number }}</strong>
+                                        <small class="inv-card-meta">{{ $inv->invoice_date->format('d M Y') }} · {{ $inv->is_final ? 'Final' : 'Progress' }} invoice</small>
+                                    </div>
+                                    <span class="pill pill-{{ $inv->statusTone() }}">{{ ucfirst($inv->status) }}</span>
+                                </div>
+                                <dl class="inv-card-figs">
+                                    <div><dt>Total</dt><dd><b>AED {{ number_format($inv->grand_total, 2) }}</b></dd></div>
+                                    <div><dt>Balance</dt><dd class="{{ $inv->balance_due > 0 ? 'due' : 'clear' }}">AED {{ number_format($inv->balance_due, 2) }}</dd></div>
+                                </dl>
+                                <div class="inv-card-actions">
                                     <button class="act view" type="button" onclick="openInvoiceViewModal(this)" title="View Tax Invoice" aria-label="View {{ $inv->invoice_number }}"
                                         data-number="{{ $inv->invoice_number }}"
                                         data-view-url="{{ route('invoices.view', $inv) }}"
@@ -629,22 +644,17 @@
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
                                     </a>
                                     @can('pay', $inv)
-                                        <button class="btn btn-soft btn-sm" type="button" onclick="openPaymentModal({{ json_encode($inv) }})" title="Record Payment">
-                                            Pay
+                                        <button class="btn btn-soft btn-sm inv-card-pay" type="button" onclick="openPaymentModal({{ json_encode($inv) }})" title="Record Payment">
+                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
+                                            Record Payment
                                         </button>
                                     @endcan
-                                </td>
-                            </tr>
+                                </div>
+                            </li>
                         @empty
-                            <tr>
-                                <td colspan="7" style="text-align: center; color: var(--muted); padding: 20px;">
-                                    No invoices raised yet.
-                                </td>
-                            </tr>
+                            <li class="inv-cards-empty">No invoices raised yet.</li>
                         @endforelse
-                    </tbody>
-                </table>
-            </div>
+            </ul>
             {{ $projectInvoices->withQueryString()->links() }}
         </section>
 
@@ -748,9 +758,14 @@
             </button>
         </div>
 
-        <form action="{{ route('projects.complete-work', $project) }}" method="POST" enctype="multipart/form-data">
+        <form id="completeForm" action="{{ route('projects.complete-work', $project) }}" data-create-action="{{ route('projects.complete-work', $project) }}" method="POST" enctype="multipart/form-data">
             @csrf
+            <input type="hidden" name="_method" value="PUT" id="completeMethod" disabled>
             <div class="modal-body">
+                <div class="info-box" id="wcrEditNote" hidden style="margin-bottom: 12px;">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span id="wcrEditNoteText"></span>
+                </div>
                 <div class="form-grid">
                     {{-- Report details (top table of the printed report) --}}
                     <div class="form-sec span-2">Report Details</div>
@@ -868,8 +883,8 @@
 
                     <div class="field span-2" id="wcrPhotosGrid">
                         <label class="label" for="wccPhotos">Photos</label>
-                        <input class="input" id="wccPhotos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png" aria-describedby="wccPhotosHint">
-                        <span class="hint" id="wccPhotosHint">Printed two per row, six per page. JPG or PNG, up to 10MB each.</span>
+                        <input class="input" id="wccPhotos" name="photos[]" type="file" multiple data-accumulate accept=".jpg,.jpeg,.png" aria-describedby="wccPhotosHint">
+                        <span class="hint" id="wccPhotosHint">Add as many as you need — each pick is added to the list. Printed two per row, six per page. JPG or PNG, up to 10MB each.</span>
                     </div>
 
                     <div class="field span-2" id="wcrPhotosPairs" hidden>
@@ -884,7 +899,7 @@
 
                     <div class="field span-2">
                         <label class="label" for="wccDocuments">Other Documents</label>
-                        <input class="input" id="wccDocuments" name="project_documents[]" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.dwg,.xls,.xlsx,.doc,.docx" aria-describedby="wccDocumentsHint">
+                        <input class="input" id="wccDocuments" name="project_documents[]" type="file" multiple data-accumulate accept=".pdf,.png,.jpg,.jpeg,.dwg,.xls,.xlsx,.doc,.docx" aria-describedby="wccDocumentsHint">
                         <span class="hint" id="wccDocumentsHint">Handover certificate, snag list, test certificates. Up to 20MB per file.</span>
                     </div>
 
@@ -902,7 +917,7 @@
                         </div>
                     </details>
 
-                    <div class="info-box span-2">
+                    <div class="info-box span-2" id="wcrSubmitNote">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
                         <span>After submission, the project will be ready for the Accountant to raise the final invoice.</span>
                     </div>
@@ -911,12 +926,32 @@
 
             <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeCompleteModal()">Cancel</button>
+                <button class="btn btn-ghost" type="button" onclick="openWcrPreview()">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                    Preview
+                </button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                    Submit Report
+                    <span id="completeSubmitText">Submit Report</span>
                 </button>
             </div>
         </form>
+    </div>
+</div>
+
+{{-- Work Completion Report PDF preview: the server renders the form as it is now, without saving it --}}
+<div class="modal-wrap project-modal" id="wcrPreviewModal" aria-hidden="true" onclick="if (event.target === this) closeWcrPreview()">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="wcrPreviewTitle" style="width: min(1100px, calc(100vw - 40px)); max-width: none; height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
+        <div class="modal-head">
+            <h3 id="wcrPreviewTitle">Preview · Work Completion Report</h3>
+            <button class="icon-btn" type="button" onclick="closeWcrPreview()" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <div style="position: relative; flex: 1; min-height: 0;">
+            <iframe id="wcrPreviewFrame" class="pdf-frame" title="Work Completion Report preview" style="height: 100%; min-height: 0;"></iframe>
+            <div class="pdf-loading" id="wcrPreviewLoading" hidden>Rendering PDF…</div>
+        </div>
     </div>
 </div>
 
@@ -964,7 +999,8 @@
             </button>
         </div>
 
-        <form action="{{ route('invoices.store', $project) }}" method="POST">
+        @php $previousInvoice = $project->invoices->sortByDesc('id')->first(); @endphp
+        <form id="invoiceForm" action="{{ route('invoices.store', $project) }}" method="POST">
             @csrf
             <input type="hidden" id="invIsFinal" name="is_final" value="0">
             <div class="modal-body">
@@ -973,27 +1009,63 @@
                         <label class="label req" for="invDate">Invoice Date</label>
                         <input class="input" id="invDate" name="invoice_date" type="date" required value="{{ date('Y-m-d') }}">
                     </div>
-
                     <div class="field">
                         <label class="label req" for="invDue">Payment Due Date</label>
                         <input class="input" id="invDue" name="due_date" type="date" required value="{{ date('Y-m-d', strtotime('+30 days')) }}">
                     </div>
-
                     <div class="field">
                         <label class="label" for="invTrn">Client TRN</label>
-                        <input class="input" id="invTrn" name="client_trn" type="text" placeholder="100 ...">
+                        <input class="input" id="invTrn" name="client_trn" type="text" maxlength="50" placeholder="100 ..." value="{{ $previousInvoice?->client_trn }}">
                     </div>
-
                     <div class="field">
-                        <label class="label req" for="invAmt">Taxable Amount (AED)</label>
-                        <input class="input" id="invAmt" name="amount" type="number" step="0.01" min="1" required value="{{ $project->contract_value }}">
+                        <label class="label" for="invAddress">Client Address</label>
+                        <input class="input" id="invAddress" name="client_address" type="text" maxlength="300" value="{{ $previousInvoice?->client_address }}">
                     </div>
 
                     <div class="field span-2">
-                        <label class="label" for="invNotes">Payment Terms & Remarks</label>
-                        <textarea class="textarea" id="invNotes" name="notes" rows="2" placeholder="Payment within 30 days via bank transfer..."></textarea>
+                        <span class="label req">Line Items</span>
+                        <div class="table-wrap">
+                            <table class="table" style="font-size: 12px;">
+                                <thead>
+                                    <tr>
+                                        <th>Description</th>
+                                        <th class="num" style="width: 90px;">Qty</th>
+                                        <th style="width: 90px;">Unit</th>
+                                        <th class="num" style="width: 120px;">Rate (AED)</th>
+                                        <th class="num" style="width: 110px;">Amount</th>
+                                        <th style="width: 40px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="invItems"></tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-ghost btn-sm" type="button" onclick="addInvoiceRow('inv')" style="margin-top: 6px; align-self: flex-start;">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                            Add line
+                        </button>
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="invDiscount">Discount (AED)</label>
+                        <input class="input" id="invDiscount" name="discount_amount" type="number" step="0.01" min="0" oninput="calcInvoiceTotals('inv')">
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="invVat">VAT</label>
+                        <select class="input" id="invVat" name="vat_rate" onchange="calcInvoiceTotals('inv')">
+                            <option value="0.05">5%</option>
+                            <option value="0">0% (Zero-rated)</option>
+                        </select>
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="invTerms">Payment Terms</label>
+                        <input class="input" id="invTerms" name="payment_terms" type="text" maxlength="500" value="{{ $previousInvoice?->payment_terms ?: 'Payment within 30 days of invoice date via bank transfer.' }}">
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="invNotes">Remarks</label>
+                        <textarea class="textarea" id="invNotes" name="notes" rows="2" maxlength="1000"></textarea>
                     </div>
                 </div>
+                <p id="invTotals" style="margin: 12px 0 0; font-size: 12.5px; text-align: right;"></p>
             </div>
 
             <div class="modal-foot">
@@ -1264,7 +1336,94 @@
         setProjectModalOpen('recordPoModal', false);
     }
 
-    function openCompleteModal() {
+    // Opens the report form. Called with the "Edit Report" button, it loads that report and saves over it.
+    let wcrScopeDefault = null;
+    let wcrEditingId = null;
+
+    // Renders the report form as a PDF, as it is filled in now, without saving it.
+    let wcrPreviewUrl = null;
+    function openWcrPreview() {
+        const form = document.getElementById('completeForm');
+        if (!form.reportValidity()) return;
+
+        const data = new FormData(form);
+        data.delete('_method');
+        if (wcrEditingId) data.set('wcc_id', wcrEditingId);
+
+        const frame = document.getElementById('wcrPreviewFrame');
+        const loading = document.getElementById('wcrPreviewLoading');
+        frame.removeAttribute('src');
+        loading.textContent = 'Rendering PDF…';
+        loading.hidden = false;
+        setProjectModalOpen('wcrPreviewModal', true);
+
+        fetch(@json(route('wcc.preview', $project)), {
+            method: 'POST',
+            body: data,
+            headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/pdf, application/json' }
+        }).then(res => {
+            if (res.ok) return res.blob();
+            return res.json().catch(() => ({})).then(body => {
+                const errors = body.errors ? Object.values(body.errors).flat() : [];
+                throw new Error(errors[0] || body.message || 'The preview could not be created.');
+            });
+        }).then(blob => {
+            if (wcrPreviewUrl) URL.revokeObjectURL(wcrPreviewUrl);
+            wcrPreviewUrl = URL.createObjectURL(blob);
+            frame.src = wcrPreviewUrl;
+            loading.hidden = true;
+        }).catch(err => {
+            loading.textContent = err.message;
+        });
+    }
+    function closeWcrPreview() {
+        setProjectModalOpen('wcrPreviewModal', false);
+    }
+    function openCompleteModal(editButton) {
+        const form = document.getElementById('completeForm');
+        const scopeList = document.getElementById('wcrScopeList');
+        if (wcrScopeDefault === null) wcrScopeDefault = scopeList.innerHTML;
+
+        form.reset();
+        scopeList.innerHTML = wcrScopeDefault;
+        document.getElementById('wcrPairList').innerHTML = '';
+
+        const wcc = editButton ? JSON.parse(editButton.dataset.wcc) : null;
+        wcrEditingId = wcc ? wcc.id : null;
+        form.action = wcc ? wcc.action : form.dataset.createAction;
+        document.getElementById('completeMethod').disabled = !wcc;
+        document.getElementById('completeTitle').textContent = wcc ? 'Edit Work Completion Report · ' + wcc.certificate_number : 'Work Completion Report';
+        document.getElementById('completeSubmitText').textContent = wcc ? 'Save Changes' : 'Submit Report';
+        document.getElementById('wcrSubmitNote').hidden = !!wcc;
+        document.getElementById('wcrEditNote').hidden = !wcc;
+
+        if (wcc) {
+            document.getElementById('wcrEditNoteText').textContent = wcc.photo_count
+                ? 'This report has ' + wcc.photo_count + ' photo(s). They are kept; any photos you add here are added after them.'
+                : 'Any photos and documents you add here are attached to this report.';
+
+            const set = (name, value) => { const el = form.elements[name]; if (el) el.value = value ?? ''; };
+            ['completion_date', 'certificate_date', 'property', 'location', 'work_summary', 'job_type_other', 'inspector_comments',
+             'work_description', 'rm_representative_name', 'client_representative_name', 'rm_manager_name', 'client_manager_name',
+             'client_representative_title', 'retention_pct'].forEach(name => set(name, wcc[name]));
+
+            form.querySelectorAll('input[name="job_types[]"]').forEach(box => box.checked = wcc.job_types.includes(box.value));
+
+            Object.entries(wcc.checklist || {}).forEach(([key, row]) => {
+                form.querySelectorAll('input[name="checklist[' + key + '][answer]"]').forEach(radio => radio.checked = radio.value === row.answer);
+                set('checklist[' + key + '][comment]', row.comment);
+            });
+
+            scopeList.innerHTML = '';
+            (wcc.scope_items.length ? wcc.scope_items : ['']).forEach(line => {
+                addWcrScopeLine();
+                scopeList.lastElementChild.value = line;
+            });
+
+            form.querySelectorAll('input[name="photo_layout"]').forEach(radio => radio.checked = radio.value === wcc.photo_layout);
+        }
+
+        setWcrPhotoLayout(form.querySelector('input[name="photo_layout"]:checked').value);
         setProjectModalOpen('completeModal', true);
     }
     function closeCompleteModal() {
@@ -1333,9 +1492,18 @@
         setProjectModalOpen('holdModal', false);
     }
 
+    // starts with one lump-sum line for the contract value, named for a final or progress claim
     function openInvoiceModal(isFinal) {
+        document.getElementById('invoiceForm').reset();
         document.getElementById('invIsFinal').value = isFinal ? '1' : '0';
         document.getElementById('invoiceTitle').textContent = isFinal ? 'Raise Final Tax Invoice' : 'Raise Progress Tax Invoice';
+        document.getElementById('invItems').innerHTML = '';
+        addInvoiceRow('inv', {
+            description: (isFinal ? 'Final Settlement - ' : 'Progress Milestone Claim - ') + @json($project->name),
+            quantity: 1,
+            unit: 'lump sum',
+            unit_price: {{ (float) $project->contract_value }},
+        });
         setProjectModalOpen('invoiceModal', true);
     }
     function closeInvoiceModal() {
@@ -1386,8 +1554,17 @@
     var invoiceEditPaid = 0;
 
     function addInvoiceEditRow(item) {
+        addInvoiceRow('ie', item);
+    }
+    function calcInvoiceEdit() {
+        calcInvoiceTotals('ie');
+    }
+
+    // Line items shared by the Raise ("inv") and Edit ("ie") invoice popups: rows go in #{prefix}Items.
+    function addInvoiceRow(prefix, item) {
         item = item || { description: '', quantity: 1, unit: 'nos', unit_price: 0 };
-        var body = document.getElementById('ieItems');
+        var recalc = function () { calcInvoiceTotals(prefix); };
+        var body = document.getElementById(prefix + 'Items');
         var index = body.querySelectorAll('tr').length;
         while (body.querySelector('[name="items[' + index + '][description]"]')) index++;
         var tr = document.createElement('tr');
@@ -1395,45 +1572,46 @@
             + '<td class="num"><input class="input" type="number" step="0.01" min="0.01" required data-f="quantity"></td>'
             + '<td><input class="input" type="text" maxlength="20" data-f="unit"></td>'
             + '<td class="num"><input class="input" type="number" step="0.01" min="0" required data-f="unit_price"></td>'
-            + '<td class="num ie-amount"></td>'
+            + '<td class="num line-amount"></td>'
             + '<td><button class="act" type="button" title="Remove line" aria-label="Remove line"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button></td>';
         tr.querySelectorAll('[data-f]').forEach(function (field) {
             field.name = 'items[' + index + '][' + field.dataset.f + ']';
             field.value = item[field.dataset.f] == null ? '' : item[field.dataset.f];
-            field.addEventListener('input', calcInvoiceEdit);
+            field.addEventListener('input', recalc);
         });
         tr.querySelector('button').addEventListener('click', function () {
             if (body.querySelectorAll('tr').length > 1) {
                 tr.remove();
-                calcInvoiceEdit();
+                recalc();
             }
         });
         body.appendChild(tr);
-        calcInvoiceEdit();
+        recalc();
     }
 
     function invoiceMoney(v) {
         return 'AED ' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    // live totals, mirroring Invoice::recalculateTotals; warns when the total would fall below what was paid
-    function calcInvoiceEdit() {
+    // live totals, mirroring Invoice::recalculateTotals; when editing, warns if the total would fall below what was paid
+    function calcInvoiceTotals(prefix) {
         var subtotal = 0;
-        document.querySelectorAll('#ieItems tr').forEach(function (tr) {
+        document.querySelectorAll('#' + prefix + 'Items tr').forEach(function (tr) {
             var amount = Math.round((parseFloat(tr.querySelector('[data-f="quantity"]').value) || 0)
                 * (parseFloat(tr.querySelector('[data-f="unit_price"]').value) || 0) * 100) / 100;
-            tr.querySelector('.ie-amount').textContent = invoiceMoney(amount);
+            tr.querySelector('.line-amount').textContent = invoiceMoney(amount);
             subtotal += amount;
         });
-        var taxable = Math.max(0, subtotal - (parseFloat(document.getElementById('ieDiscount').value) || 0));
-        var vat = Math.round(taxable * parseFloat(document.getElementById('ieVat').value) * 100) / 100;
+        var taxable = Math.max(0, subtotal - (parseFloat(document.getElementById(prefix + 'Discount').value) || 0));
+        var vat = Math.round(taxable * parseFloat(document.getElementById(prefix + 'Vat').value) * 100) / 100;
         var total = taxable + vat;
         var text = 'Subtotal ' + invoiceMoney(subtotal) + ' · VAT ' + invoiceMoney(vat) + ' · <b>Total ' + invoiceMoney(total) + '</b>';
-        if (invoiceEditPaid > 0) {
-            text += '<br>Paid ' + invoiceMoney(invoiceEditPaid) + ' · Balance ' + invoiceMoney(Math.max(0, total - invoiceEditPaid));
-            if (total + 0.001 < invoiceEditPaid) text += '<br><span style="color: var(--red);">The total cannot be less than the amount already paid.</span>';
+        var paid = prefix === 'ie' ? invoiceEditPaid : 0;
+        if (paid > 0) {
+            text += '<br>Paid ' + invoiceMoney(paid) + ' · Balance ' + invoiceMoney(Math.max(0, total - paid));
+            if (total + 0.001 < paid) text += '<br><span style="color: var(--red);">The total cannot be less than the amount already paid.</span>';
         }
-        document.getElementById('ieTotals').innerHTML = text;
+        document.getElementById(prefix + 'Totals').innerHTML = text;
     }
 
     function openInvoiceEditModal(btn) {

@@ -700,6 +700,22 @@ a.pop-item { text-decoration: none; }
 .act.edit { color: var(--primary); border-color: #F1C9D3; }
 .act:hover { border-color: #C9CDD3; background: var(--line-soft); }
 
+/* project page: tax invoices as cards */
+.inv-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.inv-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
+.inv-card:hover { border-color: var(--primary-line); border-left-color: var(--primary); box-shadow: 0 4px 14px rgba(16, 24, 40, .08); }
+.inv-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.inv-card-no { display: block; font-size: 13.5px; color: var(--text); }
+.inv-card-meta { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.inv-card-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg); }
+.inv-card-figs dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.inv-card-figs dd { margin: 2px 0 0; font-size: 13px; color: var(--text); }
+.inv-card-figs dd.due { color: var(--amber); font-weight: 600; }
+.inv-card-figs dd.clear { color: var(--green); font-weight: 600; }
+.inv-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.inv-card-actions .inv-card-pay { margin-left: auto; }
+.inv-cards-empty { grid-column: 1 / -1; padding: 20px; text-align: center; font-size: 12.5px; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); }
+
 /* ---------- Status pills / tags ---------- */
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -1006,6 +1022,10 @@ a.pop-item { text-decoration: none; }
 .att-list li.att-pending { color: var(--muted); font-style: italic; }
 .att-empty { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .fd-list li.fd-clear { border: 0; padding: 0; background: none; justify-content: flex-end; }
+.fd-list li.fd-clear small { margin-right: auto; }
+.fd-list .fd-remove { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.fd-list .fd-remove .ic { color: inherit; }
+.fd-list .fd-remove:hover { background: var(--red-soft); color: var(--red); }
 #reopenModal .reopen-modal { max-width: 560px; }
 #reopenModal .reopen-modal-body { padding: 18px 20px; }
 #reopenModal .reopen-modal-fields { display: flex; flex-direction: column; gap: 14px; }

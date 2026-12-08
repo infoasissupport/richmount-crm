@@ -14,9 +14,10 @@
     $box = fn (bool $on) => $on ? '☒' : '☐';
 
     // Fit a stored photo inside a fixed box without stretching it (dompdf has no object-fit).
+    // A preview's not-yet-saved uploads carry their temporary file in preview_path.
     $fit = function ($photo, int $maxW, int $maxH) {
         if (! $photo) return null;
-        $path = Storage::disk('public')->path($photo->file_path);
+        $path = $photo->preview_path ?? Storage::disk('public')->path($photo->file_path);
         if (! is_file($path)) return null;
         [$w, $h] = @getimagesize($path) ?: [0, 0];
         if (! $w || ! $h) return null;

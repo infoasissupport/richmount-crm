@@ -146,8 +146,7 @@ class ProjectTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertViewHas('projectTotals', fn (array $totals): bool =>
-            $totals['total_invoiced'] === 1155.0
+        $response->assertViewHas('projectTotals', fn (array $totals): bool => $totals['total_invoiced'] === 1155.0
             && $totals['total_expenses'] === 577.5
             && $totals['sent_invoice_count'] === 11
         );
@@ -958,5 +957,100 @@ class ProjectTest extends TestCase
         ])->assertSessionHasErrors('photos.0');
 
         $this->assertNotSame('completed', $project->fresh()->status);
+    }
+
+    public function test_work_completion_report_can_be_edited_and_keeps_existing_photos(): void
+    {
+        Storage::fake('public');
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'First notes.',
+            'property' => 'Old property',
+            'photo_layout' => 'grid',
+            'photos' => [UploadedFile::fake()->image('a.png')],
+        ])->assertRedirect();
+        $wcc = $project->fresh()->latestWorkCompletionCertificate;
+
+        $this->put(route('wcc.update', $wcc), [
+            'completion_date' => '2026-09-02',
+            'work_description' => 'Corrected notes.',
+            'property' => 'New property',
+            'scope_items' => ['Revised scope'],
+            'photo_layout' => 'grid',
+            'photos' => [UploadedFile::fake()->image('b.png')],
+        ])->assertRedirect(route('projects.show', $project));
+
+        $wcc->refresh();
+        $this->assertSame($wcc->id, $project->fresh()->latestWorkCompletionCertificate->id);
+        $this->assertSame('New property', $wcc->property);
+        $this->assertSame(['Revised scope'], $wcc->scope_items);
+        $this->assertSame('2026-09-02', $wcc->completion_date->format('Y-m-d'));
+        $this->assertSame([0, 1], $wcc->photos->pluck('sort_order')->all());
+        $this->assertSame('Corrected notes.', $project->fresh()->completion_report);
+        $this->assertSame('completed', $project->fresh()->status);
+    }
+
+    public function test_work_completion_report_edit_requires_project_edit_permission(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'First notes.',
+        ])->assertRedirect();
+        $wcc = $project->fresh()->latestWorkCompletionCertificate;
+
+        $userWithoutEdit = User::all()->first(fn (User $user) => ! $user->can('projects.edit'));
+        $this->assertNotNull($userWithoutEdit);
+
+        $this->actingAs($userWithoutEdit)->put(route('wcc.update', $wcc), [
+            'completion_date' => '2026-09-02',
+            'work_description' => 'Tampered.',
+        ])->assertForbidden();
+
+        $this->assertSame('First notes.', $wcc->fresh()->work_description);
+    }
+
+    public function test_work_completion_report_preview_renders_pdf_without_saving(): void
+    {
+        Storage::fake('public');
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+
+        $response = $this->post(route('wcc.preview', $project), [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'Draft notes.',
+            'photo_layout' => 'before_after',
+            'photo_pairs' => [['before' => UploadedFile::fake()->image('b.png'), 'after' => UploadedFile::fake()->image('a.png')]],
+        ]);
+
+        $response->assertOk();
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $this->assertSame(0, $project->workCompletionCertificates()->count());
+        $this->assertNotSame('completed', $project->fresh()->status);
+        $this->assertEmpty(Storage::disk('public')->allFiles());
+    }
+
+    public function test_work_completion_report_preview_of_issued_report_leaves_it_unchanged(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+        $project = Project::where('status', 'inprogress')->first();
+        $this->post("/projects/{$project->id}/complete-work", [
+            'completion_date' => '2026-08-31',
+            'work_description' => 'First notes.',
+        ])->assertRedirect();
+        $wcc = $project->fresh()->latestWorkCompletionCertificate;
+
+        $this->post(route('wcc.preview', $project), [
+            'wcc_id' => $wcc->id,
+            'completion_date' => '2026-09-02',
+            'work_description' => 'Edited but not saved.',
+        ])->assertOk();
+
+        $this->assertSame('First notes.', $wcc->fresh()->work_description);
+        $this->assertSame(1, $project->workCompletionCertificates()->count());
     }
 }

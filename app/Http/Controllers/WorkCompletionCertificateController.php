@@ -27,6 +27,16 @@ class WorkCompletionCertificateController extends Controller
     }
 
     /**
+     * Show the Work Completion Report PDF in the browser (opened in the preview popup) instead of downloading it.
+     */
+    public function viewPdf(WorkCompletionCertificate $wcc): Response
+    {
+        $this->authorize('view', $wcc->project);
+
+        return $this->pdfService->streamWorkCompletionCertificatePdf($wcc);
+    }
+
+    /**
      * Show the report form as a PDF, as it is filled in now, without saving it.
      */
     public function preview(PreviewWorkCompletionRequest $request, Project $project): Response

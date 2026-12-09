@@ -1,5 +1,5 @@
 /* Rich Mount ERP — preview popup for attachment links.
-   <a href="…" data-preview="image|pdf" data-preview-title="name.png"> opens the file in a popup instead of a new tab;
+   <a href="…" data-preview="image|pdf" data-preview-title="name.png" [data-preview-download="file.pdf"]> opens the file in a popup instead of a new tab;
    Ctrl/Cmd/Shift/middle click still opens the tab. Close with ✕, Esc or a click on the dark backdrop.
    Images can be zoomed (50%–400%) with the − / + buttons, the + / - / 0 keys or Ctrl + mouse wheel; click the % to reset.
    Styles live in style.css (.fp-*). */
@@ -92,9 +92,11 @@
 
     wrap.querySelector('.fp-title').textContent = title;
     wrap.querySelector('.fp-open').href = url;
-    wrap.querySelector('.fp-download').href = url;
-    // save under the title when it is a file name (has an extension), otherwise under the file's own name
-    var fileName = /\.[a-z0-9]{2,5}$/i.test(title) ? title : decodeURIComponent(url.split('?')[0].split('/').pop());
+    // data-preview-download-url: a separate address that sends the file as a download (e.g. a PDF viewed inline in the popup)
+    wrap.querySelector('.fp-download').href = link.dataset.previewDownloadUrl || url;
+    // save under data-preview-download, else the title when it is a file name (has an extension), else the file's own name
+    var fileName = link.dataset.previewDownload
+      || (/\.[a-z0-9]{2,5}$/i.test(title) ? title : decodeURIComponent(url.split('?')[0].split('/').pop()));
     wrap.querySelector('.fp-download').setAttribute('download', fileName);
     wrap.classList.toggle('is-pdf', type === 'pdf');
 

@@ -910,6 +910,17 @@ class ProjectTest extends TestCase
         $pdf->assertOk();
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
         $this->assertStringContainsString('Work_Completion_Report_', $pdf->headers->get('content-disposition'));
+        $this->assertStringStartsWith('attachment', $pdf->headers->get('content-disposition'));
+
+        // the project page opens the report inline in the preview popup; its download button keeps the attachment route
+        $view = $this->get(route('wcc.view', $wcc));
+        $view->assertOk();
+        $this->assertStringStartsWith('%PDF', $view->getContent());
+        $this->assertStringStartsWith('inline', $view->headers->get('content-disposition'));
+
+        $this->get(route('projects.show', $project))
+            ->assertSee('href="'.route('wcc.view', $wcc).'"', false)
+            ->assertSee('data-preview-download-url="'.route('wcc.pdf', $wcc).'"', false);
     }
 
     public function test_work_completion_report_saves_before_and_after_photo_pairs(): void

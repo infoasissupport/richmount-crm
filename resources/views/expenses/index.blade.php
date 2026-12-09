@@ -25,7 +25,7 @@
         @can('expenses.create')
         <button class="btn btn-primary" type="button" onclick="openExpenseModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
-            Add Expense / Scan Receipt
+            Add Expense<span class="lbl-extra"> / Scan Receipt</span>
         </button>
         @endcan
     </div>
@@ -95,7 +95,7 @@
         @endphp
 
         <div class="table-wrap">
-            <table class="table cards" id="expenseHistoryTable">
+            <table class="table" id="expenseHistoryTable">
                 <thead>
                     <tr>
                         <th>Sl No</th>
@@ -121,8 +121,8 @@
                         @endphp
                         <tr class="clickable" title="Click to {{ $canEditExpense ? 'edit' : 'view' }} {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' @if($canEditExpense) data-expense='@json($exp->editPayload())' @endif>
                             <td class="dt-no" data-label="Sl No">{{ $loop->iteration + ($expenses->currentPage() - 1) * $expenses->perPage() }}</td>
-                            <td class="strong" data-label="">{{ $exp->expense_number }}</td>
-                            <td data-label="Submitted By">
+                            <td class="strong x-no">{{ $exp->expense_number }}</td>
+                            <td class="x-who">
                                 <span class="cell-who">
                                     <span class="avatar sm av-{{ $avTone($exp->user->name) }}" aria-hidden="true">{{ $initials($exp->user->name) }}</span>
                                     <span class="cell-text">
@@ -131,7 +131,7 @@
                                     </span>
                                 </span>
                             </td>
-                            <td data-label="Project">
+                            <td class="x-proj">
                                 <span class="cell-text">
                                     @if($exp->project)
                                         <a href="{{ route('projects.show', $exp->project) }}" class="rl-link">{{ $exp->project->project_number }}</a>
@@ -141,31 +141,31 @@
                                     <small>{{ ucfirst($exp->category) }}{{ $exp->vehicle ? ' · ' . $exp->vehicle->registration_number : '' }}</small>
                                 </span>
                             </td>
-                            <td data-label="Vendor" title="{{ $exp->description }}">
+                            <td class="x-vendor" data-label="Vendor" title="{{ $exp->description }}">
                                 <span class="cell-text">
                                     {{ $exp->vendor_name ?: '—' }}
                                     @if($exp->bill_number)<small>Ref {{ $exp->bill_number }}</small>@endif
                                 </span>
                             </td>
-                            <td data-label="Type">
+                            <td class="x-type">
                                 <span class="pill pill-{{ $exp->type === 'cash' ? 'blue' : 'purple' }} src-pill">
                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $exp->type === 'cash' ? 'wallet' : 'credit-card' }}"/></svg>
                                     {{ ucfirst($exp->type) }}
                                 </span>
                             </td>
-                            <td class="num" data-label="Amount (AED)">
+                            <td class="num x-amt">
                                 <b>{{ number_format($exp->grand_total, 2) }}</b>
                             </td>
-                            <td data-label="Status">
+                            <td class="x-status">
                                 <span class="pill pill-{{ $exp->statusTone() }}" title="{{ $exp->rejection_reason }}"><i></i>{{ ucfirst($exp->status) }}</span>
                             </td>
-                            <td data-label="Date">
+                            <td class="x-date">
                                 <span class="cell-date">
                                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
                                     {{ $exp->date->format('d M Y') }}
                                 </span>
                             </td>
-                            <td class="ta-c cell-act">
+                            <td class="ta-c cell-act x-act">
                                 <span class="row-actions">
                                     <button type="button" class="act view" title="View Expense" aria-label="View {{ $exp->expense_number }}" data-view-expense>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
@@ -203,12 +203,7 @@
     {{-- Internal Transfers Table --}}
     <section class="card" id="transfersTable" >
         <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
-                </span>
-                Internal Transfers
-            </h2>
+            <h2>Internal Transfers</h2>
             @if(auth()->user()->can('transfers.create') && ! auth()->user()->isAccountant())
             <button class="btn btn-primary btn-sm" type="button" onclick="openTransferModal()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
@@ -228,7 +223,7 @@
         @endif
 
         <div class="table-wrap">
-            <table class="table" style="font-size: 11.5px;">
+            <table class="table" id="transferList">
                 <thead>
                     <tr>
                         <th>Transfer No</th>
@@ -247,13 +242,13 @@
                             $transferDetails = $tr->detailsPayload(auth()->user());
                             $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true) && $tr->status !== 'approved';
                         @endphp
-                        <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @if($needsMyAction) style="background: var(--amber-soft, #fff7e6);" @endif>
-                            <td class="strong">{{ $tr->transfer_number }}</td>
-                            <td>{{ $tr->date->format('d M Y') }}</td>
-                            <td>{{ $transferDetails['from'] }}</td>
-                            <td><b>{{ $tr->toUser->name }}</b></td>
-                            <td>{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</td>
-                            <td class="num">
+                        <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @class(['needs-action' => $needsMyAction])>
+                            <td class="strong t-no">{{ $tr->transfer_number }}</td>
+                            <td class="t-date">{{ $tr->date->format('d M Y') }}</td>
+                            <td class="t-from" data-label="From">{{ $transferDetails['from'] }}</td>
+                            <td class="t-to" data-label="To"><b>{{ $tr->toUser->name }}</b></td>
+                            <td class="t-method">{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</td>
+                            <td class="num t-amt">
                                 <b>{{ number_format($tr->amount, 2) }}</b>
                                 @if($tr->wasCorrected())
                                     <div
@@ -268,13 +263,13 @@
                                     </div>
                                 @endif
                             </td>
-                            <td>
+                            <td class="t-status">
                                 <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
                                 @if($needsMyAction)
-                                    <div style="font-size: 10px; color: var(--amber, #b97508); font-weight: 600; margin-top: 2px;">Your action needed</div>
+                                    <div class="t-needs">Your action needed</div>
                                 @endif
                             </td>
-                            <td class="ta-c">
+                            <td class="ta-c t-act">
                                 <button class="btn btn-ghost btn-sm" type="button" onclick='openTransferDetails(@json($transferDetails))' title="View details{{ $needsMyAction ? ' & take action' : '' }}" aria-label="View {{ $tr->transfer_number }}">
                                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     {{ $needsMyAction ? 'View & Action' : 'View' }}
@@ -283,7 +278,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" style="text-align: center; color: var(--muted); padding: 20px;">
+                            <td colspan="8" class="empty">
                                 No internal transfers recorded.
                             </td>
                         </tr>
@@ -299,16 +294,11 @@
         {{-- Cash in Hand by Engineer --}}
         <section class="card" id="cashTable">
             <header class="card-head">
-                <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-                    </span>
-                    Cash in Hand by Engineer
-                </h2>
+                <h2>Cash in Hand by Engineer</h2>
             </header>
 
             <div class="table-wrap">
-                <table class="table" style="font-size: 11.5px;">
+                <table class="table" id="cashList">
                     <thead>
                         <tr>
                             <th>Engineer</th>
@@ -321,11 +311,11 @@
                     <tbody>
                         @foreach($engineerBalances as $eng)
                             <tr>
-                                <td><b>{{ $eng->name }}</b></td>
-                                <td><span class="pill pill-gray">{{ $eng->branch->short_name }}</span></td>
-                                <td><small style="color: var(--muted);">{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small></td>
-                                <td class="num"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
-                                <td class="ta-c">
+                                <td class="c-name"><b>{{ $eng->name }}</b></td>
+                                <td class="c-branch"><span class="pill pill-gray">{{ $eng->branch->short_name }}</span></td>
+                                <td class="c-zoho" data-label="Zoho"><small>{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small></td>
+                                <td class="num c-bal"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
+                                <td class="ta-c c-act">
                                     <button class="act view" type="button" onclick="showLedger({{ $eng->id }}, '{{ addslashes($eng->name) }}')" title="View Ledger">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     </button>

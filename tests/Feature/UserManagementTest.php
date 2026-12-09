@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +16,27 @@ class UserManagementTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+    }
+
+    public function test_audit_log_is_paginated_on_its_own_page_parameter(): void
+    {
+        $admin = User::where('email', 'john.doe@richmount.ae')->first();
+        $this->actingAs($admin);
+
+        AuditLog::query()->delete();
+        foreach (range(1, 20) as $i) {
+            AuditLog::create(['user_id' => $admin->id, 'action' => 'login', 'description' => "Audit entry {$i}"]);
+        }
+
+        $this->get('/users')
+            ->assertOk()
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->count() === 15 && $logs->total() === 20)
+            ->assertSee('audit_page=2', false);
+
+        $this->get('/users?audit_page=2')
+            ->assertOk()
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->count() === 5 && $logs->currentPage() === 2)
+            ->assertViewHas('users', fn ($users) => $users->currentPage() === 1);
     }
 
     public function test_super_admin_can_view_users_list(): void

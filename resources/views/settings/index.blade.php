@@ -11,42 +11,39 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Settings</h1>
     </div>
 </section>
 
+{{-- layout and phone behaviour: .settings-* rules in style.css --}}
 <div class="dash-scroll">
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; margin-bottom: 0;">
+    <div class="settings-grid">
         {{-- Display Preferences --}}
         <section class="card" id="prefs">
             <header class="card-head">
-                <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
-                    </span>
-                    Preferences
-                </h2>
+                <h2>Preferences</h2>
             </header>
-            <div style="padding: 0;">
-                <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color, #f1f5f9);">
-                    <div>
+            <div class="set-list">
+                <div class="set-row set-desktop-only">
+                    <div class="set-text">
                         <strong>Collapse sidebar</strong>
-                        <small style="display: block; color: var(--muted, #64748B); font-size: 12px;">Show icons only on desktop</small>
+                        <small>Show icons only on desktop</small>
                     </div>
-                    <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-                        <input type="checkbox" id="prefCollapse" onchange="toggleSidebarCollapse(this.checked)">
-                        <span class="slider" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #cbd5e1; transition: .3s; border-radius: 24px;"></span>
+                    <label class="switch">
+                        <input type="checkbox" id="prefCollapse" onchange="toggleSidebarCollapse(this.checked)" aria-label="Collapse sidebar">
+                        <i></i>
                     </label>
                 </div>
 
-                <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0;">
-                    <div>
+                <div class="set-row">
+                    <div class="set-text">
                         <strong>Compact tables</strong>
-                        <small style="display: block; color: var(--muted, #64748B); font-size: 12px;">Tighter row spacing in all tables</small>
+                        <small>Tighter row spacing in all tables</small>
                     </div>
-                    <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-                        <input type="checkbox" id="prefCompact" onchange="toggleCompactTables(this.checked)">
-                        <span class="slider" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #cbd5e1; transition: .3s; border-radius: 24px;"></span>
+                    <label class="switch">
+                        <input type="checkbox" id="prefCompact" onchange="toggleCompactTables(this.checked)" aria-label="Compact tables">
+                        <i></i>
                     </label>
                 </div>
             </div>
@@ -55,23 +52,18 @@
         {{-- Workflow & Demo Controls --}}
         <section class="card" id="demo">
             <header class="card-head">
-                <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>
-                    </span>
-                    Workflow &amp; Role Controls
-                </h2>
+                <h2>Workflow &amp; Role Controls</h2>
             </header>
-            <div style="padding: 0;">
-                <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color, #f1f5f9); gap: 16px;">
-                    <div>
+            <div class="set-list">
+                <div class="set-row set-row-field">
+                    <div class="set-text">
                         <strong>Current role</strong>
-                        <small style="display: block; color: var(--muted, #64748B); font-size: 12px;">Switch active user to experience permissions</small>
+                        <small>Switch active user to experience permissions</small>
                     </div>
-                    <form action="{{ route('auth.switch-user') }}" method="POST" id="switchRoleForm">
+                    <form action="{{ route('auth.switch-user') }}" method="POST" id="switchRoleForm" class="set-control">
                         @csrf
-                        <span class="select-wrap" style="min-width: 220px;">
-                            <select name="user_id" onchange="this.form.submit()" style="height: 36px; font-size: 13px;">
+                        <span class="select-wrap">
+                            <select name="user_id" onchange="this.form.submit()" aria-label="Current role">
                                 @foreach($users as $u)
                                     <option value="{{ $u->id }}" {{ auth()->id() === $u->id ? 'selected' : '' }}>
                                         {{ $u->name }} ({{ $u->role_label }})
@@ -82,15 +74,15 @@
                     </form>
                 </div>
 
-                <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border-color, #f1f5f9); gap: 16px;">
-                    <div>
+                <div class="set-row set-row-field">
+                    <div class="set-text">
                         <strong>Quotation approver</strong>
-                        <small style="display: block; color: var(--muted, #64748B); font-size: 12px;">Choose who can approve quotations</small>
+                        <small>Choose who can approve quotations</small>
                     </div>
-                    <form action="{{ route('settings.approver') }}" method="POST" id="approverForm">
+                    <form action="{{ route('settings.approver') }}" method="POST" id="approverForm" class="set-control">
                         @csrf
-                        <span class="select-wrap" style="min-width: 220px;">
-                            <select name="quote_approver" onchange="this.form.submit()" style="height: 36px; font-size: 13px;">
+                        <span class="select-wrap">
+                            <select name="quote_approver" onchange="this.form.submit()" aria-label="Quotation approver">
                                 <option value="estimation" {{ $quoteApprover === 'estimation' ? 'selected' : '' }}>Estimation User (and Admin)</option>
                                 <option value="admin" {{ $quoteApprover === 'admin' ? 'selected' : '' }}>Super Admin only</option>
                             </select>
@@ -98,12 +90,12 @@
                     </form>
                 </div>
 
-                <div class="toggle-row" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0;">
-                    <div>
+                <div class="set-row">
+                    <div class="set-text">
                         <strong>Saved filter view</strong>
-                        <small style="display: block; color: var(--muted, #64748B); font-size: 12px;">Reset custom branch / period filters</small>
+                        <small>Reset custom branch / period filters</small>
                     </div>
-                    <button class="btn btn-ghost btn-sm" type="button" onclick="localStorage.removeItem('rm_filters'); alert('Saved filters cleared.');">
+                    <button class="btn btn-ghost btn-sm" type="button" onclick="localStorage.removeItem('rm_filters'); window.showToast ? window.showToast('Saved filters cleared.', 'ok') : alert('Saved filters cleared.');">
                         Clear
                     </button>
                 </div>
@@ -114,46 +106,29 @@
     {{-- Company & System Info --}}
     <section class="card" id="about">
         <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
-                </span>
-                Company &amp; ERP Configuration
-            </h2>
+            <h2>Company &amp; ERP Configuration</h2>
         </header>
-        <div style="padding: 0;">
-            <dl class="kv" style="display: grid; grid-template-columns: 200px 1fr; row-gap: 12px; font-size: 13px;">
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Company</dt>
-                <dd><strong>Rich Mount Contracting LLC</strong></dd>
+        <dl class="set-kv">
+            <dt>Company</dt>
+            <dd><strong>Rich Mount Contracting LLC</strong></dd>
 
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Base Currency</dt>
-                <dd><b>AED (United Arab Emirates Dirham)</b></dd>
+            <dt>Base Currency</dt>
+            <dd><b>AED (United Arab Emirates Dirham)</b></dd>
 
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Standard UAE VAT Rate</dt>
-                <dd>5.00%</dd>
+            <dt>Standard UAE VAT Rate</dt>
+            <dd>5.00%</dd>
 
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Configured Branches</dt>
-                <dd>{{ $branchesCount }} operational branches (Dubai, Abu Dhabi, Sharjah, Al Ain)</dd>
+            <dt>Configured Branches</dt>
+            <dd>{{ $branchesCount }} operational branches (Dubai, Abu Dhabi, Sharjah, Al Ain)</dd>
 
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Accounting Integration</dt>
-                <dd>Zoho Books (two-way sync for Petty Cash, Invoices, and Projects)</dd>
+            <dt>Accounting Integration</dt>
+            <dd>Zoho Books (two-way sync for Petty Cash, Invoices, and Projects)</dd>
 
-                <dt style="color: var(--muted, #64748B); font-weight: 500;">Audit Journal Entries</dt>
-                <dd>{{ number_format($auditCount) }} logged events in system audit trail</dd>
-            </dl>
-        </div>
+            <dt>Audit Journal Entries</dt>
+            <dd>{{ number_format($auditCount) }} logged events in system audit trail</dd>
+        </dl>
     </section>
 </div>
-
-<style>
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .switch input:checked + .slider { background-color: var(--primary, #A30D2D); }
-    .switch input:checked + .slider:before { transform: translateX(20px); }
-    .slider:before {
-        position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px;
-        background-color: white; transition: .3s; border-radius: 50%;
-    }
-</style>
 
 @push('scripts')
 <script>

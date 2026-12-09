@@ -265,6 +265,36 @@ class ExpenseTest extends TestCase
             ->assertSee('id="expenseForm"', false);
     }
 
+    public function test_finance_page_shows_pending_bills_three_cards_per_page(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->first();
+        $project = Project::first();
+
+        foreach (range(1, 4) as $index) {
+            $this->actingAs($engineer)->post('/expenses', [
+                'project_id' => $project->id,
+                'branch_id' => $engineer->branch_id,
+                'vendor_name' => 'Paged Vendor '.$index,
+                'date' => now()->toDateString(),
+                'type' => 'cash',
+                'category' => 'tools',
+                'subtotal' => 50,
+            ])->assertRedirect();
+        }
+
+        $pendingTotal = Expense::where('status', 'pending')->count();
+        $accountant = User::where('role_name', 'accountant')->first();
+
+        $this->actingAs($accountant)->get('/finance')
+            ->assertOk()
+            ->assertViewHas('pendingExpenses', fn ($paginator) => $paginator->count() === 3 && $paginator->total() === $pendingTotal)
+            ->assertSee('pending_page=2', false);
+
+        $this->actingAs($accountant)->get('/finance?pending_page=2')
+            ->assertOk()
+            ->assertViewHas('pendingExpenses', fn ($paginator) => $paginator->currentPage() === 2 && $paginator->count() >= 1);
+    }
+
     public function test_api_v1_expenses_mobile_endpoint(): void
     {
         $engineer = User::where('role_name', 'engineer')->first();

@@ -11,6 +11,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Branches</h1>
     </div>
     <div class="page-actions">
@@ -28,15 +29,13 @@
     <section class="card" id="branchesTable">
         <header class="card-head">
             <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
-                </span>
                 All Branches
             </h2>
         </header>
 
         <div class="table-wrap page">
-            <table class="table">
+            {{-- below 1200px each row becomes a card (#branchList rules in style.css) --}}
+            <table class="table" id="branchList">
                 <thead>
                     <tr>
                         <th>Code</th>
@@ -53,13 +52,13 @@
                 <tbody>
                     @forelse($branches as $b)
                         <tr>
-                            <td class="strong">{{ $b->code }}</td>
-                            <td>
+                            <td class="strong b-code">{{ $b->code }}</td>
+                            <td class="b-name">
                                 <strong>{{ $b->name }}</strong>
                                 @if($b->address)<br><small style="color:#666;">{{ $b->address }}</small>@endif
                             </td>
-                            <td>{{ $b->country }}</td>
-                            <td>
+                            <td class="b-country" data-label="Country">{{ $b->country }}</td>
+                            <td class="b-format">
                                 @php
                                     $fmtLabel = match($b->quote_format) {
                                         'format_1' => 'Quote Format 1',
@@ -70,15 +69,15 @@
                                 @endphp
                                 <span class="pill pill-primary"><i></i>{{ $fmtLabel }}</span>
                             </td>
-                            <td><code>{{ $b->trn_number ?: '—' }}</code></td>
-                            <td class="num"><b>{{ $b->engineers_count }}</b></td>
-                            <td class="num">{{ $b->users_count }}</td>
-                            <td>
+                            <td class="b-trn" data-label="TRN"><code>{{ $b->trn_number ?: '—' }}</code></td>
+                            <td class="num b-eng" data-label="Engineers"><b>{{ $b->engineers_count }}</b></td>
+                            <td class="num b-users" data-label="Users">{{ $b->users_count }}</td>
+                            <td class="b-status">
                                 <span class="pill {{ $b->is_active ? 'pill-green' : 'pill-red' }}">
                                     <i></i>{{ $b->is_active ? 'Active' : 'Inactive' }}
                                 </span>
                             </td>
-                            <td class="ta-c">
+                            <td class="ta-c b-act">
                                 <span class="row-actions">
                                     @can('branches.edit')
                                     <button class="act edit" type="button" title="Edit" onclick="openEditBranchModal({{ json_encode($b) }})">
@@ -112,15 +111,13 @@
     <section class="card" id="engineersTable">
         <header class="card-head">
             <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>
-                </span>
                 Engineers by Branch
             </h2>
         </header>
 
         <div class="table-wrap page">
-            <table class="table">
+            {{-- below 1200px each row becomes a card (#engList rules in style.css) --}}
+            <table class="table" id="engList">
                 <thead>
                     <tr>
                         <th>Engineer</th>
@@ -135,18 +132,18 @@
                 <tbody>
                     @forelse($engineers as $eng)
                         <tr>
-                            <td class="strong">
+                            <td class="strong e-name">
                                 <span class="cell-who">
                                     <span class="avatar sm av-blue">{{ $eng->initials }}</span>
                                     <span class="cell-text">{{ $eng->name }}</span>
                                 </span>
                             </td>
-                            <td>{{ $eng->branch?->name ?? 'Unassigned' }}</td>
-                            <td><code>{{ $eng->engineer_code ?: '—' }}</code></td>
-                            <td>{{ $eng->email }}</td>
-                            <td>{{ $eng->phone ?: '—' }}</td>
-                            <td><code>{{ $eng->zoho_petty_cash_account_id ?: 'Petty Cash - ' . $eng->name }}</code></td>
-                            <td class="num"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
+                            <td class="e-branch"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg><span>{{ $eng->branch?->name ?? 'Unassigned' }}</span></td>
+                            <td class="e-code"><code>{{ $eng->engineer_code ?: '—' }}</code></td>
+                            <td class="e-email"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mail"/></svg><span>{{ $eng->email }}</span></td>
+                            <td class="e-phone"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ $eng->phone ?: '—' }}</span></td>
+                            <td class="e-zoho" data-label="Zoho petty cash account"><code>{{ $eng->zoho_petty_cash_account_id ?: 'Petty Cash - ' . $eng->name }}</code></td>
+                            <td class="num e-cash" data-label="Cash in hand"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
                         </tr>
                     @empty
                         <tr>
@@ -175,7 +172,7 @@
             <input type="hidden" name="_method" id="branchMethod" value="POST">
 
             <div class="modal-body">
-                <div class="form-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;">
+                <div class="form-grid">
                     <label class="field">
                         <span class="field-label">Branch Name *</span>
                         <input name="name" id="branchNameInput" required maxlength="100" placeholder="e.g. Dubai Branch">
@@ -212,7 +209,7 @@
                         <input name="trn_number" id="branchTrnInput" maxlength="50" placeholder="e.g. 100 234 567 800 001">
                     </label>
 
-                    <label class="field" style="grid-column: span 2;">
+                    <label class="field span-2">
                         <span class="field-label">Office Address</span>
                         <input name="address" id="branchAddressInput" maxlength="255" placeholder="Building, Suite, City">
                     </label>
@@ -227,9 +224,15 @@
                         <input name="email" id="branchEmailInput" type="email" maxlength="100" placeholder="branch@richmount.ae">
                     </label>
 
-                    <label class="field" style="grid-column: span 2; display: flex; align-items: center; gap: 8px;">
-                        <input type="checkbox" name="is_active" id="branchIsActive" value="1" checked>
-                        <span>Branch is Active</span>
+                    <label class="switch-row span-2" for="branchIsActive">
+                        <span class="switch-row-text">
+                            <b>Branch is active</b>
+                            <small>Turn off to mark this branch as inactive</small>
+                        </span>
+                        <span class="switch">
+                            <input type="checkbox" name="is_active" id="branchIsActive" value="1" checked>
+                            <i></i>
+                        </span>
                     </label>
                 </div>
             </div>

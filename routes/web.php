@@ -19,6 +19,7 @@ use App\Http\Controllers\QuotationContactController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\QuotationTemplateController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\TransferController;
 use App\Http\Controllers\UserController;
@@ -52,6 +53,7 @@ Route::middleware('auth')->group(function () {
 
     // Users & Roles Management (Super Admin)
     Route::resource('users', UserController::class);
+    Route::patch('/roles/permissions', RolePermissionController::class)->name('roles.permissions.update');
 
     // Branch Management
     Route::post('/switch-branch', [BranchController::class, 'switchBranch'])->name('branches.switch');

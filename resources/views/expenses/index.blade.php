@@ -11,6 +11,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Expenses</h1>
     </div>
     <div class="page-actions">
@@ -290,6 +291,7 @@
                 </tbody>
             </table>
         </div>
+        {{ $transfers->links() }}
     </section>
 
     {{-- Cash in Hand by Engineer (full width) --}}
@@ -317,7 +319,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($engineers as $eng)
+                        @foreach($engineerBalances as $eng)
                             <tr>
                                 <td><b>{{ $eng->name }}</b></td>
                                 <td><span class="pill pill-gray">{{ $eng->branch->short_name }}</span></td>
@@ -333,6 +335,7 @@
                     </tbody>
                 </table>
             </div>
+            {{ $engineerBalances->links() }}
         </section>
     </div>
 </div>

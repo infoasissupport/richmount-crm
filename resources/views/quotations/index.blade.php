@@ -11,6 +11,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Quotations</h1>
     </div>
 </section>

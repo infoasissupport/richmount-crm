@@ -13,6 +13,7 @@
 @section('content')
 <section class="page-head project-detail-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>{{ $project->project_number }} &bull; {{ $project->name }}</h1>
         <p class="sub">{{ $project->client_name }} &bull; {{ $project->branch->name }}</p>
     </div>

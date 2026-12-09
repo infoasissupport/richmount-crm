@@ -37,9 +37,43 @@
 <script src="{{ asset('js/icons.js') }}"></script>
 <script src="{{ asset('js/sidebar.js') }}"></script>
 <script src="{{ asset('js/file-drop.js') }}"></script>
+<script src="{{ asset('js/tooltips.js') }}"></script>
+<script src="{{ asset('js/file-preview.js') }}"></script>
 <script>
     // Setup AJAX CSRF
     window.csrfToken = '{{ csrf_token() }}';
+
+    // Live search: inputs marked data-live-search submit their form 500ms after typing stops (and at once when
+    // cleared with ✕ or Enter). After the reload, focus and the caret go back into the box that was being typed in.
+    (function () {
+        document.querySelectorAll('input[data-live-search]').forEach(function (input) {
+            var timer = null;
+            var lastValue = input.value.trim();
+            var submit = function () {
+                clearTimeout(timer);
+                if (input.value.trim() === lastValue) return;
+                lastValue = input.value.trim();
+                sessionStorage.setItem('rm_live_search_focus', input.name);
+                input.form.requestSubmit ? input.form.requestSubmit() : input.form.submit();
+            };
+
+            input.addEventListener('input', function () {
+                clearTimeout(timer);
+                timer = setTimeout(submit, input.value === '' ? 0 : 500);
+            });
+            input.addEventListener('search', submit);
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); lastValue = null; submit(); }
+            });
+
+            if (sessionStorage.getItem('rm_live_search_focus') === input.name) {
+                sessionStorage.removeItem('rm_live_search_focus');
+                input.focus();
+                var end = input.value.length;
+                input.setSelectionRange(end, end);
+            }
+        });
+    })();
     
     // Sidebar toggle: slide-in drawer below 1200px, collapse to icons on desktop
     (function () {
@@ -134,6 +168,16 @@
             document.getElementById('globalSearch')?.focus();
         }
     });
+</script>
+<script>
+    // --page-head-h: live height of the page title bar, so section headers can stick just below it (see .bill-head in style.css)
+    (function () {
+        const head = document.getElementById('pageHead');
+        if (!head || !window.ResizeObserver) return;
+        const setHeight = () => document.documentElement.style.setProperty('--page-head-h', head.offsetHeight + 'px');
+        new ResizeObserver(setHeight).observe(head);
+        setHeight();
+    })();
 </script>
 @stack('scripts')
 </body>

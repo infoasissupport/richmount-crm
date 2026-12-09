@@ -11,8 +11,8 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Users &amp; Roles</h1>
-        <p class="sub">System users, the role → permission matrix, and the audit log.</p>
     </div>
     <div class="page-actions">
         @can('users.edit')
@@ -27,21 +27,18 @@
 <div class="dash-scroll">
     {{-- Users Directory Card --}}
     <section class="card" id="usersTable">
-        <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>
-                </span>
-                Users
-            </h2>
+        {{-- same header, search and filter design as the dashboard's Recent Leads --}}
+        <header class="card-head recent-head">
+            <h2>Users</h2>
             <div class="head-actions">
-                <form method="GET" action="{{ route('users.index') }}" style="display: flex; gap: 8px;">
+                <form method="GET" action="{{ route('users.index') }}" class="recent-filters">
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                        <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by name or email..." aria-label="Search users">
+                        <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by name or email..." aria-label="Search users" data-live-search autocomplete="off">
                     </label>
-                    <span class="select-wrap mini">
-                        <select name="role" onchange="this.form.submit()">
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="role" aria-label="Filter by role" onchange="this.form.submit()">
                             <option value="">All Roles</option>
                             <option value="super_admin" {{ request('role') == 'super_admin' ? 'selected' : '' }}>Super Admin</option>
                             <option value="estimation" {{ request('role') == 'estimation' ? 'selected' : '' }}>Estimation User</option>
@@ -53,8 +50,9 @@
             </div>
         </header>
 
-        <div class="table-wrap page">
-            <table class="table">
+        <div class="table-wrap tall">
+            {{-- below 1200px each row becomes a card (#usersList rules in style.css) --}}
+            <table class="table" id="usersList">
                 <thead>
                     <tr>
                         <th>Name</th>
@@ -69,7 +67,7 @@
                 <tbody>
                     @forelse($users as $u)
                         <tr>
-                            <td class="strong">
+                            <td class="strong u-name">
                                 <span class="cell-who">
                                     <span class="avatar sm av-pink">{{ $u->initials }}</span>
                                     <span class="cell-text">
@@ -78,7 +76,7 @@
                                     </span>
                                 </span>
                             </td>
-                            <td>
+                            <td class="u-role">
                                 @php
                                     $tone = match($u->role_name) {
                                         'super_admin' => 'primary',
@@ -90,17 +88,18 @@
                                 @endphp
                                 <span class="pill pill-{{ $tone }}"><i></i>{{ $u->role_label }}</span>
                             </td>
-                            <td>
-                                {{ $u->all_branches ? 'All Branches' : ($u->branch?->name ?? '—') }}
+                            <td class="u-branch">
+                                <svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                                {{ $u->all_branches ? 'All Branches' : ($u->branch ? \Illuminate\Support\Str::replaceEnd(' Branch', '', $u->branch->name) : '—') }}
                             </td>
-                            <td>{{ $u->email }}</td>
-                            <td>{{ $u->phone ?: '—' }}</td>
-                            <td>
+                            <td class="u-email"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mail"/></svg><span>{{ $u->email }}</span></td>
+                            <td class="u-phone"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ $u->phone ?: '—' }}</span></td>
+                            <td class="u-status">
                                 <span class="pill {{ $u->is_active ? 'pill-green' : 'pill-red' }}">
                                     <i></i>{{ $u->is_active ? 'Active' : 'Inactive' }}
                                 </span>
                             </td>
-                            <td class="ta-c">
+                            <td class="ta-c u-act">
                                 <span class="row-actions">
                                     @can('users.edit')
                                     <button class="act edit" type="button" title="Edit" onclick="openEditUserModal({{ json_encode($u) }})">
@@ -144,10 +143,6 @@
         @if($users->total() > 0)
             {{ $users->withQueryString()->links() }}
         @endif
-        <p class="lock-note" style="margin-top:10px; padding: 12px 18px;">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
-            Engineers are assigned to project leads, expense tracking, and branch-specific quotation preparation.
-        </p>
     </section>
 
     {{-- Roles & Permissions Matrix Card --}}
@@ -169,25 +164,38 @@
             'engineer' => 'Project Engineer',
             'accountant' => 'Accountant',
         ];
+        // short column headings used on phones
+        $roleShort = ['super_admin' => 'Admin', 'estimation' => 'Estimation', 'engineer' => 'Engineer', 'accountant' => 'Accounts'];
+
+        // users with roles.edit tick/untick permissions here (saved at once); Super Admin's column stays read-only
+        $canEditMatrix = auth()->user()->can('roles.edit');
     @endphp
 
     <section class="card" id="matrix">
         <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                </span>
-                Roles &amp; Permissions Matrix
-            </h2>
+            <h2>Roles &amp; Permissions Matrix</h2>
+            @if($canEditMatrix)
+                <div class="head-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" id="matrixEditBtn">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                        Edit
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="matrixCancelBtn" hidden>Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="matrixSaveBtn" hidden>
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                        Save Changes
+                    </button>
+                </div>
+            @endif
         </header>
-        <div class="table-wrap page">
+        <div class="table-wrap tall">
             <table class="table matrix">
                 <thead>
                     <tr>
                         <th>Permission</th>
-                        <th>Key</th>
+                        <th class="mx-key">Key</th>
                         @foreach($roleList as $roleKey => $roleLabel)
-                            <th class="ta-c">{{ $roleLabel }}</th>
+                            <th class="ta-c mx-role"><span class="role-full">{{ $roleLabel }}</span><span class="role-short">{{ $roleShort[$roleKey] }}</span></th>
                         @endforeach
                     </tr>
                 </thead>
@@ -197,15 +205,21 @@
                         @foreach($permKeys as $pKey)
                             <tr>
                                 <td class="strong">{{ ucwords(str_replace(['.', '_'], ' ', $pKey)) }}</td>
-                                <td><code>{{ $pKey }}</code></td>
+                                <td class="mx-key"><code>{{ $pKey }}</code></td>
                                 @foreach($roleList as $roleKey => $roleLabel)
                                     @php
                                         $roleModel = $roles->firstWhere('name', $roleKey);
                                         $has = $roleModel && $roleModel->hasPermissionTo($pKey);
                                     @endphp
                                     <td class="ta-c">
-                                        @if($has)
-                                            <span class="tick yes"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg></span>
+                                        @if($canEditMatrix && in_array($roleKey, \App\Http\Requests\User\UpdateRolePermissionRequest::EDITABLE_ROLES, true))
+                                            <label class="perm-toggle">
+                                                <input type="checkbox" data-perm-role="{{ $roleKey }}" data-perm-key="{{ $pKey }}" @checked($has) disabled
+                                                       aria-label="{{ $roleLabel }}: {{ ucwords(str_replace(['.', '_'], ' ', $pKey)) }}">
+                                                <span class="perm-box"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg></span>
+                                            </label>
+                                        @elseif($has)
+                                            <span class="tick yes" @if($roleKey === 'super_admin' && $canEditMatrix) data-tip="Super Admin always has every permission" @endif><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg></span>
                                         @else
                                             <span class="tick no" style="color:#aaa;">—</span>
                                         @endif
@@ -223,15 +237,11 @@
     @can('audit.view')
     <section class="card" id="auditLog">
         <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                </span>
-                Audit Log (Recent Activity)
-            </h2>
+            <h2>Audit Log (Recent Activity)</h2>
         </header>
-        <div class="table-wrap page">
-            <table class="table">
+        <div class="table-wrap tall">
+            {{-- below 1200px each entry becomes a card (#auditList rules in style.css) --}}
+            <table class="table" id="auditList">
                 <thead>
                     <tr>
                         <th>When</th>
@@ -244,17 +254,22 @@
                 </thead>
                 <tbody>
                     @forelse($auditLogs as $log)
+                        @php
+                            $actionTone = match (true) {
+                                in_array($log->action, ['created', 'approved', 'login', 'permission_granted'], true) => 'green',
+                                in_array($log->action, ['deleted', 'rejected', 'permission_revoked'], true) => 'red',
+                                default => 'blue',
+                            };
+                        @endphp
                         <tr>
-                            <td><time data-local-dt="dot" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y · h:i A') }}</time></td>
-                            <td class="strong">{{ $log->user?->name ?? 'System' }}</td>
-                            <td>
-                                <span class="pill pill-{{ in_array($log->action, ['created', 'approved', 'login']) ? 'green' : (in_array($log->action, ['deleted', 'rejected']) ? 'red' : 'blue') }}">
-                                    {{ ucfirst($log->action) }}
-                                </span>
+                            <td class="al-when"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg><time data-local-dt="dot" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y · h:i A') }}</time></td>
+                            <td class="strong al-user">{{ $log->user?->name ?? 'System' }}</td>
+                            <td class="al-action">
+                                <span class="pill pill-{{ $actionTone }}">{{ ucfirst(str_replace('_', ' ', $log->action)) }}</span>
                             </td>
-                            <td>{{ $log->entity_type }} @if($log->entity_id)#{{ $log->entity_id }}@endif</td>
-                            <td>{{ $log->description ?: '—' }}</td>
-                            <td><code>{{ $log->ip_address ?: '—' }}</code></td>
+                            <td class="al-target">{{ $log->entity_type }} @if($log->entity_id)#{{ $log->entity_id }}@endif</td>
+                            <td class="al-desc">{{ $log->description ?: '—' }}</td>
+                            <td class="al-ip"><code>{{ $log->ip_address ?: '—' }}</code></td>
                         </tr>
                     @empty
                         <tr>
@@ -264,6 +279,10 @@
                 </tbody>
             </table>
         </div>
+
+        @if($auditLogs->total() > 0)
+            {{ $auditLogs->links() }}
+        @endif
     </section>
     @endcan
 </div>
@@ -274,7 +293,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="modalTitle">Create New User</h3>
-                <p id="modalSub">Assign roles, branch scope, and credentials</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeUserModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -285,7 +303,7 @@
             <input type="hidden" name="_method" id="userMethod" value="POST">
 
             <div class="modal-body">
-                <div class="form-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;">
+                <div class="form-grid">
                     <label class="field">
                         <span class="field-label">Full Name *</span>
                         <input name="name" id="userNameInput" required maxlength="100" placeholder="e.g. Tariq Mansour">
@@ -297,8 +315,13 @@
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Password <span id="pwdHint" style="font-weight:normal; font-size:11px; color:#888;">(leave blank to keep existing)</span></span>
+                        <span class="field-label">Password <span id="pwdHint" class="field-hint">(leave blank to keep existing)</span></span>
                         <input name="password" id="userPasswordInput" type="password" minlength="6" placeholder="Min 6 characters">
+                    </label>
+
+                    <label class="field">
+                        <span class="field-label">Phone Number</span>
+                        <input name="phone" id="userPhoneInput" maxlength="30" placeholder="+971 50 000 0000">
                     </label>
 
                     <label class="field">
@@ -324,29 +347,37 @@
                         </span>
                     </label>
 
-                    <label class="field" style="display: flex; align-items: center; gap: 8px; margin-top: 24px;">
-                        <input type="checkbox" name="all_branches" id="userAllBranches" value="1">
-                        <span>Has access to All Branches</span>
-                    </label>
-
-                    <label class="field">
-                        <span class="field-label">Phone Number</span>
-                        <input name="phone" id="userPhoneInput" maxlength="30" placeholder="+971 50 000 0000">
-                    </label>
-
+                    {{-- engineers only (syncRoleFields) --}}
                     <label class="field" id="engCodeField">
                         <span class="field-label">Engineer Code</span>
                         <input name="engineer_code" id="userEngCodeInput" maxlength="20" placeholder="e.g. e7">
                     </label>
 
                     <label class="field" id="zohoAccountField">
-                        <span class="field-label">Zoho Books Petty Cash Account ID</span>
+                        <span class="field-label">Zoho Petty Cash Account ID</span>
                         <input name="zoho_petty_cash_account_id" id="userZohoAccountInput" maxlength="80" placeholder="e.g. zoho_petty_user">
                     </label>
 
-                    <label class="field" style="display: flex; align-items: center; gap: 8px; margin-top: 24px;">
-                        <input type="checkbox" name="is_active" id="userIsActive" value="1" checked>
-                        <span>Account is Active</span>
+                    <label class="switch-row" for="userAllBranches">
+                        <span class="switch-row-text">
+                            <b>All branches access</b>
+                            <small>Can see every branch, not just the primary one</small>
+                        </span>
+                        <span class="switch">
+                            <input type="checkbox" name="all_branches" id="userAllBranches" value="1">
+                            <i></i>
+                        </span>
+                    </label>
+
+                    <label class="switch-row" for="userIsActive">
+                        <span class="switch-row-text">
+                            <b>Account is active</b>
+                            <small>Turn off to block this user from signing in</small>
+                        </span>
+                        <span class="switch">
+                            <input type="checkbox" name="is_active" id="userIsActive" value="1" checked>
+                            <i></i>
+                        </span>
                     </label>
                 </div>
             </div>
@@ -374,7 +405,6 @@
 
     function openCreateUserModal() {
         document.getElementById('modalTitle').textContent = 'Create New User';
-        document.getElementById('modalSub').textContent = 'Assign role, branch scope, and credentials';
         document.getElementById('userMethod').value = 'POST';
         document.getElementById('userForm').action = "{{ route('users.store') }}";
         document.getElementById('userPasswordInput').required = true;
@@ -396,7 +426,6 @@
 
     function openEditUserModal(user) {
         document.getElementById('modalTitle').textContent = 'Edit ' + user.name;
-        document.getElementById('modalSub').textContent = 'Update account details and role permissions';
         document.getElementById('userMethod').value = 'PUT';
         document.getElementById('userForm').action = "/users/" + user.id;
         document.getElementById('userPasswordInput').required = false;
@@ -432,5 +461,80 @@
             document.getElementById('userAllBranches').checked = true;
         }
     }
+    // Roles & Permissions matrix: read-only until Edit; Save sends every changed box, Cancel puts them back.
+    (function () {
+        const editBtn = document.getElementById('matrixEditBtn');
+        if (!editBtn) return;
+        const cancelBtn = document.getElementById('matrixCancelBtn');
+        const saveBtn = document.getElementById('matrixSaveBtn');
+        const matrix = document.getElementById('matrix');
+        const boxes = Array.from(document.querySelectorAll('input[data-perm-role]'));
+
+        const changedBoxes = function () {
+            return boxes.filter(function (box) { return box.checked !== box.defaultChecked; });
+        };
+        const updateSaveLabel = function () {
+            const count = changedBoxes().length;
+            saveBtn.disabled = count === 0;
+            saveBtn.lastChild.textContent = count ? ' Save Changes (' + count + ')' : ' Save Changes';
+        };
+        const setEditing = function (on) {
+            matrix.classList.toggle('is-editing', on);
+            boxes.forEach(function (box) { box.disabled = !on; });
+            editBtn.hidden = on;
+            cancelBtn.hidden = !on;
+            saveBtn.hidden = !on;
+            if (on) updateSaveLabel();
+        };
+
+        boxes.forEach(function (box) {
+            box.addEventListener('change', function () {
+                box.closest('.perm-toggle').classList.toggle('is-changed', box.checked !== box.defaultChecked);
+                updateSaveLabel();
+            });
+        });
+
+        editBtn.addEventListener('click', function () { setEditing(true); });
+
+        cancelBtn.addEventListener('click', function () {
+            boxes.forEach(function (box) {
+                box.checked = box.defaultChecked;
+                box.closest('.perm-toggle').classList.remove('is-changed');
+            });
+            setEditing(false);
+        });
+
+        saveBtn.addEventListener('click', async function () {
+            const changes = changedBoxes();
+            if (!changes.length) return;
+            saveBtn.disabled = true;
+            cancelBtn.disabled = true;
+
+            let failed = 0;
+            for (const box of changes) {
+                try {
+                    const res = await fetch("{{ route('roles.permissions.update') }}", {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+                        body: JSON.stringify({ role: box.dataset.permRole, permission: box.dataset.permKey, granted: box.checked }),
+                    });
+                    if (!res.ok) throw new Error();
+                    box.defaultChecked = box.checked;
+                    box.closest('.perm-toggle').classList.remove('is-changed');
+                } catch (e) {
+                    failed++;
+                }
+            }
+
+            cancelBtn.disabled = false;
+            if (failed) {
+                updateSaveLabel();
+                window.showToast && window.showToast(failed + ' change' + (failed === 1 ? '' : 's') + ' could not be saved. Please try again.', 'error');
+                return;
+            }
+            setEditing(false);
+            window.showToast && window.showToast(changes.length + ' permission change' + (changes.length === 1 ? '' : 's') + ' saved.', 'ok');
+        });
+    })();
 </script>
 @endsection

@@ -143,6 +143,51 @@ class LeadTest extends TestCase
         $this->assertCount(1, $newLead->activities);
     }
 
+    public function test_search_matches_customer_name_source_and_engineer_on_leads_and_dashboard(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->first();
+        $this->actingAs($superAdmin);
+
+        $engineer = User::where('role_name', 'engineer')->first();
+        $engineer->update(['name' => 'Zebulon Quarry']);
+
+        [$target, $other] = Lead::take(2)->get();
+        $target->update([
+            'customer_name' => 'Xylophone Holdings',
+            'source' => 'Trade Show Booth',
+            'assigned_engineer_id' => $engineer->id,
+            'created_at' => now(),
+        ]);
+        Lead::whereKeyNot($target->id)->where('assigned_engineer_id', $engineer->id)->update(['assigned_engineer_id' => null]);
+
+        foreach (['xylophone', 'Trade Show', 'Zebulon'] as $term) {
+            $this->assertSame([$target->id], Lead::search($term)->pluck('id')->all(), "search: {$term}");
+
+            $this->get('/leads?search='.urlencode($term))
+                ->assertOk()
+                ->assertSee($target->lead_number)
+                ->assertDontSee($other->lead_number);
+
+            $this->get(route('dashboard', ['period' => 'all', 'search' => $term]))
+                ->assertOk()
+                ->assertViewHas('recentLeads', fn ($leads) => $leads->pluck('id')->all() === [$target->id]);
+        }
+    }
+
+    public function test_view_button_is_shown_on_dashboard_and_lead_management(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->first());
+
+        $this->get(route('dashboard', ['period' => 'all']))->assertOk()->assertSee('View Lead Details');
+        $this->get('/leads')->assertOk()->assertSee('View Lead Details');
+    }
+
+    public function test_search_treats_wildcards_literally_and_ignores_blank_terms(): void
+    {
+        $this->assertSame(0, Lead::search('%')->count());
+        $this->assertSame(Lead::count(), Lead::search('   ')->count());
+    }
+
     public function test_can_update_lead(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();

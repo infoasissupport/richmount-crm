@@ -11,13 +11,10 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Lead Management</h1>
     </div>
     <div class="page-actions">
-        <a class="btn btn-ghost" href="{{ request()->fullUrlWithQuery(['export' => 'csv']) }}">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-            Export CSV
-        </a>
         @can('leads.create')
         <button class="btn btn-primary" type="button" onclick="openNewLeadModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
@@ -40,7 +37,7 @@
                 <form method="GET" action="{{ route('leads.index') }}" class="recent-filters">
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                        <input type="search" name="search" value="{{ request('search') }}" placeholder="Search leads by name, company, subject..." aria-label="Search leads" onchange="this.form.submit()">
+                        <input type="search" name="search" value="{{ request('search') }}" placeholder="Search leads by name, company, subject..." aria-label="Search leads" data-live-search autocomplete="off">
                     </label>
 
                     <span class="select-wrap mini with-icon">

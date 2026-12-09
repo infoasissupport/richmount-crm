@@ -11,31 +11,10 @@
     </div>
     <div class="page-actions">
         @can('leads.create')
-        <div class="split-btn">
-            <a class="btn btn-primary btn-lg" href="{{ route('leads.create') }}" id="newLeadBtn" onclick="event.preventDefault(); openNewLeadModal();">
-                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus-circle"/></svg>
-                New Lead
-            </a>
-            <button class="btn btn-primary btn-lg split-caret" type="button" onclick="toggleQuickMenu(event)" aria-label="More create options" aria-haspopup="menu" aria-expanded="false" aria-controls="quickMenu">
-                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-            </button>
-            <div class="popover split-menu" id="quickMenu" role="menu" hidden>
-                <a href="{{ route('leads.create') }}" class="pop-item" role="menuitem" onclick="event.preventDefault(); setQuickMenu(false); openNewLeadModal();">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
-                    <span>Quick add lead</span>
-                </a>
-                @can('quotes.create')
-                <a href="{{ route('quotations.index', ['create' => 1]) }}" class="pop-item" role="menuitem" onclick="event.preventDefault(); setQuickMenu(false); openCreateQuoteModal();">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-                    <span>Create quotation</span>
-                </a>
-                @endcan
-                <a href="{{ route('leads.index') }}" class="pop-item" role="menuitem">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>
-                    <span>Open Lead Management</span>
-                </a>
-            </div>
-        </div>
+        <a class="btn btn-primary btn-lg" href="{{ route('leads.create') }}" id="newLeadBtn" onclick="event.preventDefault(); openNewLeadModal();">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus-circle"/></svg>
+            New Lead
+        </a>
         @endcan
     </div>
 </section>
@@ -102,7 +81,7 @@
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                                 <use href="#i-search"/>
                             </svg>
-                            <input type="search" name="search" id="recentSearch" placeholder="Search leads by name, company, source..." aria-label="Search recent leads" value="{{ request('search') }}" onchange="document.getElementById('recentFilterForm').submit()">
+                            <input type="search" name="search" id="recentSearch" placeholder="Search leads by name, company, source..." aria-label="Search recent leads" value="{{ request('search') }}" data-live-search autocomplete="off">
                         </label>
 
                         <span class="select-wrap mini with-icon">
@@ -235,22 +214,3 @@
     @include('quotations.partials.create-modal')
 @endcan
 @endsection
-
-@push('scripts')
-<script>
-    function setQuickMenu(open) {
-        const menu = document.getElementById('quickMenu');
-        if (!menu) return;
-        menu.hidden = !open;
-        menu.previousElementSibling.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-
-    function toggleQuickMenu(event) {
-        event.stopPropagation();
-        setQuickMenu(document.getElementById('quickMenu').hidden);
-    }
-
-    document.addEventListener('click', function () { setQuickMenu(false); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setQuickMenu(false); });
-</script>
-@endpush

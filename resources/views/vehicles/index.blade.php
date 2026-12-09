@@ -13,6 +13,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Vehicles</h1>
         <p class="sub">Active vehicles are available for Fuel expenses.</p>
     </div>

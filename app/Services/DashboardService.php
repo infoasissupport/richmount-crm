@@ -465,17 +465,7 @@ class DashboardService
         $query = Lead::accessibleBy($user)
             ->with(['assignedEngineer', 'branch', 'latestQuotation', 'projects']);
 
-        // Search filter
-        if (! empty($filters['search'])) {
-            $term = '%'.trim($filters['search']).'%';
-            $query->where(function ($q) use ($term) {
-                $q->where('lead_number', 'like', $term)
-                    ->orWhere('customer_name', 'like', $term)
-                    ->orWhere('company_name', 'like', $term)
-                    ->orWhere('subject', 'like', $term)
-                    ->orWhere('rfq_number', 'like', $term);
-            });
-        }
+        $query->search($filters['search'] ?? null);
 
         // Status filter
         if (! empty($filters['status'])) {

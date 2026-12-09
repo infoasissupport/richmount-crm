@@ -21,7 +21,7 @@
 @endphp
 
 <header class="topbar" id="topbar">
-    <button class="tb-btn" id="menuToggle" aria-label="Toggle menu">
+    <button class="tb-btn" id="menuToggle" aria-label="Toggle menu" data-tip="Toggle menu">
         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu"/></svg>
     </button>
 
@@ -33,23 +33,26 @@
         @yield('breadcrumbs')
     </nav>
 
+    <a class="tb-logo" href="{{ route('dashboard') }}" aria-label="Rich Mount ERP - Dashboard" data-tip="Dashboard">
+        <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount ERP" width="64" height="49">
+    </a>
+
     <div class="gsearch" id="gsearch">
         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="globalSearch" type="search" placeholder="Search across Leads, Projects, Quotes, Expenses..." autocomplete="off" aria-label="Global search">
-        <kbd>Ctrl + K</kbd>
         <div class="gs-results" id="gsResults" hidden></div>
     </div>
 
     <div class="tb-right">
         {{-- Branch indicator / switcher --}}
         <div class="dropdown-wrap" style="position: relative;">
-            <button class="tb-branch" id="branchBtn" type="button" aria-haspopup="true" aria-expanded="false" onclick="toggleBranchMenu(event)">
+            <button class="tb-branch" id="branchBtn" type="button" data-tip="Switch branch" aria-haspopup="true" aria-expanded="false" onclick="toggleBranchMenu(event)">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
                 <span id="branchLabel">{{ $branchLabel }}</span>
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-down"/></svg>
             </button>
 
-            <div class="popover" id="branchMenuPop" style="display: none; position: absolute !important; right: 0; top: calc(100% + 8px); min-width: 240px; z-index: 1000; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.12);">
+            <div class="popover tb-pop" id="branchMenuPop" style="display: none;">
                 <div class="pop-head" style="padding: 8px 12px 4px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;">
                     Select Branch
                 </div>
@@ -103,18 +106,18 @@
         </div>
 
         {{-- Mobile search trigger --}}
-        <button class="tb-btn only-mobile" id="searchToggle" aria-label="Search">
+        <button class="tb-btn only-mobile" id="searchToggle" aria-label="Search" data-tip="Search">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
         </button>
 
         {{-- Notifications --}}
         <div class="dropdown-wrap" style="position: relative;">
-            <button class="tb-btn" id="notifBtn" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" onclick="toggleNotifMenu(event)">
+            <button class="tb-btn" id="notifBtn" type="button" aria-label="Notifications" data-tip="Notifications" aria-haspopup="true" aria-expanded="false" onclick="toggleNotifMenu(event)">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>
                 <span class="badge {{ $unreadNotifCount === 0 ? 'zero' : '' }}" id="notifCount" style="{{ $unreadNotifCount === 0 ? 'display: none;' : '' }}">{{ $unreadNotifCount }}</span>
             </button>
 
-            <div class="popover" id="notifMenuPop" style="display: none; position: absolute !important; right: 0; top: calc(100% + 8px); width: 340px; max-width: 90vw; z-index: 1000; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.12); border-radius: 8px; background: var(--bg-surface, #fff); border: 1px solid var(--line, #e2e8f0); overflow: hidden;">
+            <div class="popover tb-pop notif-pop" id="notifMenuPop" style="display: none;">
                 <div class="notif-head" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line, #e2e8f0); background: var(--bg, #f8fafc);">
                     <strong style="font-size: 13.5px; font-weight: 700; color: var(--text, #1e293b);">Notifications</strong>
                     @if($unreadNotifCount > 0)
@@ -148,9 +151,6 @@
                                     <p style="font-size: 11.5px; color: var(--muted, #64748b); margin: 2px 0 0; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">{{ $nData['text'] ?? '' }}</p>
                                     <small style="display: block; font-size: 10.5px; color: var(--muted, #94a3b8); margin-top: 4px;">{{ $n->created_at->diffForHumans() }}</small>
                                 </span>
-                                @if($isUnread)
-                                <span style="position: absolute; right: 12px; top: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary, #941C3C);"></span>
-                                @endif
                             </button>
                         </form>
                     @empty
@@ -163,17 +163,10 @@
             </div>
         </div>
 
-        {{-- Settings --}}
-        @can('settings.view')
-        <a class="tb-btn" id="settingsBtn" href="{{ route('settings.index') }}" aria-label="Settings">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
-        </a>
-        @endcan
-
         {{-- User Profile Menu --}}
         @if($authUser)
         <div class="dropdown-wrap" style="position: relative;">
-            <button class="tb-user" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(event)">
+            <button class="tb-user" id="userBtn" type="button" data-tip="My account" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(event)">
                 <span class="tb-avatar" id="userAvatar" aria-hidden="true" data-role="{{ $authUser->role_name }}">{{ $authUser->initials }}</span>
                 <span class="tb-user-text">
                     <strong id="userName">{{ $authUser->name }}</strong>
@@ -182,7 +175,7 @@
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-down"/></svg>
             </button>
 
-            <div class="popover" id="userMenuPop" style="display: none; position: absolute !important; right: 0; top: calc(100% + 8px); min-width: 250px; z-index: 1000; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.12);">
+            <div class="popover tb-pop user-pop" id="userMenuPop" style="display: none;">
                 <div class="pop-user" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line, #e2e8f0);">
                     <span class="tb-avatar lg" data-role="{{ $authUser->role_name }}" style="width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex-shrink: 0;">{{ $authUser->initials }}</span>
                     <div style="overflow: hidden; flex: 1;">

@@ -11,23 +11,8 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Finance & Approval Feed</h1>
-    </div>
-    <div class="page-actions">
-        <a class="btn btn-ghost" href="{{ route('expenses.index') }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-receipt"/></svg>
-            All Expenses
-        </a>
-        <a class="btn btn-ghost" href="{{ route('reports.index') }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bar-chart"/></svg>
-            Financial Reports
-        </a>
-        @can('invoices.create')
-        <a class="btn btn-primary" href="{{ route('projects.index') }}" title="Raise invoice from active project">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-invoice"/></svg>
-            Create Invoice
-        </a>
-        @endcan
     </div>
 </section>
 
@@ -61,316 +46,303 @@
 
     {{-- Expense Bills: pending approval → awaiting confirmation → confirmed --}}
     <section class="card" id="pendingExpensesTable">
-        <header class="card-head" style="flex-wrap: wrap; gap: 10px;">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-receipt"/></svg>
-                </span>
-                Expense Bills
-            </h2>
-            <div class="seg" role="tablist" aria-label="Expense bill stage" style="margin-left: auto;">
-                <label><input type="radio" name="expense_tab" value="pending" checked onchange="showExpenseTab(this.value)"><span>Pending Approval <b>({{ $pendingExpenses->count() }})</b></span></label>
-                <label><input type="radio" name="expense_tab" value="awaiting" onchange="showExpenseTab(this.value)"><span>Awaiting Confirmation <b>({{ $awaitingVerificationExpenses->count() }})</b></span></label>
-                <label><input type="radio" name="expense_tab" value="confirmed" onchange="showExpenseTab(this.value)"><span>Confirmed Bills <b>({{ $verifiedExpenses->count() }})</b></span></label>
+        <header class="card-head bill-head">
+            <h2>Expense Bills</h2>
+            <div class="seg bill-tabs" role="tablist" aria-label="Expense bill stage">
+                <label><input type="radio" name="expense_tab" value="pending" checked onchange="showExpenseTab(this.value)"><span><em class="bt-long">Pending Approval</em><small class="bt-short">Pending</small><b>{{ $pendingExpenses->total() }}</b></span></label>
+                <label><input type="radio" name="expense_tab" value="awaiting" onchange="showExpenseTab(this.value)"><span><em class="bt-long">Awaiting Confirmation</em><small class="bt-short">Awaiting</small><b>{{ $awaitingVerificationExpenses->total() }}</b></span></label>
+                <label><input type="radio" name="expense_tab" value="confirmed" onchange="showExpenseTab(this.value)"><span><em class="bt-long">Confirmed Bills</em><small class="bt-short">Confirmed</small><b>{{ $verifiedExpenses->total() }}</b></span></label>
             </div>
         </header>
 
         {{-- Tab: Pending Approval --}}
-        <div class="table-wrap" data-expense-tab="pending">
-            <table class="table" style="font-size: 11.5px;">
-                <thead>
-                    <tr>
-                        <th>Expense No</th>
-                        <th>Date</th>
-                        <th>Submitted By</th>
-                        <th>Branch</th>
-                        <th>Project</th>
-                        <th>Vendor / Description</th>
-                        <th>Type</th>
-                        <th class="num">Amount (AED)</th>
-                        <th class="ta-c">Receipt / Physical Bill</th>
-                        <th class="ta-c">Decision</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($pendingExpenses as $exp)
-                        @php
-                            $canEditExpense = auth()->user()->can('update', $exp);
-                            $editPayload = $canEditExpense ? $exp->editPayload() : null;
-                        @endphp
-                        <tr @if($canEditExpense) class="clickable" title="Click to edit {{ $exp->expense_number }}" data-expense='@json($editPayload)' onclick="onPendingExpenseRowClick(event, this)" @endif>
-                            <td class="strong">{{ $exp->expense_number }}</td>
-                            <td>{{ $exp->date->format('d M Y') }}</td>
-                            <td>
-                                <b>{{ $exp->user->name }}</b>
-                                <div style="font-size: 10px; color: var(--muted);">Balance: AED {{ number_format($exp->user->cash_balance, 2) }}</div>
-                            </td>
-                            <td>{{ $exp->branch->name }}</td>
-                            <td>
-                                @if($exp->project)
-                                    <a href="{{ route('projects.show', $exp->project) }}" style="color: var(--primary); text-decoration: none; font-weight: 500;">
-                                        {{ $exp->project->project_number }}
-                                    </a>
-                                @else
-                                    <span style="color: var(--muted);">General / Overhead</span>
-                                @endif
-                            </td>
-                            <td>
-                                <div><b>{{ $exp->vendor_name }}</b></div>
-                                <div style="font-size: 10.5px; color: var(--muted); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                                    {{ $exp->description }}
-                                </div>
-                            </td>
-                            <td>
-                                <span class="pill {{ $exp->type === 'cash' ? 'pill-info' : 'pill-purple' }}">
-                                    {{ ucfirst($exp->type) }}
-                                </span>
-                            </td>
-                            <td class="num">
-                                <b>{{ number_format($exp->grand_total, 2) }}</b>
-                                @if($exp->vat_amount > 0)
-                                    <div style="font-size: 9.5px; color: var(--muted);">VAT: {{ number_format($exp->vat_amount, 2) }}</div>
-                                @endif
-                            </td>
-                            <td class="ta-c">
-                                @include('finance.partials.bill-files', ['exp' => $exp])
-                            </td>
-                            <td class="ta-c">
-                                @can('expenses.approve')
-                                <div style="display: flex; gap: 6px; justify-content: center;">
-                                    <form action="{{ route('finance.expenses.approve', $exp) }}" method="POST" style="display:inline;">
-                                        @csrf
-                                        <button class="btn btn-success btn-sm" type="submit">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                                            Approve
-                                        </button>
-                                    </form>
-                                    <button class="btn btn-danger btn-sm" type="button" onclick="openRejectExpenseModal({{ json_encode($exp) }})">
-                                        Reject
+        <div class="bill-panel" data-expense-tab="pending">
+            <ul class="bill-cards">
+                @forelse($pendingExpenses as $exp)
+                    @php
+                        $canEditExpense = auth()->user()->can('update', $exp);
+                        $editPayload = $canEditExpense ? $exp->editPayload() : null;
+                    @endphp
+                    <li class="bill-card is-pending {{ $canEditExpense ? 'clickable' : '' }}" @if($canEditExpense) title="Click to edit {{ $exp->expense_number }}" data-expense='@json($editPayload)' onclick="onPendingExpenseRowClick(event, this)" @endif>
+                        <div class="bill-top">
+                            <div class="bill-id">
+                                <strong>{{ $exp->expense_number }}</strong>
+                                <small>{{ $exp->date->format('d M Y') }} · {{ $exp->branch->name }}</small>
+                            </div>
+                            <span class="pill {{ $exp->type === 'cash' ? 'pill-info' : 'pill-purple' }}">{{ ucfirst($exp->type) }}</span>
+                        </div>
+
+                        <div class="bill-amount">
+                            <small>Amount</small>
+                            <b>AED {{ number_format($exp->grand_total, 2) }}</b>
+                            @if($exp->vat_amount > 0)
+                                <span>incl. VAT {{ number_format($exp->vat_amount, 2) }}</span>
+                            @endif
+                        </div>
+
+                        <dl class="bill-figs">
+                            <div>
+                                <dt>Submitted By</dt>
+                                <dd>{{ $exp->user->name }}<small>Balance: AED {{ number_format($exp->user->cash_balance, 2) }}</small></dd>
+                            </div>
+                            <div>
+                                <dt>Project</dt>
+                                <dd>
+                                    @if($exp->project)
+                                        <a href="{{ route('projects.show', $exp->project) }}">{{ $exp->project->project_number }}</a>
+                                    @else
+                                        <span class="bill-muted">General / Overhead</span>
+                                    @endif
+                                </dd>
+                            </div>
+                            <div class="bill-wide">
+                                <dt>Vendor / Description</dt>
+                                <dd>{{ $exp->vendor_name ?: '—' }}@if($exp->description)<small title="{{ $exp->description }}">{{ $exp->description }}</small>@endif</dd>
+                            </div>
+                        </dl>
+
+                        <div class="bill-files-row">
+                            @include('finance.partials.bill-files', ['exp' => $exp])
+                        </div>
+
+                        <div class="bill-actions">
+                            @can('expenses.approve')
+                                <button class="btn btn-danger btn-sm" type="button" onclick="openRejectExpenseModal({{ json_encode($exp) }})">
+                                    Reject
+                                </button>
+                                <form action="{{ route('finance.expenses.approve', $exp) }}" method="POST">
+                                    @csrf
+                                    <button class="btn btn-success btn-sm" type="submit">
+                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                                        Approve
                                     </button>
-                                </div>
-                                @else
-                                <span style="color: var(--muted); font-size: 11px;">Awaiting Accountant</span>
-                                @endcan
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="10" class="ta-c" style="padding: 32px; color: var(--muted);">
-                                <svg class="ic" style="width: 28px; height: 28px; stroke: #10b981; margin-bottom: 6px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-check"/></svg>
-                                <div>No pending expenses! All submitted expenses have been processed.</div>
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+                                </form>
+                            @else
+                                <span class="bill-muted">Awaiting Accountant</span>
+                            @endcan
+                        </div>
+                    </li>
+                @empty
+                    <li class="bill-empty">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                        No pending expenses! All submitted expenses have been processed.
+                    </li>
+                @endforelse
+            </ul>
+            {{ $pendingExpenses->links() }}
         </div>
 
         {{-- Tab: Awaiting Confirmation (approved or rejected, not yet verified) --}}
-        <div class="table-wrap" data-expense-tab="awaiting" hidden>
-            <table class="table" style="font-size: 11.5px;">
-                <thead>
-                    <tr>
-                        <th>Expense No</th>
-                        <th>Date</th>
-                        <th>Submitted By</th>
-                        <th>Project</th>
-                        <th>Vendor</th>
-                        <th class="num">Amount (AED)</th>
-                        <th>Decision</th>
-                        <th class="ta-c">Receipt / Physical Bill</th>
-                        <th class="ta-c">Confirm</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($awaitingVerificationExpenses as $exp)
-                        <tr>
-                            <td class="strong">{{ $exp->expense_number }}</td>
-                            <td>{{ $exp->date->format('d M Y') }}</td>
-                            <td><b>{{ $exp->user->name }}</b></td>
-                            <td>
-                                @if($exp->project)
-                                    <a href="{{ route('projects.show', $exp->project) }}" style="color: var(--primary); text-decoration: none; font-weight: 500;">{{ $exp->project->project_number }}</a>
-                                @else
-                                    <span style="color: var(--muted);">General / Overhead</span>
-                                @endif
-                            </td>
-                            <td><b>{{ $exp->vendor_name ?: '—' }}</b></td>
-                            <td class="num"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
-                            <td>
-                                <span class="pill pill-{{ $exp->statusTone() }}">{{ ucfirst($exp->status) }}</span>
-                                <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">
+        <div class="bill-panel" data-expense-tab="awaiting" hidden>
+            <ul class="bill-cards">
+                @forelse($awaitingVerificationExpenses as $exp)
+                    <li class="bill-card is-{{ $exp->status }}">
+                        <div class="bill-top">
+                            <div class="bill-id">
+                                <strong>{{ $exp->expense_number }}</strong>
+                                <small>{{ $exp->date->format('d M Y') }}</small>
+                            </div>
+                            <span class="pill pill-{{ $exp->statusTone() }}">{{ ucfirst($exp->status) }}</span>
+                        </div>
+
+                        <div class="bill-amount">
+                            <small>Amount</small>
+                            <b>AED {{ number_format($exp->grand_total, 2) }}</b>
+                        </div>
+
+                        <dl class="bill-figs">
+                            <div>
+                                <dt>Submitted By</dt>
+                                <dd>{{ $exp->user->name }}</dd>
+                            </div>
+                            <div>
+                                <dt>Project</dt>
+                                <dd>
+                                    @if($exp->project)
+                                        <a href="{{ route('projects.show', $exp->project) }}">{{ $exp->project->project_number }}</a>
+                                    @else
+                                        <span class="bill-muted">General / Overhead</span>
+                                    @endif
+                                </dd>
+                            </div>
+                            <div class="bill-wide">
+                                <dt>Vendor</dt>
+                                <dd>{{ $exp->vendor_name ?: '—' }}</dd>
+                            </div>
+                            <div class="bill-wide">
+                                <dt>Decision</dt>
+                                <dd>
                                     {{ $exp->approvedBy?->name ?? '—' }} · {{ $exp->approved_at?->format('d M Y') }}
-                                </div>
-                                @if($exp->status === 'rejected' && $exp->rejection_reason)
-                                    <div style="font-size: 10px; color: var(--muted); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $exp->rejection_reason }}">{{ $exp->rejection_reason }}</div>
-                                @endif
-                            </td>
-                            <td class="ta-c">
-                                @include('finance.partials.bill-files', ['exp' => $exp])
-                            </td>
-                            <td class="ta-c">
-                                @can('verify', $exp)
-                                    <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" style="display: inline;" onsubmit="return confirm('Confirm that bill {{ $exp->expense_number }} has been checked and verified?')">
-                                        @csrf
-                                        <button class="btn btn-primary btn-sm" type="submit">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                                            Confirm &amp; Verify
-                                        </button>
-                                    </form>
-                                @else
-                                    <span style="color: var(--muted); font-size: 11px;">Awaiting Accountant</span>
-                                @endcan
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="9" class="ta-c" style="padding: 32px; color: var(--muted);">No approved or rejected bills waiting for confirmation.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+                                    @if($exp->status === 'rejected' && $exp->rejection_reason)
+                                        <small title="{{ $exp->rejection_reason }}">{{ $exp->rejection_reason }}</small>
+                                    @endif
+                                </dd>
+                            </div>
+                        </dl>
+
+                        <div class="bill-files-row">
+                            @include('finance.partials.bill-files', ['exp' => $exp])
+                        </div>
+
+                        <div class="bill-actions">
+                            @can('verify', $exp)
+                                <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" onsubmit="return confirm('Confirm that bill {{ $exp->expense_number }} has been checked and verified?')">
+                                    @csrf
+                                    <button class="btn btn-primary btn-sm" type="submit">
+                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
+                                        Confirm &amp; Verify
+                                    </button>
+                                </form>
+                            @else
+                                <span class="bill-muted">Awaiting Accountant</span>
+                            @endcan
+                        </div>
+                    </li>
+                @empty
+                    <li class="bill-empty">No approved or rejected bills waiting for confirmation.</li>
+                @endforelse
+            </ul>
+            {{ $awaitingVerificationExpenses->links() }}
         </div>
 
         {{-- Tab: Confirmed Bills --}}
-        <div class="table-wrap" data-expense-tab="confirmed" hidden>
-            <table class="table" style="font-size: 11.5px;">
-                <thead>
-                    <tr>
-                        <th>Expense No</th>
-                        <th>Date</th>
-                        <th>Submitted By</th>
-                        <th>Project</th>
-                        <th>Vendor</th>
-                        <th class="num">Amount (AED)</th>
-                        <th>Decision</th>
-                        <th>Verified By</th>
-                        <th class="ta-c">Receipt / Physical Bill</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($verifiedExpenses as $exp)
-                        <tr>
-                            <td class="strong">{{ $exp->expense_number }}</td>
-                            <td>{{ $exp->date->format('d M Y') }}</td>
-                            <td><b>{{ $exp->user->name }}</b></td>
-                            <td>
-                                @if($exp->project)
-                                    <a href="{{ route('projects.show', $exp->project) }}" style="color: var(--primary); text-decoration: none; font-weight: 500;">{{ $exp->project->project_number }}</a>
-                                @else
-                                    <span style="color: var(--muted);">General / Overhead</span>
-                                @endif
-                            </td>
-                            <td><b>{{ $exp->vendor_name ?: '—' }}</b></td>
-                            <td class="num"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
-                            <td>
-                                <span class="pill pill-{{ $exp->statusTone() }}">{{ ucfirst($exp->status) }}</span>
-                                <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">{{ $exp->approvedBy?->name ?? '—' }}</div>
-                            </td>
-                            <td>
-                                <span class="pill pill-green">
-                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                                    Verified
-                                </span>
-                                <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">
-                                    {{ $exp->verifiedBy?->name ?? '—' }} · <time data-local-dt="datetime" datetime="{{ $exp->verified_at->toIso8601String() }}">{{ $exp->verified_at->format('d M Y, h:i A') }}</time>
-                                </div>
-                            </td>
-                            <td class="ta-c">
-                                @include('finance.partials.bill-files', ['exp' => $exp])
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="9" class="ta-c" style="padding: 32px; color: var(--muted);">No confirmed bills yet.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-            @if($verifiedExpenses->count() >= 100)
-                <div style="padding: 10px 14px; font-size: 11px; color: var(--muted);">Showing the 100 most recently confirmed bills.</div>
-            @endif
+        <div class="bill-panel" data-expense-tab="confirmed" hidden>
+            <ul class="bill-cards">
+                @forelse($verifiedExpenses as $exp)
+                    <li class="bill-card is-verified">
+                        <div class="bill-top">
+                            <div class="bill-id">
+                                <strong>{{ $exp->expense_number }}</strong>
+                                <small>{{ $exp->date->format('d M Y') }}</small>
+                            </div>
+                            <span class="pill pill-green">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
+                                Verified
+                            </span>
+                        </div>
+
+                        <div class="bill-amount">
+                            <small>Amount</small>
+                            <b>AED {{ number_format($exp->grand_total, 2) }}</b>
+                        </div>
+
+                        <dl class="bill-figs">
+                            <div>
+                                <dt>Submitted By</dt>
+                                <dd>{{ $exp->user->name }}</dd>
+                            </div>
+                            <div>
+                                <dt>Project</dt>
+                                <dd>
+                                    @if($exp->project)
+                                        <a href="{{ route('projects.show', $exp->project) }}">{{ $exp->project->project_number }}</a>
+                                    @else
+                                        <span class="bill-muted">General / Overhead</span>
+                                    @endif
+                                </dd>
+                            </div>
+                            <div class="bill-wide">
+                                <dt>Vendor</dt>
+                                <dd>{{ $exp->vendor_name ?: '—' }}</dd>
+                            </div>
+                            <div>
+                                <dt>Decision</dt>
+                                <dd><span class="pill pill-{{ $exp->statusTone() }}">{{ ucfirst($exp->status) }}</span><small>{{ $exp->approvedBy?->name ?? '—' }}</small></dd>
+                            </div>
+                            <div>
+                                <dt>Verified By</dt>
+                                <dd>{{ $exp->verifiedBy?->name ?? '—' }}<small><time data-local-dt="datetime" datetime="{{ $exp->verified_at->toIso8601String() }}">{{ $exp->verified_at->format('d M Y, h:i A') }}</time></small></dd>
+                            </div>
+                        </dl>
+
+                        <div class="bill-files-row">
+                            @include('finance.partials.bill-files', ['exp' => $exp])
+                        </div>
+                    </li>
+                @empty
+                    <li class="bill-empty">No confirmed bills yet.</li>
+                @endforelse
+            </ul>
+            {{ $verifiedExpenses->links() }}
         </div>
     </section>
 
-    {{-- Pending Internal Transfers Feed --}}
-    <section class="card" id="pendingTransfersTable" >
+    {{-- Pending Internal Transfers Feed (cards share the Expense Bills .bill-* styles) --}}
+    <section class="card" id="pendingTransfersTable">
         <header class="card-head">
             <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
-                </span>
                 Pending Internal Transfers
-                @if($pendingTransfers->count() > 0)
-                    <span class="pill pill-warning" style="margin-left: 8px;">{{ $pendingTransfers->count() }} Pending</span>
+                @if($pendingTransfers->total() > 0)
+                    <span class="pill pill-warning">{{ $pendingTransfers->total() }} Pending</span>
                 @endif
             </h2>
         </header>
 
-        <div class="table-wrap">
-            <table class="table" style="font-size: 11.5px;">
-                <thead>
-                    <tr>
-                        <th>Transfer No</th>
-                        <th>Date</th>
-                        <th>Disbursed From</th>
-                        <th>Recipient Engineer</th>
-                        <th>Branch</th>
-                        <th>Payment Method</th>
-                        <th class="num">Amount (AED)</th>
-                        <th>Stage</th>
-                        <th class="ta-c">Decision</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($pendingTransfers as $tr)
-                        @php
-                            $transferDetails = $tr->detailsPayload(auth()->user());
-                            $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true);
-                        @endphp
-                        <tr class="clickable" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @if($tr->status === \App\Models\Transfer::STATUS_RECEIVER_APPROVED) style="background: var(--blue-soft, #eef4ff);" @endif>
-                            <td class="strong">{{ $tr->transfer_number }}</td>
-                            <td>{{ $tr->date->format('d M Y') }}</td>
-                            <td>{{ $transferDetails['from'] }}</td>
-                            <td>
-                                <b>{{ $tr->toUser->name }}</b>
-                                <div style="font-size: 10px; color: var(--muted);">Current Balance: AED {{ number_format($tr->toUser->cash_balance, 2) }}</div>
-                            </td>
-                            <td>{{ $tr->branch->name }}</td>
-                            <td>{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</td>
-                            <td class="num"><b>{{ number_format($tr->amount, 2) }}</b></td>
-                            <td>
-                                <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
-                                @if($tr->receiverApprovedBy)
-                                    <div style="font-size: 10px; color: var(--muted); margin-top: 2px;">
-                                        Accepted by {{ $tr->receiverApprovedBy->name }}
-                                        @if($tr->receiver_approved_at)
-                                            · <time data-local-dt="datetime" datetime="{{ $tr->receiver_approved_at->toIso8601String() }}">{{ $tr->receiver_approved_at->format('d M Y, h:i A') }}</time>
-                                        @endif
-                                    </div>
-                                @endif
-                                @if($tr->notes)
-                                    <div style="font-size: 10px; color: var(--muted); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $tr->notes }}">{{ $tr->notes }}</div>
-                                @endif
-                            </td>
-                            <td class="ta-c">
-                                <button class="btn {{ $needsMyAction ? 'btn-primary' : 'btn-ghost' }} btn-sm" type="button" onclick='openTransferDetails(@json($transferDetails))'>
-                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                    {{ $needsMyAction ? 'View & Action' : 'View' }}
-                                </button>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="9" class="ta-c" style="padding: 32px; color: var(--muted);">
-                                <svg class="ic" style="width: 28px; height: 28px; stroke: #10b981; margin-bottom: 6px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-check"/></svg>
-                                <div>No pending transfer requests. Float distributions are up to date!</div>
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+        <ul class="bill-cards">
+            @forelse($pendingTransfers as $tr)
+                @php
+                    $transferDetails = $tr->detailsPayload(auth()->user());
+                    $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true);
+                    $receiverAccepted = $tr->status === \App\Models\Transfer::STATUS_RECEIVER_APPROVED;
+                @endphp
+                <li class="bill-card clickable {{ $receiverAccepted ? 'is-approved' : 'is-pending' }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)">
+                    <div class="bill-top">
+                        <div class="bill-id">
+                            <strong>{{ $tr->transfer_number }}</strong>
+                            <small>{{ $tr->date->format('d M Y') }} · {{ $tr->branch->name }}</small>
+                        </div>
+                        <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
+                    </div>
+
+                    <div class="bill-amount">
+                        <small>Amount</small>
+                        <b>AED {{ number_format($tr->amount, 2) }}</b>
+                        <span>{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</span>
+                    </div>
+
+                    <dl class="bill-figs">
+                        <div>
+                            <dt>Disbursed From</dt>
+                            <dd>{{ $transferDetails['from'] }}</dd>
+                        </div>
+                        <div>
+                            <dt>Recipient Engineer</dt>
+                            <dd>{{ $tr->toUser->name }}<small>Balance: AED {{ number_format($tr->toUser->cash_balance, 2) }}</small></dd>
+                        </div>
+                        @if($tr->receiverApprovedBy)
+                            <div class="bill-wide">
+                                <dt>Accepted</dt>
+                                <dd>
+                                    {{ $tr->receiverApprovedBy->name }}
+                                    @if($tr->receiver_approved_at)
+                                        <small><time data-local-dt="datetime" datetime="{{ $tr->receiver_approved_at->toIso8601String() }}">{{ $tr->receiver_approved_at->format('d M Y, h:i A') }}</time></small>
+                                    @endif
+                                </dd>
+                            </div>
+                        @endif
+                        @if($tr->notes)
+                            <div class="bill-wide">
+                                <dt>Notes</dt>
+                                <dd class="bill-note-text" title="{{ $tr->notes }}">{{ $tr->notes }}</dd>
+                            </div>
+                        @endif
+                    </dl>
+
+                    <div class="bill-actions">
+                        <button class="btn {{ $needsMyAction ? 'btn-primary' : 'btn-ghost' }} btn-sm" type="button" onclick='openTransferDetails(@json($transferDetails))'>
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                            {{ $needsMyAction ? 'View & Action' : 'View' }}
+                        </button>
+                    </div>
+                </li>
+            @empty
+                <li class="bill-empty">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                    No pending transfer requests. Float distributions are up to date!
+                </li>
+            @endforelse
+        </ul>
+        {{ $pendingTransfers->links() }}
     </section>
 </div>
 
@@ -473,7 +445,9 @@
     }
 
     (function restoreExpenseTab() {
-        const saved = sessionStorage.getItem('financeExpenseTab');
+        const params = new URLSearchParams(location.search);
+        const fromPager = params.has('confirmed_page') ? 'confirmed' : (params.has('awaiting_page') ? 'awaiting' : null);
+        const saved = fromPager || sessionStorage.getItem('financeExpenseTab');
         const radio = saved && document.querySelector('input[name="expense_tab"][value="' + saved + '"]');
         if (radio) {
             radio.checked = true;

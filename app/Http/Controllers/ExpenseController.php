@@ -21,6 +21,9 @@ use Illuminate\View\View;
 
 class ExpenseController extends Controller
 {
+    /** Rows per page in the Internal Transfers and Cash in Hand tables. */
+    private const TABLE_ROWS_PER_PAGE = 10;
+
     public function __construct(
         protected ExpenseService $expenseService,
         protected ReportService $reportService
@@ -57,11 +60,11 @@ class ExpenseController extends Controller
 
         $expenses = $expensesQuery->paginate(15);
 
-        // 2. Cash in Hand by Engineer
-        $engineers = User::where('role_name', 'engineer')
+        // 2. Cash in Hand by Engineer (full list for the transfer form and totals; the table pages through it below)
+        $engineersQuery = User::where('role_name', 'engineer')
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
-            ->with('branch')
-            ->get();
+            ->with('branch');
+        $engineers = (clone $engineersQuery)->get();
 
         // Engineers who can receive a cash transfer: same branch unless the user sees every branch
         $transferRecipients = User::where('role_name', 'engineer')
@@ -77,16 +80,6 @@ class ExpenseController extends Controller
             ->where(fn ($q) => $q->engineerToEngineer()->orWhere(fn ($q) => $q->cashAllocation()))
             ->oldest('date')
             ->get();
-
-        $transfers = $transfersAwaitingMyApproval->concat(
-            Transfer::accessibleBy($user)
-                ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
-                ->whereNotIn('id', $transfersAwaitingMyApproval->pluck('id'))
-                ->latest('date')
-                ->latest('id')
-                ->take(15)
-                ->get()
-        );
 
         // 4. Customer Payments
         $payments = InvoicePayment::with(['invoice.project', 'recordedBy'])
@@ -108,6 +101,16 @@ class ExpenseController extends Controller
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
 
         if ($request->wantsJson()) {
+            $transfers = $transfersAwaitingMyApproval->concat(
+                Transfer::accessibleBy($user)
+                    ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+                    ->whereNotIn('id', $transfersAwaitingMyApproval->pluck('id'))
+                    ->latest('date')
+                    ->latest('id')
+                    ->take(15)
+                    ->get()
+            );
+
             return response()->json([
                 'kpis' => $kpis,
                 'expenses' => $expenses,
@@ -116,9 +119,28 @@ class ExpenseController extends Controller
             ]);
         }
 
+        // Tables on the page page through on their own parameters and jump back to their section.
+        // Transfers waiting for this user's approval are listed first, then the rest newest first.
+        $awaitingIds = $transfersAwaitingMyApproval->pluck('id')->map(fn ($id) => (int) $id);
+        $transfers = Transfer::accessibleBy($user)
+            ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->when($awaitingIds->isNotEmpty(), fn ($q) => $q->orderByRaw('CASE WHEN id IN ('.$awaitingIds->implode(',').') THEN 0 ELSE 1 END'))
+            ->latest('date')
+            ->latest('id')
+            ->paginate(self::TABLE_ROWS_PER_PAGE, ['*'], 'transfers_page')
+            ->withQueryString()
+            ->fragment('transfersTable');
+
+        $engineerBalances = $engineersQuery
+            ->orderBy('name')
+            ->paginate(self::TABLE_ROWS_PER_PAGE, ['*'], 'cash_page')
+            ->withQueryString()
+            ->fragment('cashTable');
+
         return view('expenses.index', compact(
             'expenses',
             'engineers',
+            'engineerBalances',
             'transferRecipients',
             'transfersAwaitingMyApproval',
             'transfers',

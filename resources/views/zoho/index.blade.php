@@ -11,8 +11,8 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Zoho Books</h1>
-        <p class="sub">Two-way sync for petty cash accounts, vendors, projects, transfers, expenses, and tax invoices.</p>
     </div>
     <div class="page-actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
         @can('zoho.sync')

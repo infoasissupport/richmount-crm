@@ -31,6 +31,7 @@
 
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1 id="qPageHeadTitle">{{ $quote ? 'Quotation ' . $quote->quote_number : 'New Quotation' }}</h1>
         <p class="sub" style="text-transform: capitalize;">{{ $lead->company_name }} &middot; {{ $lead->subject }}</p>
     </div>
@@ -328,7 +329,7 @@
                             <span class="field-label">Site Visited By</span>
                             <input type="text" name="site_visited_by" maxlength="120" value="{{ $field('site_visited_by') }}" list="engineerNames" placeholder="Engineer name">
                         </label>
-                        <label class="field" style="grid-column: span 2;">
+                        <label class="field span-2-of-3">
                             <span class="field-label" id="projectTitleLabel">{{ $currentType === 'simple' ? 'Subject' : 'Project Name' }}</span>
                             <input type="text" name="project_title" maxlength="255" value="{{ $field('project_title') }}" placeholder="{{ $lead->subject }}">
                         </label>

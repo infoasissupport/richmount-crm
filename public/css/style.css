@@ -302,17 +302,17 @@ background: rgba(255, 255, 255, .08);
 
 /* stays fixed under the top bar while the page scrolls */
 .page-head {
-   z-index: 1;
+   z-index: 10;
   background: var(--bg);
   display: flex; align-items:center; justify-content: space-between;
    gap: 10px; 
 }
-.page-head h1 { text-transform: capitalize; font-size: 28px; font-weight: 800; letter-spacing: -.3px; line-height: 1.15; }
+.page-head h1 { text-transform: capitalize; font-size: 25px; font-weight: 600; letter-spacing: -.3px; line-height: 1.15; }
 .page-head p { text-transform: capitalize; color: var(--text-2); margin-top: 4px; font-size: 13.5px; }
 .page-actions { display: flex; align-items: stretch; gap: 7px; }
 .project-detail-head { flex-direction: column; align-items: stretch; gap: 8px; }
-.project-detail-head h1 { font-size: 36px; letter-spacing: 0; }
-.project-detail-head p { font-size: 16px; }
+
+
 .project-detail-head .page-actions { width: 100%; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .project-detail-head .page-actions .pill { height: 28px; margin-right: 0; padding: 0 12px; }
 
@@ -2100,7 +2100,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
   gap: 14px;
   position: sticky;
   top: 88px;
-  z-index: 20;
+  z-index: 8;
   align-self: start;
 }
 
@@ -2108,7 +2108,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .dash-scroll > .status-bar {
   position: sticky;
   top: 0;
-  z-index: 25;
+  z-index: 9;
   background: var(--surface, #fff);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
@@ -2910,4 +2910,263 @@ textarea:focus, textarea:focus-visible,
 }
 @media (max-width: 768px) {
   .bill-head { padding-bottom: 8px; }
+}
+
+/* ---------- Expenses page (expenses/index) ---------- */
+#transferList, #cashList { font-size: 11.5px; }
+#transferList tr.needs-action td { background: var(--amber-soft); }
+#transferList .t-needs { margin-top: 2px; font-size: 10px; font-weight: 600; color: var(--amber); }
+#cashList .c-zoho small { color: var(--muted); }
+
+@media (max-width: 1199px) {
+  /* shared card shell for the three lists */
+  .table-wrap:has(> #expenseHistoryTable), .table-wrap:has(> #transferList), .table-wrap:has(> #cashList) { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+  :is(#expenseHistoryTable, #transferList, #cashList), :is(#expenseHistoryTable, #transferList, #cashList) tbody { display: block; }
+  :is(#expenseHistoryTable, #transferList, #cashList) thead { display: none; }
+  :is(#expenseHistoryTable, #transferList, #cashList) tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; }
+  :is(#expenseHistoryTable, #transferList, #cashList) tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center;
+    padding: 11px 13px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  :is(#expenseHistoryTable, #transferList, #cashList) tr:hover { border-color: var(--primary-line); }
+  :is(#expenseHistoryTable, #transferList, #cashList) tr:hover td { background: transparent; }
+  :is(#expenseHistoryTable, #transferList, #cashList) td { display: block; padding: 0; border: 0; min-width: 0; max-width: none; text-align: left; white-space: normal; font-size: 12.5px; }
+  :is(#expenseHistoryTable, #transferList, #cashList) td.empty { grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--muted); }
+  :is(#expenseHistoryTable, #transferList, #cashList) tr:has(td.empty) { display: block; }
+
+  /* expense: number | status, who | amount, project | type, vendor, date | actions */
+  #expenseHistoryTable tr { grid-template-areas: "no status" "who amt" "proj type" "vendor vendor" "date act"; }
+  #expenseHistoryTable td.dt-no { display: none; }
+  #expenseHistoryTable td.x-no { grid-area: no; font-size: 13.5px; }
+  #expenseHistoryTable td.x-status { grid-area: status; justify-self: end; }
+  #expenseHistoryTable td.x-who { grid-area: who; }
+  #expenseHistoryTable td.x-who .avatar.sm { width: 30px; height: 30px; font-size: 11px; }
+  #expenseHistoryTable td.x-who .cell-who { gap: 8px; }
+  #expenseHistoryTable .cell-text { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #expenseHistoryTable td.x-amt { grid-area: amt; justify-self: end; text-align: right; }
+  #expenseHistoryTable td.x-amt b { font-size: 16px; font-weight: 800; }
+  #expenseHistoryTable td.x-proj { grid-area: proj; padding: 6px 9px; border-radius: 8px; background: #F7F8FA; }
+  #expenseHistoryTable td.x-type { grid-area: type; justify-self: end; }
+  #expenseHistoryTable td.x-vendor { grid-area: vendor; display: flex; align-items: baseline; gap: 6px; color: var(--text-2); }
+  #expenseHistoryTable td.x-vendor::before { content: attr(data-label); flex: none; font-size: 10px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+  #expenseHistoryTable td.x-vendor .cell-text { display: block; min-width: 0; }
+  #expenseHistoryTable td.x-vendor small { display: none; }
+  #expenseHistoryTable td.x-date, #expenseHistoryTable td.x-act { padding-top: 8px; border-top: 1px solid var(--line-soft); }
+  #expenseHistoryTable td.x-date { grid-area: date; color: var(--text-2); font-size: 12px; align-self: stretch; display: flex; align-items: center; }
+  #expenseHistoryTable td.x-act { grid-area: act; justify-self: stretch; text-align: right; }
+  #expenseHistoryTable td.x-act .row-actions { justify-content: flex-end; gap: 6px; }
+  #expenseHistoryTable td.x-act .act { width: 32px; height: 32px; }
+
+  /* transfer: number | status, date · method, from → to | amount, action */
+  #transferList tr { grid-template-areas: "no status" "date status" "from amt" "to amt" "act act"; }
+  #transferList tr.needs-action { border-color: var(--amber); background: #FFFBF3; }
+  #transferList tr.needs-action td { background: transparent; }
+  #transferList td.t-no { grid-area: no; font-size: 13.5px; }
+  #transferList td.t-date { grid-area: date; font-size: 11.5px; color: var(--muted); }
+  #transferList td.t-method { display: none; }
+  #transferList td.t-status { grid-area: status; justify-self: end; align-self: start; text-align: right; }
+  #transferList td.t-from, #transferList td.t-to { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; }
+  #transferList td.t-from { grid-area: from; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+  #transferList td.t-to { grid-area: to; }
+  #transferList td.t-from::before, #transferList td.t-to::before { content: attr(data-label); flex: none; width: 34px; font-size: 10px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+  #transferList td.t-amt { grid-area: amt; justify-self: end; align-self: end; text-align: right; padding-top: 6px; }
+  #transferList td.t-amt b { font-size: 16px; font-weight: 800; }
+  #transferList td.t-act { grid-area: act; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+  #transferList td.t-act .btn { width: 100%; justify-content: center; }
+  #transferList tr.needs-action td.t-act .btn { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+  /* cash in hand: name + branch | balance, zoho | ledger */
+  #cashList tr { grid-template-areas: "name bal" "branch act" "zoho act"; }
+  #cashList td.c-name { grid-area: name; font-size: 13.5px; }
+  #cashList td.c-bal { grid-area: bal; justify-self: end; text-align: right; }
+  #cashList td.c-bal b { font-size: 15px; font-weight: 800; color: var(--green); }
+  #cashList td.c-branch { grid-area: branch; }
+  #cashList td.c-zoho { grid-area: zoho; display: flex; gap: 6px; align-items: baseline; overflow: hidden; }
+  #cashList td.c-zoho::before { content: attr(data-label); flex: none; font-size: 10px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+  #cashList td.c-zoho small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #cashList td.c-act { grid-area: act; justify-self: end; align-self: end; }
+}
+
+/* page header on phones: both buttons share one row; the long label is shortened */
+@media (max-width: 768px) {
+  #pageHead .page-actions:has(> [onclick="openExpenseModal()"]) { flex: 1 1 100%; display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+  #pageHead .page-actions:has(> [onclick="openExpenseModal()"]) .btn { height: 38px; padding: 0 12px; font-size: 13px; justify-content: center; }
+  .lbl-extra { display: none; }
+}
+
+/* ---------- Projects page (projects/index) ---------- */
+.pj-link { color: var(--primary); text-decoration: none; }
+.pj-po-wait { color: var(--muted); font-size: 11px; }
+#awaitList { font-size: 12px; }
+
+@media (max-width: 1199px) {
+  .table-wrap:has(> #projectList), .table-wrap:has(> #awaitList) { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+  :is(#projectList, #awaitList), :is(#projectList, #awaitList) tbody { display: block; }
+  :is(#projectList, #awaitList) thead { display: none; }
+  :is(#projectList, #awaitList) tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; }
+  :is(#projectList, #awaitList) tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center;
+    padding: 11px 13px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  :is(#projectList, #awaitList) tr:hover { border-color: var(--primary-line); }
+  :is(#projectList, #awaitList) tr:hover td { background: transparent; }
+  :is(#projectList, #awaitList) td { display: block; padding: 0; border: 0; min-width: 0; max-width: none; text-align: left; white-space: normal; font-size: 12.5px; }
+  :is(#projectList, #awaitList) td.empty { grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--muted); }
+  :is(#projectList, #awaitList) tr:has(td.empty) { display: block; }
+
+  /* project: number | status, name, client | branch, engineer | PO, contract value | actions */
+  #projectList tr { grid-template-areas: "no status" "name name" "client branch" "eng po" "val act"; }
+  #projectList td.pj-idx { display: none; }
+  #projectList td.pj-no { grid-area: no; font-size: 13px; }
+  #projectList td.pj-status { grid-area: status; justify-self: end; }
+  #projectList td.pj-name { grid-area: name; font-size: 14.5px; line-height: 1.3; }
+  #projectList td.pj-client, #projectList td.pj-eng { display: flex; gap: 6px; align-items: baseline; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #projectList td.pj-client::before, #projectList td.pj-eng::before, #projectList td.pj-val::before {
+    content: attr(data-label); flex: none; width: 58px; font-size: 10px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted);
+  }
+  #projectList td.pj-client { grid-area: client; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+  #projectList td.pj-branch { grid-area: branch; justify-self: end; padding-top: 6px; border-top: 1px solid var(--line-soft); align-self: stretch; }
+  #projectList td.pj-eng { grid-area: eng; }
+  #projectList td.pj-po { grid-area: po; justify-self: end; }
+  #projectList .pj-po-wait::before { content: "PO "; }
+  #projectList td.pj-val, #projectList td.pj-act { padding-top: 8px; border-top: 1px solid var(--line-soft); align-self: stretch; }
+  #projectList td.pj-val { grid-area: val; display: flex; gap: 6px; align-items: center; }
+  #projectList td.pj-val b { font-size: 15px; font-weight: 800; }
+  #projectList td.pj-val b::before { content: "AED "; font-size: 12px; font-weight: 700; color: var(--text-2); }
+  #projectList td.pj-act { grid-area: act; justify-self: stretch; }
+  #projectList td.pj-act .row-actions { justify-content: flex-end; gap: 6px; }
+  #projectList td.pj-act .act { width: 32px; height: 32px; }
+
+  /* awaiting: stage | since, reference | value, client, subject, branch | action */
+  #awaitList tr { grid-template-areas: "stage since" "ref val" "client client" "subject subject" "branch act"; }
+  #awaitList td.aw-stage { grid-area: stage; }
+  #awaitList td.aw-since { grid-area: since; justify-self: end; font-size: 11.5px; color: var(--muted); }
+  #awaitList td.aw-ref { grid-area: ref; font-size: 13px; }
+  #awaitList td.aw-val { grid-area: val; justify-self: end; text-align: right; }
+  #awaitList td.aw-val b { font-size: 15px; font-weight: 800; }
+  #awaitList td.aw-val b::before { content: "AED "; font-size: 12px; font-weight: 700; color: var(--text-2); }
+  #awaitList td.aw-client { grid-area: client; font-size: 13.5px; }
+  #awaitList td.aw-subject { grid-area: subject; margin-top: -4px; color: var(--text-2); font-size: 12px; }
+  #awaitList td.aw-branch, #awaitList td.aw-act { padding-top: 8px; border-top: 1px solid var(--line-soft); align-self: stretch; display: flex; align-items: center; }
+  #awaitList td.aw-branch { grid-area: branch; }
+  #awaitList td.aw-act { grid-area: act; justify-content: flex-end; }
+  #awaitList td.aw-act .row-actions { gap: 6px; }
+}
+
+/* ---------- Project detail page (projects/show) ---------- */
+.stepper .st-label { font-style: normal; }
+#vpoList, #pexList { font-size: 11.5px; }
+#pexList .px-sub { font-size: 10.5px; color: var(--muted); }
+
+@media (max-width: 1199px) {
+  /* vendor POs and project expenses as cards */
+  .table-wrap:has(> #vpoList), .table-wrap:has(> #pexList) { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+  :is(#vpoList, #pexList), :is(#vpoList, #pexList) tbody { display: block; }
+  :is(#vpoList, #pexList) thead { display: none; }
+  :is(#vpoList, #pexList) tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+  :is(#vpoList, #pexList) tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: center;
+    padding: 11px 13px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  :is(#vpoList, #pexList) tr:hover td { background: transparent; }
+  :is(#vpoList, #pexList) td { display: block; padding: 0; border: 0; min-width: 0; max-width: none; text-align: left; white-space: normal; font-size: 12.5px; }
+  :is(#vpoList, #pexList) td.empty { grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--muted); }
+  :is(#vpoList, #pexList) tr:has(td.empty) { display: block; }
+  :is(#vpoList, #pexList) td[data-label]::before { content: attr(data-label) " "; font-size: 10px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+
+  /* vendor PO: number | status, vendor | amount, issued · delivery | download */
+  #vpoList tr { grid-template-areas: "no status" "vendor amt" "date act" "delivery act"; }
+  #vpoList td.vp-no { grid-area: no; font-size: 13px; }
+  #vpoList td.vp-status { grid-area: status; justify-self: end; }
+  #vpoList td.vp-vendor { grid-area: vendor; font-size: 13.5px; }
+  #vpoList td.vp-amt { grid-area: amt; justify-self: end; text-align: right; }
+  #vpoList td.vp-amt b { font-size: 15px; font-weight: 800; }
+  #vpoList td.vp-amt b::before, #pexList td.px-amt b::before { content: "AED "; font-size: 11.5px; font-weight: 700; color: var(--text-2); }
+  #vpoList td.vp-date { grid-area: date; padding-top: 6px; border-top: 1px solid var(--line-soft); color: var(--text-2); }
+  #vpoList td.vp-delivery { grid-area: delivery; color: var(--text-2); }
+  #vpoList td.vp-act { grid-area: act; justify-self: end; align-self: end; }
+
+  /* project expense: number | status, vendor + description | amount, who … date, category | type, vehicle | receipt */
+  #pexList td.px-no { grid-area: no; font-size: 13px; }
+  #pexList td.px-status { grid-area: status; justify-self: end; }
+  #pexList td.px-vendor { grid-area: vendor; font-size: 13px; }
+  #pexList td.px-vendor .px-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pexList td.px-amt { grid-area: amt; justify-self: end; align-self: start; text-align: right; }
+  #pexList td.px-amt b { font-size: 15px; font-weight: 800; }
+  #pexList td.px-who { grid-area: who; padding-top: 6px; border-top: 1px solid var(--line-soft); display: flex; align-items: baseline; gap: 6px; }
+  #pexList td.px-who .px-sub { display: none; }
+  #pexList td.px-date { grid-area: who; justify-self: end; padding-top: 6px; color: var(--muted); font-size: 11.5px; }
+  #pexList tr { grid-template-areas: "no status" "vendor amt" "who who" "cat type" "vehicle act"; }
+  #pexList td.px-type { grid-area: type; justify-self: end; }
+  #pexList td.px-cat { grid-area: cat; color: var(--text-2); }
+  #pexList td.px-vehicle { grid-area: vehicle; color: var(--text-2); }
+  #pexList td.px-act { grid-area: act; justify-self: end; }
+}
+
+@media (max-width: 768px) {
+  .project-detail-head h1 { font-size: 20px; line-height: 1.25; }
+  .project-detail-head p { font-size: 12.5px; }
+
+  /* stepper: circles only, the current step keeps its label */
+  #projStepper .st-label { display: none; }
+  #projStepper li.current .st-label { display: block; white-space: nowrap; font-size: 11px; }
+  #projStepper li span { width: 24px; height: 24px; font-size: 11px; }
+  #projStepper li::before { top: 11px; }
+  .status-bar:has(#projStepper) { padding: 12px 10px; }
+
+  /* section headers: title row, then filters / buttons full width */
+  #projExpenses .card-head { flex-wrap: wrap; }
+  #projExpenses .project-expense-filters { order: 3; flex: 1 1 100%; }
+}
+
+/* project detail header on phones: status on top, the main action as one full-width button,
+   the other actions as compact icon tiles (icon above a short label), four to a row */
+@media (max-width: 768px) {
+  .project-detail-head h1 { font-size: 19px; line-height: 1.25; }
+  .project-detail-head p { margin-top: 2px; font-size: 12.5px; }
+  #pageHead.project-detail-head { gap: 10px; }
+  #pageHead.project-detail-head .page-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  #pageHead.project-detail-head .page-actions > * { min-width: 0; width: 100%; order: 2; }
+  #pageHead.project-detail-head .page-actions > form { display: block; }
+  #pageHead.project-detail-head .page-actions > .pill { order: 0; grid-column: 1 / -1; justify-self: start; width: auto; height: 24px; padding: 0 10px; font-size: 11.5px; }
+
+  /* main action: full width, solid */
+  #pageHead.project-detail-head .page-actions > .btn-primary,
+  #pageHead.project-detail-head .page-actions > form:has(.btn-primary) { order: 1; grid-column: 1 / -1; }
+  #pageHead.project-detail-head .page-actions .btn-primary { width: 100%; height: 42px; justify-content: center; font-size: 14px; border-radius: 10px; }
+
+  /* secondary actions: tiles */
+  #pageHead.project-detail-head .page-actions .btn:not(.btn-primary) {
+    width: 100%; height: auto; min-height: 58px; padding: 8px 4px; flex-direction: column; justify-content: center; gap: 4px;
+    font-size: 11px; font-weight: 600; line-height: 1.15; text-align: center; white-space: normal; border-radius: 10px;
+    background: #fff; border: 1px solid var(--line); color: var(--text-2); box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  #pageHead.project-detail-head .page-actions .btn:not(.btn-primary) .ic { width: 19px; height: 19px; color: var(--primary); }
+  #pageHead.project-detail-head .page-actions .btn:not(.btn-primary):active { background: var(--primary-soft); }
+}
+
+/* project activity timeline: dots joined by a vertical line */
+.proj-tl { list-style: none; margin: 0; padding: 0; }
+.proj-tl-item { position: relative; display: flex; gap: 12px; padding-bottom: 14px; }
+.proj-tl-item:last-child { padding-bottom: 0; }
+.proj-tl-item::before { content: ""; position: absolute; left: 4px; top: 14px; bottom: 0; width: 2px; background: var(--primary-soft); }
+.proj-tl-item:last-child::before { display: none; }
+.proj-tl-dot { position: relative; flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.proj-tl-body { min-width: 0; }
+.proj-tl-body strong { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.proj-tl-body small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.proj-tl-empty { color: var(--muted); font-size: 12px; }
+
+@media (max-width: 768px) {
+  /* project page sections: smaller titles, compact "+ New" buttons on the title row */
+  .dash-scroll:has(#projStepper) > .card > .card-head,
+  .dash-scroll:has(#projStepper) > .detail-grid > .card > .card-head { flex-wrap: wrap; gap: 8px; }
+  .dash-scroll:has(#projStepper) .card-head h2 { font-size: 17px; }
+  .dash-scroll:has(#projStepper) .card-head > .btn-sm { height: 32px; padding: 0 12px; margin-left: auto; }
+  /* expenses: search and status filter share a full-width row under the title */
+  #projExpenses .project-expense-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  #projExpenses .project-expense-filters .recent-search { width: 100%; min-width: 0; }
+  /* invoices: one card per row, actions wrap */
+  #projInvoices .inv-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .proj-tl-body strong { font-size: 12px; }
 }

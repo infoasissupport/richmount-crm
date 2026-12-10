@@ -137,9 +137,50 @@ class _HomeShellState extends State<HomeShell> {
       useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _NotificationsSheet(onChanged: _loadUnreadNotifications),
+      builder: (sheetContext) => _NotificationsSheet(
+        onChanged: _loadUnreadNotifications,
+        onNavigate: (target) {
+          Navigator.of(sheetContext).pop();
+          _handleNotificationTarget(target);
+        },
+      ),
     );
     _loadUnreadNotifications();
+  }
+
+  void _handleNotificationTarget(NotificationTarget target) {
+    if (!mounted) return;
+    switch (target.type) {
+      case NotificationTargetType.lead:
+        if (target.id != null) _openLead(target.id!);
+        break;
+      case NotificationTargetType.leadsList:
+        setState(() => _tabIndex = 1);
+        break;
+      case NotificationTargetType.quotation:
+        if (target.id != null) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => QuotationDetailScreen(quotationId: target.id!, auth: widget.auth)),
+          );
+        }
+        break;
+      case NotificationTargetType.quotationsList:
+        _openModule('quotations');
+        break;
+      case NotificationTargetType.project:
+        if (target.id != null) _openProject(target.id!);
+        break;
+      case NotificationTargetType.projectsList:
+        setState(() => _tabIndex = 2);
+        break;
+      case NotificationTargetType.expenses:
+        _openModule('expenses');
+        break;
+      case NotificationTargetType.dashboard:
+        setState(() => _tabIndex = 0);
+        break;
+    }
   }
 
   @override
@@ -751,10 +792,71 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
   }
 }
 
+enum NotificationTargetType {
+  lead,
+  leadsList,
+  quotation,
+  quotationsList,
+  project,
+  projectsList,
+  expenses,
+  dashboard,
+}
+
+class NotificationTarget {
+  const NotificationTarget({required this.type, this.id});
+
+  final NotificationTargetType type;
+  final int? id;
+}
+
+/// Parses a notification payload's `link` (e.g. `/leads/12`, `/quotations/builder?id=7`)
+/// into a strongly typed in-app navigation target.
+NotificationTarget? parseNotificationTarget(Map<String, dynamic> notification) {
+  final rawLink = (notification['link'] ?? '').toString().trim();
+  if (rawLink.isEmpty) return null;
+
+  final uri = Uri.tryParse(rawLink);
+  if (uri == null) return null;
+
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.isEmpty) return null;
+
+  switch (segments.first) {
+    case 'leads':
+      final id = segments.length >= 2 ? int.tryParse(segments[1]) : null;
+      return id != null && id > 0
+          ? NotificationTarget(type: NotificationTargetType.lead, id: id)
+          : const NotificationTarget(type: NotificationTargetType.leadsList);
+    case 'quotations':
+      int? id;
+      if (segments.length >= 2) {
+        id = segments[1] == 'builder'
+            ? int.tryParse(uri.queryParameters['id'] ?? '')
+            : int.tryParse(segments[1]);
+      }
+      return id != null && id > 0
+          ? NotificationTarget(type: NotificationTargetType.quotation, id: id)
+          : const NotificationTarget(type: NotificationTargetType.quotationsList);
+    case 'projects':
+      final id = segments.length >= 2 ? int.tryParse(segments[1]) : null;
+      return id != null && id > 0
+          ? NotificationTarget(type: NotificationTargetType.project, id: id)
+          : const NotificationTarget(type: NotificationTargetType.projectsList);
+    case 'expenses':
+      return const NotificationTarget(type: NotificationTargetType.expenses);
+    case 'dashboard':
+      return const NotificationTarget(type: NotificationTargetType.dashboard);
+    default:
+      return null;
+  }
+}
+
 class _NotificationsSheet extends StatefulWidget {
-  const _NotificationsSheet({required this.onChanged});
+  const _NotificationsSheet({required this.onChanged, required this.onNavigate});
 
   final VoidCallback onChanged;
+  final void Function(NotificationTarget target) onNavigate;
 
   @override
   State<_NotificationsSheet> createState() => _NotificationsSheetState();
@@ -799,6 +901,26 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
     widget.onChanged();
   }
 
+  Future<void> _handleTap(Map<String, dynamic> notification) async {
+    final id = notification['id']?.toString() ?? '';
+    final unread = notification['unread'] == true;
+    final target = parseNotificationTarget(notification);
+
+    if (target == null) {
+      if (id.isNotEmpty) await _markOne(id);
+      return;
+    }
+
+    if (unread && id.isNotEmpty) {
+      try {
+        await ApiClient.instance.postJson('/notifications/$id/read');
+      } catch (_) {}
+      widget.onChanged();
+    }
+    if (!mounted) return;
+    widget.onNavigate(target);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -827,6 +949,7 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                       itemBuilder: (_, i) {
                         final n = _items[i];
                         final unread = n['unread'] == true;
+                        final navigable = parseNotificationTarget(n) != null;
                         return ListTile(
                           tileColor: unread ? RmColors.crimsonSoft.withValues(alpha: 0.35) : null,
                           leading: Icon(
@@ -835,8 +958,9 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                           ),
                           title: Text((n['title'] ?? 'Notification').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                           subtitle: Text('${n['text'] ?? ''}\n${n['created_at'] ?? ''}'),
+                          trailing: navigable ? const Icon(Icons.chevron_right, size: 18, color: RmColors.textMuted) : null,
                           isThreeLine: true,
-                          onTap: () => _markOne(n['id'].toString()),
+                          onTap: () => _handleTap(n),
                         );
                       },
                     ),

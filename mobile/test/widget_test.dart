@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:richmount_erp/core/app_theme.dart';
 import 'package:richmount_erp/main.dart';
 import 'package:richmount_erp/screens/home_shell.dart';
 
@@ -37,5 +38,10 @@ void main() {
 
     expect(parseNotificationTarget({'link': ''}), isNull);
     expect(parseNotificationTarget({'link': '/unknown/path'}), isNull);
+  });
+
+  test('stripRichTextHtml converts builder HTML tags cleanly', () {
+    const html = '<b>Supply</b> &amp; install<ul><li>Gypsum ceiling</li><li>LED lights</li></ul>';
+    expect(stripRichTextHtml(html), 'Supply & install\n• Gypsum ceiling\n• LED lights');
   });
 }

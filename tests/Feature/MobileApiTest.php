@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -108,5 +109,99 @@ class MobileApiTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.vendor_trn', '100495802900003')
             ->assertJsonPath('data.lpo_number', '696');
+    }
+
+    public function test_mobile_quotation_builder_meta_full_create_preview_and_poc_endpoints(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::accessibleBy($engineer)->firstOrFail();
+        $token = $engineer->createToken('flutter-test')->plainTextToken;
+        $headers = ['Authorization' => 'Bearer ' . $token];
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/quotations/builder-meta?lead_id=' . $lead->id)
+            ->assertOk()
+            ->assertJsonStructure([
+                'success',
+                'types',
+                'units',
+                'validity_options',
+                'output_modes',
+                'section_presets',
+                'catalog',
+                'standard_scopes',
+                'default_terms',
+                'default_payment_terms',
+                'terms_catalog',
+                'payment_terms_catalog',
+                'engineers',
+                'templates',
+                'contacts',
+                'defaults',
+            ]);
+
+        $contactRes = $this->withHeaders($headers)->postJson('/api/v1/quotation-contacts', [
+            'name' => 'Mobile Test Engineer',
+            'position' => 'Senior Engineer',
+            'phone' => '+971501234567',
+        ])->assertCreated();
+        $contactId = $contactRes->json('contact.id');
+
+        $tplRes = $this->withHeaders($headers)->postJson('/api/v1/quotation-templates', [
+            'kind' => 'terms',
+            'name' => 'Mobile Standard Terms',
+            'body' => '1. Mobile test clause.',
+        ])->assertCreated();
+        $tplId = $tplRes->json('template.id');
+
+        $payload = [
+            'lead_id' => $lead->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 45,
+            'output_type' => 'tax',
+            'quote_type' => 'section',
+            'client_company' => 'Client Co LLC',
+            'client_address' => 'Dubai, UAE',
+            'pr_number' => 'PR-101',
+            'site_visited_by' => $engineer->name,
+            'project_title' => 'Fit-Out Renovation',
+            'discount_type' => 'pct',
+            'discount_value' => 10,
+            'vat_rate' => 0.05,
+            'technical_description' => 'Full execution scope',
+            'terms_conditions' => '1. Valid 45 days',
+            'payment_terms' => '50% Advance',
+            'internal_notes' => 'Internal margin check',
+            'poc_name' => 'Mobile Test Engineer',
+            'poc_position' => 'Senior Engineer',
+            'poc_phone' => '+971501234567',
+            'items' => [
+                ['type' => 'section', 'description' => 'PRELIMINARIES'],
+                ['type' => 'item', 'pricing' => 'priced', 'description' => '<b>Site mobilization</b>', 'quantity' => 2, 'unit' => 'Nos', 'unit_price' => 500],
+                ['type' => 'subdesc', 'description' => 'Includes barricading'],
+                ['type' => 'item', 'pricing' => 'included', 'hide_pricing' => true, 'description' => 'Safety signage', 'quantity' => 1, 'unit' => 'Lsm', 'unit_price' => 0],
+                ['type' => 'note', 'description' => 'Client to provide water access'],
+            ],
+        ];
+
+        $this->withHeaders($headers)
+            ->post('/api/v1/quotations/preview-pdf', $payload)
+            ->assertOk();
+
+        $createRes = $this->withHeaders($headers)
+            ->postJson('/api/v1/quotations', $payload)
+            ->assertCreated()
+            ->assertJsonPath('quotation.quote_type', 'section')
+            ->assertJsonPath('quotation.output_type', 'tax')
+            ->assertJsonPath('quotation.client_company', 'Client Co LLC')
+            ->assertJsonPath('quotation.subtotal', '1000.00')
+            ->assertJsonPath('quotation.discount_amount', '100.00')
+            ->assertJsonPath('quotation.vat_amount', '45.00')
+            ->assertJsonPath('quotation.grand_total', '945.00');
+
+        $this->assertCount(5, $createRes->json('quotation.line_items'));
+
+        $this->withHeaders($headers)->deleteJson('/api/v1/quotation-contacts/' . $contactId)->assertOk();
+        $this->withHeaders($headers)->deleteJson('/api/v1/quotation-templates/' . $tplId)->assertOk();
     }
 }

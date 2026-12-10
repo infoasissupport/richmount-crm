@@ -133,3 +133,22 @@ String formatDateOnly(String? raw) {
   if (parsed == null) return raw;
   return DateFormat('dd MMM yyyy').format(parsed.toLocal());
 }
+
+/// Convert quotation builder HTML (`<b>`, `<br>`, `<li>`, `<span>`, etc.) into readable plain text.
+String stripRichTextHtml(String? raw) {
+  if (raw == null || raw.isEmpty) return '';
+  return raw
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<(ul|ol)[^>]*>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</(p|div|li|ul|ol)>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '• ')
+      .replaceAll(RegExp(r'<[^>]+>'), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll(RegExp(r'\n{2,}'), '\n')
+      .trim();
+}

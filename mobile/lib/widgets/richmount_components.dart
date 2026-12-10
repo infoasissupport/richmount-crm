@@ -435,11 +435,13 @@ class PdfViewerScreen extends StatelessWidget {
     required this.title,
     required this.apiPath,
     this.query,
+    this.postBody,
   });
 
   final String title;
   final String apiPath;
   final Map<String, dynamic>? query;
+  final Map<String, dynamic>? postBody;
 
   @override
   Widget build(BuildContext context) {
@@ -450,7 +452,9 @@ class PdfViewerScreen extends StatelessWidget {
         canChangePageFormat: false,
         canDebug: false,
         pdfFileName: '${title.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.pdf',
-        build: (_) => ApiClient.instance.getBytes(apiPath, query: query),
+        build: (_) => postBody != null
+            ? ApiClient.instance.postBytes(apiPath, body: postBody, query: query)
+            : ApiClient.instance.getBytes(apiPath, query: query),
       ),
     );
   }

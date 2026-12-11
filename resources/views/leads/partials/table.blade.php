@@ -104,7 +104,9 @@
                             </button>
                             @php
                                 // next workflow step, same rules as the prototype's nextStep()
-                                $q = $lead->latestQuotation;
+                                $q = ($lead->latestQuotation && auth()->user()?->can('view', $lead->latestQuotation))
+                                    ? $lead->latestQuotation
+                                    : null;
                                 $project = $lead->projects->first();
                                 $next = null;
                                 if ($lead->stage === 'new') {

@@ -29,7 +29,7 @@ class LeadController extends Controller
         $user = $request->user();
 
         $query = Lead::accessibleBy($user)
-            ->with(['branch', 'assignedEngineer', 'latestQuotation', 'projects'])
+            ->with(['branch', 'assignedEngineer', 'latestQuotation.preparedBy', 'projects'])
             ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $status = strtolower($request->status);
@@ -193,7 +193,16 @@ class LeadController extends Controller
             $lead->markOpenedByEngineer($user);
         }
 
-        $lead->load(['branch', 'assignedEngineer', 'createdBy', 'quotations.preparedBy', 'attachments', 'activities.user']);
+        $lead->load([
+            'branch',
+            'assignedEngineer',
+            'createdBy',
+            'quotations' => fn ($q) => auth()->user()
+                ? $q->accessibleBy(auth()->user())->with('preparedBy')
+                : $q->with('preparedBy'),
+            'attachments',
+            'activities.user',
+        ]);
         $engineers = User::where('role_name', 'engineer')->with('branch')->get();
         $branches = Branch::active()->get();
 

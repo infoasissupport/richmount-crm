@@ -22,7 +22,7 @@ class QuotationPolicy
                 return in_array($quote->status, ['approved', 'awarded'], true);
             }
             if ($user->isEstimation()) {
-                return $user->canAccessBranch($quote->branch_id);
+                return $user->canAccessBranch($quote->branch_id) && ! $this->isEngineerDraft($quote);
             }
             if ($user->isEngineer()) {
                 return $quote->prepared_by_id === $user->id
@@ -48,9 +48,11 @@ class QuotationPolicy
             return $quote->status !== 'awarded';
         }
 
-        // Estimation User can edit within their branch anytime before awarded
+        // Estimation User can edit within their branch anytime before awarded (except engineer drafts)
         if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id) && $quote->status !== 'awarded';
+            return $user->canAccessBranch($quote->branch_id)
+                && $quote->status !== 'awarded'
+                && ! $this->isEngineerDraft($quote);
         }
 
         // Engineer can only edit draft or rejected quotes prepared by them
@@ -64,7 +66,7 @@ class QuotationPolicy
         }
 
         if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
+            return $user->canAccessBranch($quote->branch_id) && ! $this->isEngineerDraft($quote);
         }
 
         if ($user->isEngineer()) {
@@ -107,7 +109,7 @@ class QuotationPolicy
         }
 
         if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
+            return $user->canAccessBranch($quote->branch_id) && ! $this->isEngineerDraft($quote);
         }
 
         return true;
@@ -137,5 +139,10 @@ class QuotationPolicy
         }
 
         return true;
+    }
+
+    protected function isEngineerDraft(Quotation $quote): bool
+    {
+        return $quote->status === 'draft' && $quote->preparedBy?->role_name === 'engineer';
     }
 }

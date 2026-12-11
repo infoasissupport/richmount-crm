@@ -7,7 +7,6 @@ use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
 use App\Models\Branch;
 use App\Models\Lead;
-use App\Models\LeadActivity;
 use App\Models\User;
 use App\Notifications\LeadAssignedNotification;
 use App\Services\AuditService;
@@ -39,9 +38,9 @@ class LeadController extends Controller
                     $q->whereRaw('LOWER(status) = ?', [$status]);
                 }
             })
-            ->when($request->filled('stage'), fn($q) => $q->where('stage', $request->stage))
-            ->when($request->filled('department'), fn($q) => $q->where('department', $request->department))
-            ->when($request->filled('engineer_id'), fn($q) => $q->where('assigned_engineer_id', $request->engineer_id))
+            ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
+            ->when($request->filled('department'), fn ($q) => $q->where('department', $request->department))
+            ->when($request->filled('engineer_id'), fn ($q) => $q->where('assigned_engineer_id', $request->engineer_id))
             // date period, same options as the dashboard's Recent Leads (default: all time)
             ->when(in_array($request->get('period'), ['month', '7', '30', 'year'], true), function ($q) use ($request) {
                 $from = match ($request->get('period')) {
@@ -52,15 +51,7 @@ class LeadController extends Controller
                 };
                 $q->where('created_at', '>=', $from);
             })
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
-                $q->where(function ($sq) use ($term) {
-                    $sq->where('company_name', 'like', $term)
-                       ->orWhere('subject', 'like', $term)
-                       ->orWhere('lead_number', 'like', $term)
-                       ->orWhere('contact_person', 'like', $term);
-                });
-            })
+            ->search($request->string('search')->toString())
             ->latest();
 
         // Calculate KPI values
@@ -74,7 +65,8 @@ class LeadController extends Controller
 
         if ($request->get('export') === 'csv') {
             $exportLeads = (clone $query)->get();
-            $filename = 'Leads_' . date('Ymd_His') . '.csv';
+            $filename = 'Leads_'.date('Ymd_His').'.csv';
+
             return response()->streamDownload(function () use ($exportLeads) {
                 $handle = fopen('php://output', 'w');
                 fputcsv($handle, ['Lead No', 'Company', 'Subject', 'Branch', 'Assigned Engineer', 'Stage', 'Status', 'Estimated Value (AED)', 'Created Date']);
@@ -137,11 +129,11 @@ class LeadController extends Controller
         $validated['stage'] = $isDraft ? 'draft' : 'new';
         $validated['status'] = $isDraft ? 'Draft' : 'New';
         $validated['stage_date'] = now();
-        $validated['subject'] = !empty($validated['subject']) ? $validated['subject'] : ($validated['company_name'] . ' - Project Inquiry');
+        $validated['subject'] = ! empty($validated['subject']) ? $validated['subject'] : ($validated['company_name'].' - Project Inquiry');
 
         $lead = Lead::create($validated);
 
-        if (!empty($lead->assigned_engineer_id)) {
+        if (! empty($lead->assigned_engineer_id)) {
             $engineer = User::find($lead->assigned_engineer_id);
             if ($engineer) {
                 $engineer->notify(new LeadAssignedNotification($lead, $request->user()));
@@ -227,7 +219,7 @@ class LeadController extends Controller
         $previousEngineerId = $old['assigned_engineer_id'] ?? null;
         $lead->update($validated);
 
-        if (!empty($lead->assigned_engineer_id) && (int) $lead->assigned_engineer_id !== (int) $previousEngineerId) {
+        if (! empty($lead->assigned_engineer_id) && (int) $lead->assigned_engineer_id !== (int) $previousEngineerId) {
             $engineer = User::find($lead->assigned_engineer_id);
             if ($engineer) {
                 $engineer->notify(new LeadAssignedNotification($lead, $request->user()));
@@ -277,7 +269,7 @@ class LeadController extends Controller
         $return = $request->input('_return');
         $root = url('/');
         $sameApp = is_string($return)
-            && ($return === $root || str_starts_with($return, $root . '/') || str_starts_with($return, $root . '?'));
+            && ($return === $root || str_starts_with($return, $root.'/') || str_starts_with($return, $root.'?'));
 
         return $sameApp ? redirect()->to($return) : redirect()->route('leads.show', $lead);
     }

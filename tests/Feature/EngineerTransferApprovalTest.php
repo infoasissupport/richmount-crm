@@ -75,6 +75,31 @@ class EngineerTransferApprovalTest extends TestCase
             ->assertViewHas('transfersAwaitingMyApproval', fn ($transfers) => $transfers->contains('id', $transfer->id));
     }
 
+    public function test_expenses_page_pages_transfers_with_ones_awaiting_me_first(): void
+    {
+        $awaitingTransfer = $this->sendTransfer();
+
+        foreach (range(1, 11) as $index) {
+            Transfer::create([
+                'transfer_number' => 'TRF-PAGE-'.$index,
+                'from_user_id' => $this->receiver->id,
+                'to_user_id' => $this->sender->id,
+                'branch_id' => $this->receiver->branch_id,
+                'amount' => 10,
+                'payment_method' => 'cash',
+                'date' => now()->addDay()->toDateString(),
+                'status' => 'approved',
+            ]);
+        }
+
+        $this->actingAs($this->receiver)->get('/expenses')
+            ->assertOk()
+            ->assertViewHas('transfers', fn ($transfers) => $transfers->count() === 10
+                && $transfers->total() > 10
+                && $transfers->first()->id === $awaitingTransfer->id)
+            ->assertSee('transfers_page=2', false);
+    }
+
     public function test_receiver_approval_moves_transfer_to_accountant_without_touching_balances(): void
     {
         Notification::fake();

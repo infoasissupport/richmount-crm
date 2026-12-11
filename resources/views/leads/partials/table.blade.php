@@ -91,35 +91,22 @@
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                                     <use href="#i-eye"/>
                                 </svg>
+                                <span class="act-label">View</span>
                             </a>
                             @can('leads.edit')
                             <button type="button" class="act edit" title="Edit Lead" aria-label="Edit {{ $leadName }}" data-edit-lead='@json($editLead)'>
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                                     <use href="#i-edit"/>
                                 </svg>
+                                <span class="act-label">Edit</span>
                             </button>
                             @endcan
-                            <button type="button" class="act" data-row-menu title="More" aria-label="More actions for {{ $leadName }}" aria-haspopup="menu" aria-expanded="false">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
-                            </button>
                             @php
                                 // next workflow step, same rules as the prototype's nextStep()
                                 $q = ($lead->latestQuotation && auth()->user()?->can('view', $lead->latestQuotation))
                                     ? $lead->latestQuotation
                                     : null;
                                 $project = $lead->projects->first();
-                                $next = null;
-                                if ($lead->stage === 'new') {
-                                    if (auth()->user()->can('quotes.create')) $next = ['Create Quotation', 'file-plus', route('quotations.builder', ['lead' => $lead->id])];
-                                } elseif ($q && in_array($q->status, ['draft', 'pending', 'approved', 'rejected'])) {
-                                    $next = [$q->status === 'pending' && auth()->user()->can('quotes.approve') ? 'Review & Approve' : ($q->status === 'approved' ? 'Open & Send' : 'Open Quotation'), 'file-text', route('quotations.show', $q)];
-                                } elseif ($q && $q->status === 'sent') {
-                                    $next = ['Open Quotation', 'file-text', route('quotations.show', $q)];
-                                } elseif ($project) {
-                                    $next = ['Open Project', 'briefcase', route('projects.show', $project)];
-                                } elseif ($lead->stage === 'awarded' && $q && auth()->user()->can('projects.create')) {
-                                    $next = ['Create Project', 'briefcase', route('projects.create-from-quote', $q), 'post'];
-                                }
 
                                 // data for the Quick view drawer
                                 $quick = [
@@ -147,58 +134,9 @@
                                     ])),
                                 ];
                             @endphp
-                            <div class="popover row-menu" role="menu" hidden>
-                                <a href="{{ route('leads.show', $lead) }}" class="pop-item" role="menuitem">
-                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                    <span>Open lead</span>
-                                </a>
-                                <button type="button" class="pop-item" role="menuitem" data-quick-view='@json($quick)'>
-                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-user"/></svg>
-                                    <span>Quick view</span>
-                                </button>
-                                @can('leads.edit')
-                                <button type="button" class="pop-item" role="menuitem" data-edit-lead='@json($editLead)'>
-                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                                    <span>Edit lead</span>
-                                </button>
-                                @endcan
-                                @can('leads.assign')
-                                <a href="{{ route('leads.show', ['lead' => $lead, 'open' => 'assign']) }}" class="pop-item" role="menuitem">
-                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user"/></svg>
-                                    <span>Assign engineer</span>
-                                </a>
-                                @endcan
-                                @if($next)
-                                    <div class="pop-div"></div>
-                                    @if(($next[3] ?? null) === 'post')
-                                        <form method="POST" action="{{ $next[2] }}" onsubmit="return confirm('Create a project from quotation {{ $q->quote_number }}?')">
-                                            @csrf
-                                            <button type="submit" class="pop-item" role="menuitem">
-                                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $next[1] }}"/></svg>
-                                                <span>{{ $next[0] }}</span>
-                                            </button>
-                                        </form>
-                                    @else
-                                        <a href="{{ $next[2] }}" class="pop-item" role="menuitem">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $next[1] }}"/></svg>
-                                            <span>{{ $next[0] }}</span>
-                                        </a>
-                                    @endif
-                                @endif
-                                @can('leads.delete')
-                                @if(!$q)
-                                <div class="pop-div"></div>
-                                <form method="POST" action="{{ route('leads.destroy', $lead) }}" onsubmit="return confirm('Delete lead {{ $lead->lead_number }}? This cannot be undone.')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="pop-item danger" role="menuitem">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                                        <span>Delete lead</span>
-                                    </button>
-                                </form>
-                                @endif
-                                @endcan
-                            </div>
+                            <button type="button" class="act act-quick" title="Quick view" aria-label="Quick view of {{ $leadName }}" data-quick-view='@json($quick)'>
+                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-panel-right"/></svg>
+                            </button>
                         </span>
                     </td>
                 </tr>

@@ -6,6 +6,9 @@
             <span class="brand-sub">ERP SYSTEM</span>
         </span>
     </a>
+    <button class="sidebar-close" type="button" onclick="document.getElementById('app').classList.remove('nav-open')" aria-label="Close menu">
+        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+    </button>
 
     <div class="sidebar-inner">
         <!-- <label class="side-search">

@@ -26,11 +26,11 @@ class UserController extends Controller
         $this->authorize('viewAny', User::class);
 
         $users = User::with('branch')
-            ->when($request->filled('role'), fn($q) => $q->where('role_name', $request->role))
-            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->when($request->filled('role'), fn ($q) => $q->where('role_name', $request->role))
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
-                $q->where(fn($sq) => $sq->where('name', 'like', $term)->orWhere('email', 'like', $term));
+                $term = '%'.$request->search.'%';
+                $q->where(fn ($sq) => $sq->where('name', 'like', $term)->orWhere('email', 'like', $term));
             })
             ->latest()
             ->paginate(15);
@@ -38,7 +38,13 @@ class UserController extends Controller
         $branches = Branch::active()->get();
         $roles = Role::with('permissions')->get();
         $permissions = Permission::all();
-        $auditLogs = AuditLog::with('user')->latest()->take(20)->get();
+        // own page parameter so paging the audit log doesn't move the users list (and vice versa)
+        $auditLogs = AuditLog::with('user')
+            ->latest()
+            ->latest('id')
+            ->paginate(15, ['*'], 'audit_page')
+            ->withQueryString()
+            ->fragment('auditLog');
         $hasSuperAdmin = User::where('role_name', 'super_admin')->exists();
 
         if ($request->wantsJson()) {
@@ -85,7 +91,7 @@ class UserController extends Controller
         $old = $user->toArray();
         $validated = $request->validated();
 
-        if (!empty($validated['password'])) {
+        if (! empty($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
         } else {
             unset($validated['password']);

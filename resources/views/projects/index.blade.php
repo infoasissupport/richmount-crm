@@ -11,6 +11,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>Projects</h1>
     </div>
     <div class="page-actions">
@@ -54,12 +55,7 @@
     {{-- All Projects Table with status tabs --}}
     <section class="card fill" id="projectsTable" >
         <header class="card-head recent-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
-                </span>
-                All Projects
-            </h2>
+            <h2>All Projects</h2>
 
             <div class="head-actions">
                 <form method="GET" action="{{ route('projects.index') }}" class="recent-filters">
@@ -86,7 +82,7 @@
         </header>
 
         <div class="table-wrap page">
-            <table class="table">
+            <table class="table" id="projectList">
                 <thead>
                     <tr>
                         <th>#</th>
@@ -104,32 +100,32 @@
                 <tbody>
                     @forelse($projects as $idx => $p)
                         <tr @can('update', $p) class="row-edit-trigger" style="cursor: pointer;" title="Click to edit project" @endcan>
-                            <td>{{ $projects->firstItem() + $idx }}</td>
-                            <td class="strong">
-                                <a href="{{ route('projects.show', $p) }}" style="color: var(--primary); text-decoration: none;">
+                            <td class="pj-idx">{{ $projects->firstItem() + $idx }}</td>
+                            <td class="strong pj-no">
+                                <a href="{{ route('projects.show', $p) }}" class="pj-link">
                                     {{ $p->project_number }}
                                 </a>
                             </td>
-                            <td>
+                            <td class="pj-name">
                                 <strong>{{ $p->name }}</strong>
                             </td>
-                            <td>{{ $p->client_name }}</td>
-                            <td><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
-                            <td>{{ $p->assignedEngineer?->name ?? 'Unassigned' }}</td>
-                            <td>
+                            <td class="pj-client" data-label="Client">{{ $p->client_name }}</td>
+                            <td class="pj-branch"><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
+                            <td class="pj-eng" data-label="Engineer">{{ $p->assignedEngineer?->name ?? 'Unassigned' }}</td>
+                            <td class="pj-po">
                                 @if($p->client_po_number)
                                     <span class="pill pill-blue">PO #{{ $p->client_po_number }}</span>
                                 @else
-                                    <span style="color: var(--muted); font-size: 11px;">Waiting</span>
+                                    <span class="pj-po-wait">Waiting</span>
                                 @endif
                             </td>
-                            <td class="num"><b>{{ number_format($p->contract_value, 2) }}</b></td>
-                            <td>
+                            <td class="num pj-val" data-label="Contract"><b>{{ number_format($p->contract_value, 2) }}</b></td>
+                            <td class="pj-status">
                                 <span class="pill pill-{{ $p->statusTone() }}">
                                     <i></i>{{ $p->statusLabel() }}
                                 </span>
                             </td>
-                            <td class="ta-c">
+                            <td class="ta-c pj-act">
                                 <span class="row-actions">
                                     <a class="act view" href="{{ route('projects.show', $p) }}" title="View Project" aria-label="View project {{ $p->project_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
@@ -163,7 +159,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" style="text-align: center; color: var(--muted); padding: 30px;">
+                            <td colspan="10" class="empty">
                                 No projects found matching your criteria.
                             </td>
                         </tr>
@@ -181,15 +177,10 @@
     @unless(auth()->user()->isAccountant())
     <section class="card" id="activationTable">
         <header class="card-head">
-            <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                </span>
-                Awaiting Project / PO
-            </h2>
+            <h2>Awaiting Project / PO</h2>
         </header>
         <div class="table-wrap page">
-            <table class="table" style="font-size: 12px;">
+            <table class="table" id="awaitList">
                 <thead>
                     <tr>
                         <th>Stage</th>
@@ -209,18 +200,18 @@
                     @foreach($awardedWithoutProject as $q)
                         @php $hasAwaiting = true; @endphp
                         <tr>
-                            <td><span class="pill pill-primary"><i></i>Awarded</span></td>
-                            <td class="strong">
-                                <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" style="color: var(--primary); text-decoration: none;">
+                            <td class="aw-stage"><span class="pill pill-primary"><i></i>Awarded</span></td>
+                            <td class="strong aw-ref">
+                                <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" class="pj-link">
                                     {{ $q->quote_number }}
                                 </a>
                             </td>
-                            <td><strong>{{ $q->lead?->company_name ?? 'Client' }}</strong></td>
-                            <td>{{ $q->lead?->subject ?? 'Contract Award' }}</td>
-                            <td><span class="pill pill-gray">{{ $q->branch->short_name }}</span></td>
-                            <td class="num"><b>{{ number_format($q->grand_total, 2) }}</b></td>
-                            <td>{{ $q->award_date ? \Carbon\Carbon::parse($q->award_date)->format('d M Y') : $q->updated_at->format('d M Y') }}</td>
-                            <td class="ta-c">
+                            <td class="aw-client"><strong>{{ $q->lead?->company_name ?? 'Client' }}</strong></td>
+                            <td class="aw-subject">{{ $q->lead?->subject ?? 'Contract Award' }}</td>
+                            <td class="aw-branch"><span class="pill pill-gray">{{ $q->branch->short_name }}</span></td>
+                            <td class="num aw-val"><b>{{ number_format($q->grand_total, 2) }}</b></td>
+                            <td class="aw-since">{{ $q->award_date ? \Carbon\Carbon::parse($q->award_date)->format('d M Y') : $q->updated_at->format('d M Y') }}</td>
+                            <td class="ta-c aw-act">
                                 @can('projects.create')
                                 <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" style="display:inline;">
                                     @csrf
@@ -240,18 +231,18 @@
                     @foreach($projectsAwaitingPo as $p)
                         @php $hasAwaiting = true; @endphp
                         <tr>
-                            <td><span class="pill pill-amber"><i></i>PO Pending</span></td>
-                            <td class="strong">
-                                <a href="{{ route('projects.show', $p) }}" style="color: var(--primary); text-decoration: none;">
+                            <td class="aw-stage"><span class="pill pill-amber"><i></i>PO Pending</span></td>
+                            <td class="strong aw-ref">
+                                <a href="{{ route('projects.show', $p) }}" class="pj-link">
                                     {{ $p->project_number }}
                                 </a>
                             </td>
-                            <td><strong>{{ $p->client_name }}</strong></td>
-                            <td>{{ $p->name }}</td>
-                            <td><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
-                            <td class="num"><b>{{ number_format($p->contract_value, 2) }}</b></td>
-                            <td>{{ $p->created_at->format('d M Y') }}</td>
-                            <td class="ta-c">
+                            <td class="aw-client"><strong>{{ $p->client_name }}</strong></td>
+                            <td class="aw-subject">{{ $p->name }}</td>
+                            <td class="aw-branch"><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
+                            <td class="num aw-val"><b>{{ number_format($p->contract_value, 2) }}</b></td>
+                            <td class="aw-since">{{ $p->created_at->format('d M Y') }}</td>
+                            <td class="ta-c aw-act">
                                 <span class="row-actions">
                                     <span class="project-action-menu">
                                         <button class="act" type="button" title="Project actions" aria-label="Project actions for {{ $p->project_number }}" aria-haspopup="menu" aria-expanded="false" onclick="toggleProjectActionMenu(event, this)">
@@ -297,7 +288,7 @@
 
                     @if(!$hasAwaiting)
                         <tr>
-                            <td colspan="8" style="text-align: center; color: var(--muted); padding: 25px;">
+                            <td colspan="8" class="empty">
                                 Nothing is waiting &mdash; every awarded quotation has an open project.
                             </td>
                         </tr>

@@ -1,6 +1,7 @@
 {{--
     App-wide paginator view (set as the default in AppServiceProvider), styled like the dashboard Recent Leads pager.
-    Used through $paginator->links(); always shows the "Showing x–y of z" line, buttons are disabled on a single page.
+    Used through $paginator->links(); always shows the "Showing x–y of z" line, at most 3 page numbers around the
+    current page (‹ › move on), buttons are disabled on a single page.
     Pass ['pagerId' => '...'] to links() for a pager inside a bordered box (e.g. #recentPager) instead of the strip under a table.
 --}}
 @php
@@ -21,17 +22,17 @@
             <a href="{{ $paginator->previousPageUrl() }}" class="btn btn-ghost btn-sm" rel="prev" aria-label="Previous page">{!! $chevron(true) !!}</a>
         @endif
 
-        @foreach ($elements as $element)
-            @if (is_string($element))
-                <span class="pager-gap" aria-hidden="true">{{ $element }}</span>
-            @elseif (is_array($element))
-                @foreach ($element as $page => $url)
-                    @if ($page == $paginator->currentPage())
-                        <button type="button" class="btn btn-ghost btn-sm pager-num active" aria-current="page">{{ $page }}</button>
-                    @else
-                        <a href="{{ $url }}" class="btn btn-ghost btn-sm pager-num" aria-label="Page {{ $page }}">{{ $page }}</a>
-                    @endif
-                @endforeach
+        @php
+            // at most 3 page numbers: a window around the current page, shifted to stay inside 1..last
+            $lastPage = max(1, $paginator->lastPage());
+            $windowStart = max(1, min($paginator->currentPage() - 1, $lastPage - 2));
+            $windowEnd = min($lastPage, $windowStart + 2);
+        @endphp
+        @foreach (range($windowStart, $windowEnd) as $page)
+            @if ($page == $paginator->currentPage())
+                <button type="button" class="btn btn-ghost btn-sm pager-num active" aria-current="page">{{ $page }}</button>
+            @else
+                <a href="{{ $paginator->url($page) }}" class="btn btn-ghost btn-sm pager-num" aria-label="Page {{ $page }}">{{ $page }}</a>
             @endif
         @endforeach
 

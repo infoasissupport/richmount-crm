@@ -9,7 +9,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="leadModalTitle">New Lead</h3>
-                <p id="leadModalSub">The lead appears in Lead Management, the dashboard KPIs and the pipeline.</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeLeadModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -23,7 +22,7 @@
             @endif
 
             <div class="modal-body">
-                <div class="form-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;">
+                <div class="form-grid">
                     {{-- Row 1: Lead Number & Lead Date --}}
                     <label class="field">
                         <span class="field-label">Lead Number</span>
@@ -37,7 +36,7 @@
                     </label>
 
                     {{-- Row 2: Client Name with Add Client --}}
-                    <div class="field" style="grid-column: span 2;">
+                    <div class="field span-2">
                         <label class="field-label" for="leadCompanyInput">Client Name <span style="color: var(--primary);">*</span></label>
                         <div class="input-action">
                             <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Client Name" list="clientList" autocomplete="off">
@@ -126,13 +125,13 @@
                     </label>
 
                     {{-- Row 8: Notes --}}
-                    <label class="field" style="grid-column: span 2;">
+                    <label class="field span-2">
                         <span class="field-label">Notes</span>
                         <textarea name="notes" id="leadNotesInput" rows="2" maxlength="1000" placeholder="Note"></textarea>
                     </label>
 
                     {{-- Row 9: Attachments --}}
-                    <label class="field" style="grid-column: span 2;">
+                    <label class="field span-2">
                         <span class="field-label">Attachments</span>
                         <input type="file" name="attachments[]" multiple accept=".pdf,.jpg,.jpeg,.png,.dwg,.xlsx,.docx,.doc">
                     </label>
@@ -141,10 +140,6 @@
 
             <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeLeadModal()">Cancel</button>
-                <button class="btn btn-ghost" type="submit" name="save_as_draft" value="1" id="saveDraftBtn">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                    Save Draft
-                </button>
                 <button class="btn btn-primary" type="submit" id="saveLeadBtn">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                     Create Lead
@@ -164,7 +159,6 @@
 
     function openNewLeadModal() {
         document.getElementById('leadModalTitle').textContent = 'New Lead';
-        document.getElementById('leadModalSub').textContent = 'The lead appears in Lead Management, the dashboard KPIs and the pipeline.';
         document.getElementById('leadMethod').value = 'POST';
         document.getElementById('leadForm').action = "{{ route('leads.store') }}";
 
@@ -182,14 +176,11 @@
         document.getElementById('leadBranchField').hidden = false;
         filterEngineersByBranch('');
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg> Create Lead';
-        document.getElementById('saveDraftBtn').style.display = 'inline-flex';
         showLeadModal();
     }
 
     function openEditLeadModal(lead) {
-        var stage = lead.stage ? lead.stage.charAt(0).toUpperCase() + lead.stage.slice(1) : 'Active';
         document.getElementById('leadModalTitle').textContent = 'Edit Lead';
-        document.getElementById('leadModalSub').textContent = (lead.lead_number ? lead.lead_number + ' · ' : '') + stage;
         document.getElementById('leadMethod').value = 'PUT';
         document.getElementById('leadForm').action = "{{ route('leads.update', '__ID__') }}".replace('__ID__', lead.id);
 
@@ -211,7 +202,6 @@
         document.getElementById('leadDateInput').value = lead.lead_date ? String(lead.lead_date).substring(0, 10) : '{{ date('Y-m-d') }}';
         document.getElementById('leadNotesInput').value = lead.notes || '';
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg> Save Changes';
-        document.getElementById('saveDraftBtn').style.display = 'none';
         showLeadModal();
     }
 

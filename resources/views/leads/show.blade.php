@@ -13,23 +13,9 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>{{ $lead->company_name }}</h1>
         <p class="sub">{{ $lead->lead_number }} &bull; {{ $lead->subject }} &bull; {{ $lead->branch->name }}</p>
-    </div>
-    <div class="page-actions">
-        @can('leads.edit')
-        <button class="btn btn-ghost" type="button" onclick="openEditLeadModal(editLeadData)">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-            Edit Lead
-        </button>
-        @endcan
-
-        @can('quotes.create')
-        <a class="btn btn-primary" href="{{ route('quotations.builder', ['lead' => $lead->id]) }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-            Create Quotation
-        </a>
-        @endcan
     </div>
 </section>
 
@@ -125,9 +111,13 @@
                 <h5>Attachments ({{ $lead->attachments->count() }})</h5>
                 <ul class="file-list">
                     @forelse($lead->attachments as $att)
+                        @php
+                            $attExt = strtolower(pathinfo($att->file_name ?: $att->file_path, PATHINFO_EXTENSION));
+                            $attPreview = in_array($attExt, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : ($attExt === 'pdf' ? 'pdf' : null);
+                        @endphp
                         <li>
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $att->file_path) }}" target="_blank">{{ $att->file_name }}</a>
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $attPreview === 'image' ? 'image' : 'file-text' }}"/></svg>
+                            <a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" @if($attPreview) data-preview="{{ $attPreview }}" data-preview-title="{{ $att->file_name }}" @endif>{{ $att->file_name }}</a>
                             <small style="color: #888;">({{ round($att->file_size / 1024) }} KB)</small>
                         </li>
                     @empty

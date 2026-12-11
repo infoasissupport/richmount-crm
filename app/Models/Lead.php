@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AuditService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -55,6 +56,28 @@ class Lead extends Model
     }
 
     /**
+     * Free-text search used by the dashboard's Recent Leads and Lead Management: matches the lead number, customer,
+     * company, contact (name, phone, email), subject, RFQ number, source and assigned engineer's name.
+     */
+    public function scopeSearch(Builder $query, ?string $term): Builder
+    {
+        $term = trim((string) $term);
+
+        if ($term === '') {
+            return $query;
+        }
+
+        $like = '%'.addcslashes($term, '%_\\').'%';
+
+        return $query->where(function (Builder $q) use ($like) {
+            foreach (['lead_number', 'customer_name', 'company_name', 'contact_person', 'phone', 'email', 'subject', 'rfq_number', 'source'] as $column) {
+                $q->orWhere($column, 'like', $like);
+            }
+            $q->orWhereHas('assignedEngineer', fn (Builder $engineer) => $engineer->where('name', 'like', $like));
+        });
+    }
+
+    /**
      * Scope to enforce role visibility rules.
      * The engineer sees only assigned leads. When marked Sent/Closed, it disappears from engineer view.
      * The accountant sees only awarded leads.
@@ -95,7 +118,7 @@ class Lead extends Model
         $latest = static::withTrashed()
             ->where(function ($q) use ($year) {
                 $q->where('lead_number', 'like', "LD-{$year}-%")
-                  ->orWhere('lead_number', 'like', "RM-LD-{$year}-%");
+                    ->orWhere('lead_number', 'like', "RM-LD-{$year}-%");
             })
             ->orderByDesc('id')
             ->first();
@@ -105,7 +128,7 @@ class Lead extends Model
             $seq = max(1001, ((int) $matches[1]) + 1);
         }
 
-        return $prefix . $seq;
+        return $prefix.$seq;
     }
 
     public function branch(): BelongsTo
@@ -209,7 +232,7 @@ class Lead extends Model
                     'text' => "Lead opened by assigned engineer {$user->name}",
                 ]);
 
-                \App\Services\AuditService::log(
+                AuditService::log(
                     'status_change',
                     $this,
                     "Lead {$this->lead_number} status changed from New to Opened upon view by engineer {$user->name}"

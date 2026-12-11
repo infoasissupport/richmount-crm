@@ -19,6 +19,9 @@ use Illuminate\View\View;
 
 class FinanceController extends Controller
 {
+    /** Cards shown per page in each Finance list (expense bill tabs, pending transfers). */
+    private const CARDS_PER_PAGE = 3;
+
     public function __construct(
         protected ExpenseService $expenseService,
         protected TransferService $transferService
@@ -35,35 +38,30 @@ class FinanceController extends Controller
         }
 
         // 1. Pending Expense Approvals
-        $pendingExpenses = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
+        $pendingExpensesQuery = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
             ->where('status', 'pending')
-            ->latest('date')
-            ->get();
+            ->latest('date');
 
         // 1b. Decided bills waiting for Accounts to confirm, and the most recently confirmed ones
-        $awaitingVerificationExpenses = Expense::with(['project', 'branch', 'user', 'approvedBy'])
+        $awaitingVerificationQuery = Expense::with(['project', 'branch', 'user', 'approvedBy'])
             ->awaitingVerification()
-            ->latest('approved_at')
-            ->get();
+            ->latest('approved_at');
 
-        $verifiedExpenses = Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
+        $verifiedExpensesQuery = Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
             ->verified()
-            ->latest('verified_at')
-            ->take(100)
-            ->get();
+            ->latest('verified_at');
 
         // 2. Transfers waiting for Accounts: company-float transfers to approve, and engineer-to-engineer
         //    transfers the receiver has accepted, to verify. Engineer-to-engineer transfers still with
         //    the receiving engineer are not shown here.
-        $pendingTransfers = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+        $pendingTransfersQuery = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)
                 ->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))
-            ->latest('date')
-            ->get();
+            ->latest('date');
 
         // 3. Financial KPIs
         $kpis = [
-            'pending_approvals' => $pendingExpenses->count() + $pendingTransfers->count(),
+            'pending_approvals' => (clone $pendingExpensesQuery)->count() + (clone $pendingTransfersQuery)->count(),
             'total_expenses' => Expense::where('status', 'approved')->sum('grand_total'),
             'total_invoiced' => Invoice::whereNotIn('status', ['draft', 'void'])->sum('grand_total'),
             'awaiting_activation' => Project::where('status', 'popending')->count(),
@@ -78,16 +76,26 @@ class FinanceController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'kpis' => $kpis,
-                'pending_expenses' => $pendingExpenses,
-                'awaiting_verification_expenses' => $awaitingVerificationExpenses,
-                'verified_expenses' => $verifiedExpenses,
-                'pending_transfers' => $pendingTransfers,
+                'pending_expenses' => $pendingExpensesQuery->get(),
+                'awaiting_verification_expenses' => $awaitingVerificationQuery->get(),
+                'verified_expenses' => $verifiedExpensesQuery->take(100)->get(),
+                'pending_transfers' => $pendingTransfersQuery->get(),
                 'invoices' => Invoice::with(['project', 'branch'])
                     ->latest('invoice_date')
                     ->take(15)
                     ->get(),
             ]);
         }
+
+        // Card lists on the page: each paginates on its own page parameter and jumps back to its section
+        $pendingExpenses = $pendingExpensesQuery
+            ->paginate(self::CARDS_PER_PAGE, ['*'], 'pending_page')->withQueryString()->fragment('pendingExpensesTable');
+        $awaitingVerificationExpenses = $awaitingVerificationQuery
+            ->paginate(self::CARDS_PER_PAGE, ['*'], 'awaiting_page')->withQueryString()->fragment('pendingExpensesTable');
+        $verifiedExpenses = $verifiedExpensesQuery
+            ->paginate(self::CARDS_PER_PAGE, ['*'], 'confirmed_page')->withQueryString()->fragment('pendingExpensesTable');
+        $pendingTransfers = $pendingTransfersQuery
+            ->paginate(self::CARDS_PER_PAGE, ['*'], 'transfers_page')->withQueryString()->fragment('pendingTransfersTable');
 
         return view('finance.index', compact(
             'pendingExpenses',

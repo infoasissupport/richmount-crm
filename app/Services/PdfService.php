@@ -93,6 +93,16 @@ class PdfService
     }
 
     /**
+     * The same report shown inline, for viewing in the browser.
+     */
+    public function streamWorkCompletionCertificatePdf(WorkCompletionCertificate $wcc): Response
+    {
+        $wcc->load(['project.branch', 'project.lead', 'project.quotation', 'engineer', 'photos']);
+
+        return $this->workCompletionPdf($wcc)->stream("Work_Completion_Report_{$wcc->certificate_number}.pdf");
+    }
+
+    /**
      * Render a Work Completion Report, saved or not; its project, engineer and photos relations must be set.
      */
     public function workCompletionPdf(WorkCompletionCertificate $wcc): \Barryvdh\DomPDF\PDF

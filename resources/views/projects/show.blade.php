@@ -13,6 +13,7 @@
 @section('content')
 <section class="page-head project-detail-head" id="pageHead">
     <div>
+        @include('partials.page-back')
         <h1>{{ $project->project_number }} &bull; {{ $project->name }}</h1>
         <p class="sub">{{ $project->client_name }} &bull; {{ $project->branch->name }}</p>
     </div>
@@ -141,31 +142,31 @@
         <ol class="stepper wide" id="projStepper">
             <li class="{{ $currentIndex > 0 ? 'done' : ($currentIndex === 0 ? 'current' : '') }}">
                 <span>{!! $currentIndex > 0 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '1' !!}</span>
-                Awarded
+                <em class="st-label">Awarded</em>
             </li>
             <li class="{{ $currentIndex > 1 ? 'done' : ($currentIndex === 1 ? 'current' : '') }}">
                 <span>{!! $currentIndex > 1 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '2' !!}</span>
-                PO Pending
+                <em class="st-label">PO Pending</em>
             </li>
             <li class="{{ $currentIndex > 2 ? 'done' : ($currentIndex === 2 ? 'current' : '') }}">
                 <span>{!! $currentIndex > 2 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '3' !!}</span>
-                Open
+                <em class="st-label">Open</em>
             </li>
             <li class="{{ $currentIndex > 3 ? 'done' : ($currentIndex === 3 ? ($project->status === 'onhold' ? 'current warn' : 'current') : '') }}">
                 <span>{!! $currentIndex > 3 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '4' !!}</span>
-                In Progress
+                <em class="st-label">In Progress</em>
             </li>
             <li class="{{ $currentIndex > 4 ? 'done' : ($currentIndex === 4 ? 'current' : '') }}">
                 <span>{!! $currentIndex > 4 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '5' !!}</span>
-                Work Completed
+                <em class="st-label">Work Completed</em>
             </li>
             <li class="{{ $currentIndex > 5 ? 'done' : ($currentIndex === 5 ? 'current' : '') }}">
                 <span>{!! $currentIndex > 5 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '6' !!}</span>
-                Invoice Pending
+                <em class="st-label">Invoice Pending</em>
             </li>
             <li class="{{ $currentIndex >= 6 ? 'done' : '' }}">
                 <span>{!! $currentIndex >= 6 ? '<svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>' : '7' !!}</span>
-                Closed
+                <em class="st-label">Closed</em>
             </li>
         </ol>
     </section>
@@ -243,9 +244,6 @@
         <section class="card">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                    </span>
                     Project Details
                 </h2>
                 <span class="pill pill-{{ $project->statusTone() }}">{{ $project->statusLabel() }}</span>
@@ -326,9 +324,6 @@
         <section class="card">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                    </span>
                     Description &amp; Documents
                 </h2>
             </header>
@@ -343,8 +338,8 @@
                     @if($project->latestWorkCompletionCertificate)
                         @php $wcc = $project->latestWorkCompletionCertificate; @endphp
                         <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
-                            <a class="btn btn-ghost btn-sm" href="{{ route('wcc.pdf', $wcc) }}" target="_blank">
-                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+                            <a class="btn btn-ghost btn-sm" href="{{ route('wcc.view', $wcc) }}" target="_blank" data-preview="pdf" data-preview-title="Work Completion Report · {{ $wcc->certificate_number }}" data-preview-download="Work_Completion_Report_{{ $wcc->certificate_number }}.pdf" data-preview-download-url="{{ route('wcc.pdf', $wcc) }}">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                 Work Completion Report ({{ $wcc->certificate_number }})
                             </a>
                             @can('projects.edit')
@@ -416,19 +411,16 @@
     <section class="card" >
         <header class="card-head">
             <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-                </span>
                 Vendor Purchase Orders (POs)
             </h2>
             <button class="btn btn-primary btn-sm" type="button" onclick="openVendorPoModal()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
-                New Vendor PO
+                New<span class="lbl-extra"> Vendor PO</span>
             </button>
         </header>
 
         <div class="table-wrap page">
-            <table class="table" style="font-size: 11.5px;">
+            <table class="table" id="vpoList">
                 <thead>
                     <tr>
                         <th>PO Number</th>
@@ -443,13 +435,13 @@
                 <tbody>
                     @forelse($vendorPurchaseOrders as $vpo)
                         <tr>
-                            <td class="strong">{{ $vpo->po_number }}</td>
-                            <td><b>{{ $vpo->vendor_name }}</b></td>
-                            <td>{{ $vpo->po_date->format('d M Y') }}</td>
-                            <td>{{ $vpo->delivery_date ? $vpo->delivery_date->format('d M Y') : 'Standard' }}</td>
-                            <td><span class="pill pill-primary"><i></i>{{ ucfirst($vpo->status) }}</span></td>
-                            <td class="num"><b>{{ number_format($vpo->grand_total, 2) }}</b></td>
-                            <td class="ta-c">
+                            <td class="strong vp-no">{{ $vpo->po_number }}</td>
+                            <td class="vp-vendor"><b>{{ $vpo->vendor_name }}</b></td>
+                            <td class="vp-date" data-label="Issued">{{ $vpo->po_date->format('d M Y') }}</td>
+                            <td class="vp-delivery" data-label="Delivery">{{ $vpo->delivery_date ? $vpo->delivery_date->format('d M Y') : 'Standard' }}</td>
+                            <td class="vp-status"><span class="pill pill-primary"><i></i>{{ ucfirst($vpo->status) }}</span></td>
+                            <td class="num vp-amt"><b>{{ number_format($vpo->grand_total, 2) }}</b></td>
+                            <td class="ta-c vp-act">
                                 <a class="act view" href="{{ route('po.pdf', $vpo) }}" target="_blank" title="Download PO PDF">
                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
                                 </a>
@@ -457,7 +449,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" style="text-align: center; color: var(--muted); padding: 20px;">
+                            <td colspan="7" class="empty">
                                 No vendor purchase orders issued for this project.
                             </td>
                         </tr>
@@ -472,9 +464,6 @@
     <section class="card" id="projExpenses" >
         <header class="card-head">
             <h2>
-                <span class="head-ic">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-receipt"/></svg>
-                </span>
                 Project Expenses
             </h2>
             <form method="GET" action="{{ route('projects.show', $project) }}" class="recent-filters project-expense-filters">
@@ -509,7 +498,7 @@
         </header>
 
         <div class="table-wrap page">
-            <table class="table" style="font-size: 11.5px;">
+            <table class="table" id="pexList">
                 <thead>
                     <tr>
                         <th>Expense No</th>
@@ -527,23 +516,23 @@
                 <tbody>
                     @forelse($projectExpenses as $exp)
                         <tr>
-                            <td class="strong">{{ $exp->expense_number }}</td>
-                            <td>{{ $exp->date->format('d M Y') }}</td>
-                            <td>
+                            <td class="strong px-no">{{ $exp->expense_number }}</td>
+                            <td class="px-date">{{ $exp->date->format('d M Y') }}</td>
+                            <td class="px-who">
                                 <b>{{ $exp->user->name }}</b>
-                                <div style="font-size: 10px; color: var(--muted);">{{ $exp->user->role_label }}</div>
+                                <div class="px-sub">{{ $exp->user->role_label }}</div>
                             </td>
-                            <td>{{ ucfirst(str_replace('_', ' ', $exp->category)) }}</td>
-                            <td>
+                            <td class="px-cat">{{ ucfirst(str_replace('_', ' ', $exp->category)) }}</td>
+                            <td class="px-vendor">
                                 <strong>{{ $exp->vendor_name }}</strong>
-                                @if($exp->description)<div style="font-size: 10.5px; color: var(--muted);">{{ $exp->description }}</div>@endif
+                                @if($exp->description)<div class="px-sub">{{ $exp->description }}</div>@endif
                             </td>
-                            <td>
+                            <td class="px-type">
                                 <span class="pill pill-{{ $exp->type === 'cash' ? 'primary' : 'purple' }}">{{ ucfirst($exp->type) }}</span>
                             </td>
-                            <td>{{ $exp->vehicle?->registration_number ?? '—' }}</td>
-                            <td class="num"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
-                            <td>
+                            <td class="px-vehicle" data-label="Vehicle">{{ $exp->vehicle?->registration_number ?? '—' }}</td>
+                            <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
+                            <td class="px-status">
                                 @php
                                     $eTone = match($exp->status) {
                                         'approved' => 'green',
@@ -553,7 +542,7 @@
                                 @endphp
                                 <span class="pill pill-{{ $eTone }}">{{ ucfirst($exp->status) }}</span>
                             </td>
-                            <td class="ta-c">
+                            <td class="ta-c px-act">
                                 @if($exp->receipt_file)
                                     <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" title="View receipt">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
@@ -565,7 +554,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" style="text-align: center; color: var(--muted); padding: 20px;">
+                            <td colspan="10" class="empty">
                                 No site expenses recorded for this project yet.
                             </td>
                         </tr>
@@ -581,15 +570,12 @@
         <section class="card" id="projInvoices">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-invoice"/></svg>
-                    </span>
                     Tax Invoices
                 </h2>
                 @can('invoices.create')
                 <button class="btn btn-primary btn-sm" type="button" onclick="openInvoiceModal(false)">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
-                    New Invoice
+                    New<span class="lbl-extra"> Invoice</span>
                 </button>
                 @endcan
             </header>
@@ -662,26 +648,22 @@
         <section class="card">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                    </span>
                     Activity Timeline
                 </h2>
             </header>
 
-            <ul class="events" id="projTimeline" style="list-style: none;  margin: 0;">
+            {{-- vertical timeline: dots joined by a line (.proj-tl in style.css) --}}
+            <ul class="proj-tl" id="projTimeline">
                 @forelse($project->activities as $act)
-                    <li class="ev" style="display: flex; gap: 12px; margin-bottom: 0px; position: relative;">
-                        <span class="ev-dot" style="width: 10px; height: 10px; border-radius: 50%; background: var(--primary); margin-top: 5px; flex-shrink: 0;"></span>
-                        <div>
-                            <strong style="font-size: 12px; display: block;">{{ $act->text }}</strong>
-                            <small style="color: var(--muted); font-size: 10.5px;">
-                                {{ $act->created_at->diffForHumans() }} &bull; {{ $act->user?->name ?? 'System' }}
-                            </small>
+                    <li class="proj-tl-item">
+                        <span class="proj-tl-dot" aria-hidden="true"></span>
+                        <div class="proj-tl-body">
+                            <strong>{{ $act->text }}</strong>
+                            <small>{{ $act->created_at->diffForHumans() }} &bull; {{ $act->user?->name ?? 'System' }}</small>
                         </div>
                     </li>
                 @empty
-                    <li style="color: var(--muted); font-size: 12px;">No activity logged yet.</li>
+                    <li class="proj-tl-empty">No activity logged yet.</li>
                 @endforelse
             </ul>
         </section>

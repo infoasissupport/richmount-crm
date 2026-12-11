@@ -281,4 +281,25 @@ class QuotationBuilderTest extends TestCase
 
         $response->assertNotFound();
     }
+
+    public function test_pending_banner_only_asks_approvers_for_approval(): void
+    {
+        $engineer = $this->user('engineer');
+        $estimator = $this->user('estimation');
+        $quote = Quotation::where('prepared_by_id', $engineer->id)->first()
+            ?? Quotation::where('branch_id', $engineer->branch_id)->firstOrFail();
+
+        $quote->update(['status' => 'pending', 'prepared_by_id' => $engineer->id]);
+
+        $this->actingAs($engineer)
+            ->get(route('quotations.builder', ['id' => $quote->id]))
+            ->assertOk()
+            ->assertDontSee('This quotation is waiting for your approval.')
+            ->assertSee('waiting for approval from Estimation');
+
+        $this->actingAs($estimator)
+            ->get(route('quotations.builder', ['id' => $quote->id]))
+            ->assertOk()
+            ->assertSee('This quotation is waiting for your approval.');
+    }
 }

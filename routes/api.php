@@ -42,10 +42,18 @@ Route::prefix('v1')->group(function () {
         // Quotations Mobile API
         Route::get('/quotations', [QuotationApiController::class, 'index']);
         Route::post('/quotations', [QuotationApiController::class, 'store']);
-        Route::get('/quotations/{quotation}', [QuotationApiController::class, 'show']);
-        Route::put('/quotations/{quotation}', [QuotationApiController::class, 'update']);
+        Route::get('/quotations/builder-meta', [QuotationApiController::class, 'builderMeta']);
+        Route::post('/quotations/preview-pdf', [\App\Http\Controllers\QuotationController::class, 'previewPdf']);
         Route::post('/quotations/line-photos', [\App\Http\Controllers\QuotationController::class, 'uploadLinePhoto']);
         Route::post('/quotations/attachments', [\App\Http\Controllers\QuotationController::class, 'uploadAttachment']);
+        Route::get('/quotation-templates', [\App\Http\Controllers\QuotationTemplateController::class, 'index']);
+        Route::post('/quotation-templates', [\App\Http\Controllers\QuotationTemplateController::class, 'store']);
+        Route::delete('/quotation-templates/{template}', [\App\Http\Controllers\QuotationTemplateController::class, 'destroy']);
+        Route::get('/quotation-contacts', [\App\Http\Controllers\QuotationContactController::class, 'index']);
+        Route::post('/quotation-contacts', [\App\Http\Controllers\QuotationContactController::class, 'store']);
+        Route::delete('/quotation-contacts/{contact}', [\App\Http\Controllers\QuotationContactController::class, 'destroy']);
+        Route::get('/quotations/{quotation}', [QuotationApiController::class, 'show']);
+        Route::put('/quotations/{quotation}', [QuotationApiController::class, 'update']);
         Route::get('/quotations/{quotation}/pdf', [\App\Http\Controllers\QuotationController::class, 'downloadPdf']);
         Route::post('/quotations/{quotation}/autosave', [QuotationApiController::class, 'autosave']);
         Route::post('/quotations/{quotation}/clone', [QuotationApiController::class, 'clone']);

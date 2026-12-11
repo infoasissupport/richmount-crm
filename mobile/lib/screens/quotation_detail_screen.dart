@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/app_theme.dart';
 import '../core/auth_state.dart';
 import '../widgets/richmount_components.dart';
+import 'project_detail_screen.dart';
 import 'quotation_builder_screen.dart';
 
 class QuotationDetailScreen extends StatefulWidget {
@@ -70,11 +71,47 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
     }
   }
 
+  Future<void> _reopenForEdit() async {
+    final ctrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reopen Quotation for Editing?'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Reason for revision *',
+            hintText: 'e.g. Client requested scope update',
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Reopen Draft')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (reason == null || reason.trim().isEmpty) return;
+
+    await _performAction(
+      'Reopen',
+      () => ApiClient.instance.postJson(
+        '/quotations/${widget.quotationId}/reopen',
+        body: {'reason': reason.trim()},
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = _quote;
     final status = (q?['status'] ?? 'draft').toString();
     final items = (q?['line_items'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final attachments = (q?['attachments'] as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
@@ -84,7 +121,27 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
         .toList();
 
     final canEdit = widget.auth.can('quotes.edit') && (status == 'draft' || status == 'rejected');
+    final canReopen = widget.auth.can('quotes.edit') && (status == 'approved' || status == 'sent');
     final canSubmit = widget.auth.can('quotes.submit') && (status == 'draft' || status == 'rejected');
+    final canSend = widget.auth.can('quotes.send') && status == 'approved';
+    final canAward = widget.auth.can('quotes.award') && status == 'sent';
+    final projectId = q?['project'] is Map ? asInt(q!['project']['id']) : 0;
+
+    final outputType = (q?['output_type'] ?? 'tax').toString();
+    final outputLabel = switch (outputType) {
+      'notax' => 'Without Tax',
+      'tech' => 'Technical (No Pricing)',
+      _ => 'With Tax (5%)',
+    };
+    final quoteTypeLabel = switch ((q?['quote_type'] ?? '').toString()) {
+      'simple' => 'Simple Quotation',
+      'multiple' => 'Multiple Items',
+      'section' => 'Section-Based Detailed',
+      _ => 'Standard',
+    };
+    final vatPct = ((asDouble(q?['vat_rate'], 0.05) * 10000).roundToDouble() / 100);
+    final vatLabel = vatPct == vatPct.roundToDouble() ? '${vatPct.toInt()}%' : '$vatPct%';
+    var itemCounter = 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -151,7 +208,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      (q?['lead']?['company_name'] ?? 'Client').toString(),
+                                      (q?['client_company'] ?? q?['lead']?['company_name'] ?? 'Client').toString(),
                                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                                     ),
                                   ),
@@ -163,18 +220,42 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                (q?['subject'] ?? '').toString(),
+                                (q?['project_title'] ?? q?['subject'] ?? q?['lead']?['subject'] ?? '').toString(),
                                 style: const TextStyle(fontSize: 13.5, color: RmColors.textMuted),
                               ),
                               const Divider(height: 20),
                               _kv('Quotation Date', formatDateOnly(q?['quote_date']?.toString())),
                               _kv('Validity', '${q?['validity_days'] ?? 30} days'),
+                              _kv('Quotation Type', quoteTypeLabel),
+                              _kv('Output Mode', outputLabel),
+                              if ((q?['client_address'] ?? '').toString().trim().isNotEmpty)
+                                _kv('Client Address', q?['client_address']),
+                              if ((q?['pr_number'] ?? '').toString().trim().isNotEmpty)
+                                _kv('PR Number', q?['pr_number']),
+                              if ((q?['site_visited_by'] ?? '').toString().trim().isNotEmpty)
+                                _kv('Site Visited By', q?['site_visited_by']),
                               _kv('Prepared By', q?['prepared_by']?['name']),
-                              _kv('Payment Terms', q?['payment_terms']),
-                              if ((q?['scope_of_work'] ?? '').toString().trim().isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                const Text('Scope of Work', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
-                                Text(q!['scope_of_work'].toString(), style: const TextStyle(fontSize: 13)),
+                              if ((q?['poc_name'] ?? '').toString().trim().isNotEmpty)
+                                _kv('Point of Contact', '${q?['poc_name']} (${q?['poc_position'] ?? 'Engineer'} · ${q?['poc_phone'] ?? ''})'),
+                              if ((q?['technical_description'] ?? '').toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text('Technical Description & Scope', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
+                                Text(q!['technical_description'].toString(), style: const TextStyle(fontSize: 13)),
+                              ],
+                              if ((q?['terms_conditions'] ?? '').toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text('Terms & Conditions', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
+                                Text(q!['terms_conditions'].toString(), style: const TextStyle(fontSize: 13)),
+                              ],
+                              if ((q?['payment_terms'] ?? '').toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text('Payment Terms', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
+                                Text(q!['payment_terms'].toString(), style: const TextStyle(fontSize: 13)),
+                              ],
+                              if ((q?['internal_notes'] ?? '').toString().trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                const Text('Internal Notes', style: TextStyle(fontSize: 11.5, color: RmColors.textMuted)),
+                                Text(q!['internal_notes'].toString(), style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
                               ],
                             ],
                           ),
@@ -204,6 +285,12 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               icon: const Icon(Icons.edit_outlined, size: 17),
                               label: const Text('Edit Quotation'),
                             ),
+                          if (canReopen)
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _reopenForEdit,
+                              icon: const Icon(Icons.edit_outlined, size: 17),
+                              label: const Text('Reopen to Edit'),
+                            ),
                           if (canSubmit)
                             ElevatedButton.icon(
                               onPressed: _busy
@@ -215,6 +302,42 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
                               icon: const Icon(Icons.send_outlined, size: 17),
                               label: const Text('Submit for Approval'),
+                            ),
+                          if (canSend)
+                            ElevatedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _performAction(
+                                        'Mark Sent',
+                                        () => ApiClient.instance.postJson('/quotations/${widget.quotationId}/send'),
+                                      ),
+                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
+                              icon: const Icon(Icons.mark_email_read_outlined, size: 17),
+                              label: const Text('Send Quotation'),
+                            ),
+                          if (canAward)
+                            ElevatedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _performAction(
+                                        'Mark Awarded',
+                                        () => ApiClient.instance.postJson('/quotations/${widget.quotationId}/award'),
+                                      ),
+                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.green),
+                              icon: const Icon(Icons.emoji_events_outlined, size: 17),
+                              label: const Text('Mark Awarded'),
+                            ),
+                          if (status == 'awarded' && projectId > 0)
+                            ElevatedButton.icon(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ProjectDetailScreen(projectId: projectId, auth: widget.auth),
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
+                              icon: const Icon(Icons.work_outline, size: 17),
+                              label: const Text('Open Project'),
                             ),
                           if (widget.auth.can('quotes.create'))
                             OutlinedButton.icon(
@@ -248,12 +371,48 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                       if (items.isEmpty)
                         const EmptyStateCard(icon: Icons.list_alt_outlined, title: 'No line items added')
                       else
-                        ...items.asMap().entries.map((entry) {
-                          final idx = entry.key + 1;
-                          final it = entry.value;
-                          final lineTotal = asDouble(it['total']) > 0
-                              ? asDouble(it['total'])
+                        ...items.map((it) {
+                          final type = (it['type'] ?? 'item').toString();
+                          final desc = stripRichTextHtml(it['description']?.toString());
+                          if (type == 'section') {
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8, top: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: RmColors.crimsonSoft.withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                desc,
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: RmColors.crimson, fontSize: 13.5),
+                              ),
+                            );
+                          }
+                          if (type == 'subdesc') {
+                            return Container(
+                              margin: const EdgeInsets.only(left: 18, bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                              ),
+                              child: Text(desc, style: const TextStyle(fontSize: 12.5, color: RmColors.text)),
+                            );
+                          }
+
+                          itemCounter++;
+                          final pricing = (it['pricing'] ?? 'priced').toString();
+                          final isNote = type == 'note';
+                          final lineTotal = asDouble(it['total_amount']) > 0
+                              ? asDouble(it['total_amount'])
                               : asDouble(it['quantity']) * asDouble(it['unit_price']);
+                          final photos = (it['photos'] is List)
+                              ? (it['photos'] as List).map((e) => e.toString()).toList()
+                              : <String>[
+                                  if ((it['photo_path'] ?? '').toString().isNotEmpty) it['photo_path'].toString(),
+                                ];
+
                           return Card(
                             margin: const EdgeInsets.only(bottom: 8),
                             child: Padding(
@@ -264,27 +423,50 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                                   CircleAvatar(
                                     radius: 13,
                                     backgroundColor: RmColors.background,
-                                    child: Text('$idx', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                    child: Text('$itemCounter', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          (it['description'] ?? '').toString(),
-                                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          '${asDouble(it['quantity'])} ${it['unit'] ?? 'Nos'} × ${formatAed(asDouble(it['unit_price']))}',
-                                          style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
-                                        ),
+                                        Text(desc, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                                        if (!isNote) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            pricing == 'priced'
+                                                ? '${asDouble(it['quantity'])} ${it['unit'] ?? 'Nos'} × ${formatAed(asDouble(it['unit_price']))}'
+                                                : pricing.toUpperCase(),
+                                            style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
+                                          ),
+                                        ],
+                                        if (photos.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: photos
+                                                .map((p) => ClipRRect(
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      child: Image.network(
+                                                        ApiClient.instance.resolvePublicUrl('storage/$p'),
+                                                        width: 44,
+                                                        height: 44,
+                                                        fit: BoxFit.cover,
+                                                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                                                      ),
+                                                    ))
+                                                .toList(),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
-                                    formatAed(lineTotal),
+                                    isNote
+                                        ? '—'
+                                        : (pricing == 'priced' ? formatAed(lineTotal) : pricing.toUpperCase()),
                                     style: const TextStyle(fontWeight: FontWeight.w700, color: RmColors.navy),
                                   ),
                                 ],
@@ -292,6 +474,22 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                             ),
                           );
                         }),
+                      if (attachments.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        SectionHeader(title: 'Attachments (${attachments.length})'),
+                        const SizedBox(height: 8),
+                        Card(
+                          child: Column(
+                            children: attachments
+                                .map((att) => ListTile(
+                                      dense: true,
+                                      leading: const Icon(Icons.attach_file, size: 18, color: RmColors.navy),
+                                      title: Text((att['file_name'] ?? 'file').toString(), overflow: TextOverflow.ellipsis),
+                                    ))
+                                .toList(),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Card(
                         child: Padding(
@@ -301,7 +499,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               _kv('Subtotal', formatAed(asDouble(q?['subtotal']))),
                               _kv('Discount', formatAed(asDouble(q?['discount_amount']))),
                               _kv('Taxable Amount', formatAed(asDouble(q?['taxable_amount']))),
-                              _kv('VAT (5%)', formatAed(asDouble(q?['vat_amount']))),
+                              _kv('VAT ($vatLabel)', formatAed(asDouble(q?['vat_amount']))),
                               const Divider(),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,

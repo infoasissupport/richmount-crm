@@ -151,9 +151,17 @@ class Quotation extends Model
         }
 
         if ($user->isEstimation()) {
-            return $user->all_branches
-                ? $query
-                : $query->where('branch_id', $user->branch_id);
+            if (! $user->all_branches) {
+                $query->where('branch_id', $user->branch_id);
+            }
+
+            // Estimation handles submitted/approved/sent/awarded work and their own drafts,
+            // not drafts still being prepared by project engineers.
+            return $query->where(function ($q) use ($user) {
+                $q->where('status', '!=', 'draft')
+                    ->orWhere('prepared_by_id', $user->id)
+                    ->orWhereDoesntHave('preparedBy', fn ($pq) => $pq->where('role_name', 'engineer'));
+            });
         }
 
         if ($user->isEngineer()) {

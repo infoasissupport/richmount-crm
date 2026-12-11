@@ -172,6 +172,33 @@ class ApiClient {
     return _decodeResponse(res);
   }
 
+  Future<Map<String, dynamic>> deleteJson(String path) async {
+    final res = await http
+        .delete(_uri(path), headers: _headers())
+        .timeout(const Duration(seconds: 25));
+    return _decodeResponse(res);
+  }
+
+  Future<Uint8List> postBytes(
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, dynamic>? query,
+  }) async {
+    final headers = _headers();
+    headers['Accept'] = 'application/pdf, application/json';
+    final res = await http
+        .post(
+          _uri(path, query),
+          headers: headers,
+          body: jsonEncode(body ?? <String, dynamic>{}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return res.bodyBytes;
+    }
+    throw ApiException('Could not generate PDF preview (${res.statusCode}).', statusCode: res.statusCode);
+  }
+
   Future<Map<String, dynamic>> sendMultipart(
     String path, {
     String method = 'POST',

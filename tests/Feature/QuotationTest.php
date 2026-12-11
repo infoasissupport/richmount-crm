@@ -730,7 +730,7 @@ class QuotationTest extends TestCase
             'quote_number' => Quotation::nextQuoteNumber(),
             'lead_id' => $lead->id,
             'branch_id' => $branch->id,
-            'prepared_by_id' => $engineer->id,
+            'prepared_by_id' => $estimator->id,
             'quote_date' => now()->toDateString(),
             'validity_days' => 30,
             'output_type' => 'tax',
@@ -922,5 +922,64 @@ class QuotationTest extends TestCase
 
         // Creating a new quote must be forbidden (403) for accountant
         $this->get('/quotations/builder')->assertForbidden();
+    }
+
+    public function test_estimation_user_does_not_see_project_engineers_draft_quotations(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')
+            ->where('branch_id', $engineer->branch_id)
+            ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
+        $estimator->update(['branch_id' => $engineer->branch_id, 'all_branches' => false]);
+
+        $lead = Lead::where('branch_id', $engineer->branch_id)->firstOrFail();
+
+        $engineerDraft = Quotation::create([
+            'quote_number' => 'QT-ENG-DRAFT-001',
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'prepared_by_id' => $engineer->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'draft',
+            'subtotal' => 500,
+            'vat_amount' => 25,
+            'grand_total' => 525,
+        ]);
+
+        $estimationDraft = Quotation::create([
+            'quote_number' => 'QT-EST-DRAFT-001',
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'prepared_by_id' => $estimator->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'draft',
+            'subtotal' => 800,
+            'vat_amount' => 40,
+            'grand_total' => 840,
+        ]);
+
+        $this->actingAs($estimator);
+
+        $this->get('/quotations')
+            ->assertOk()
+            ->assertDontSee('QT-ENG-DRAFT-001')
+            ->assertSee('QT-EST-DRAFT-001');
+
+        $this->get("/quotations/builder?id={$engineerDraft->id}")->assertForbidden();
+        $this->get("/leads/{$lead->id}")
+            ->assertOk()
+            ->assertDontSee('QT-ENG-DRAFT-001');
+
+        // Once submitted for approval (pending), Estimation can view and approve it
+        $engineerDraft->update(['status' => 'pending']);
+
+        $this->get('/quotations')
+            ->assertOk()
+            ->assertSee('QT-ENG-DRAFT-001');
+        $this->get("/quotations/builder?id={$engineerDraft->id}")->assertOk();
     }
 }

@@ -7,6 +7,10 @@ use App\Http\Requests\Quotation\AutosaveQuotationRequest;
 use App\Http\Requests\Quotation\StoreQuotationRequest;
 use App\Models\Lead;
 use App\Models\Quotation;
+use App\Models\QuotationContact;
+use App\Models\QuotationLineItem;
+use App\Models\QuotationTemplate;
+use App\Models\User;
 use App\Services\QuotationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,7 +72,7 @@ class QuotationApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => $submitted ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Quotation created.',
-            'quotation' => $quote->fresh()->load(['lead', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user']),
+            'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ], 201);
     }
 
@@ -76,7 +80,7 @@ class QuotationApiController extends Controller
     {
         $this->authorize('update', $quotation);
 
-        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated());
+        $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
         $submitted = false;
         if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote->fresh())) {
             $this->quotationService->submitForApproval($quote, $request->user());
@@ -86,7 +90,7 @@ class QuotationApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => $submitted ? "Quotation {$quote->quote_number} saved and submitted for approval." : "Quotation {$quote->quote_number} saved.",
-            'quotation' => $quote->fresh()->load(['lead', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user']),
+            'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ]);
     }
 
@@ -96,7 +100,132 @@ class QuotationApiController extends Controller
 
         return response()->json([
             'success' => true,
-            'quotation' => $quotation->load(['lead', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user']),
+            'quotation' => $quotation->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
+        ]);
+    }
+
+    public function builderMeta(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Quotation::class);
+
+        $user = $request->user();
+        $lead = null;
+        if ($request->filled('lead_id')) {
+            $lead = Lead::accessibleBy($user)
+                ->with(['branch', 'assignedEngineer'])
+                ->findOrFail($request->integer('lead_id'));
+        }
+
+        $branchId = $lead?->branch_id ?? ($user->all_branches ? null : $user->branch_id);
+        $engineers = User::where('role_name', 'engineer')
+            ->when($branchId, fn ($q) => $q->where(fn ($sq) => $sq->where('branch_id', $branchId)->orWhereNull('branch_id')))
+            ->orderBy('name')
+            ->get(['id', 'name', 'phone']);
+
+        $departmentLabels = [
+            'construction' => 'Construction',
+            'interior' => 'Interior & Fit-Out',
+            'renovation' => 'Renovation',
+            'mep' => 'MEP Works',
+        ];
+
+        $standardScopes = [
+            'construction' => "1. Mobilization, site preparation, and statutory safety approvals.\n2. Execution of civil and structural concrete works as per approved drawings.\n3. Blockwork, thermal insulation, and cement plaster finishes.\n4. MEP first-fix piping, conduits, and service sleeve coordination.\n5. Testing, compressive cube curing, quality audits, and handover.",
+            'interior' => "1. Detailed dimensional site survey, layout setting-out, and material approvals.\n2. Supply and installation of gypsum partition walls and acoustic ceiling systems.\n3. Premium architectural floor/wall finishes and custom joinery fabrication.\n4. MEP second-fix, recessed LED lighting fixtures, and HVAC diffuser alignment.\n5. Snagging inspection, comprehensive deep cleaning, and project handover.",
+            'renovation' => "1. Protection of existing structures, isolation of utilities, and controlled demolition.\n2. Surface remediation, concrete repairs, and substrate preparation.\n3. Installation of specified architectural finishes, cabinetry, and fixtures.\n4. Modernization and pressure testing of MEP distribution networks.\n5. Safe debris removal to approved municipal sites and final commissioning.",
+            'mep' => "1. Shop drawing review, engineering submittals, and civil defense compliance.\n2. Supply, installation, and pressure testing of HVAC ductwork and refrigerant piping.\n3. Electrical cable containment, distribution boards, wiring, and earthing.\n4. Hot/cold water plumbing networks and gravity drainage system installation.\n5. System balancing, electrical megger testing, hydro-testing, and O&M handover.",
+        ];
+
+        $sectionPresets = [
+            ['title' => 'PRELIMINARIES', 'hint' => 'Mobilization, Tarkhees approvals, Site setup', 'highlight' => true],
+            ['title' => 'SCOPE OF WORK', 'hint' => 'The main works being quoted', 'highlight' => true],
+            ['title' => 'ADDITIONAL WORK', 'hint' => 'Extra works on top of the main scope', 'highlight' => true],
+            ['title' => 'OPTIONAL ITEMS', 'hint' => 'Items the client may choose to add', 'highlight' => true],
+            ['title' => 'DEMOLITION & SITE PREPARATION', 'hint' => 'Dismantling, clearing & waste disposal', 'highlight' => false],
+            ['title' => 'CIVIL & MASONRY WORKS', 'hint' => 'Blockwork, plastering, screed & concrete', 'highlight' => false],
+            ['title' => 'MEP WORKS', 'hint' => 'Electrical, containment & plumbing', 'highlight' => false],
+            ['title' => 'HVAC & AIR CONDITIONING', 'hint' => 'Ducting, FCU, diffuser & insulation', 'highlight' => false],
+            ['title' => 'CEILING & GYPSUM PARTITIONS', 'hint' => 'False ceilings, drywalls, acoustic grid', 'highlight' => false],
+            ['title' => 'JOINERY & CARPENTRY', 'hint' => 'Doors, cabinetry, wall cladding & veneer', 'highlight' => false],
+            ['title' => 'FLOORING & WALL FINISHES', 'hint' => 'Tiles, marble, vinyl & painting', 'highlight' => false],
+            ['title' => 'GLASS & ALUMINIUM WORKS', 'hint' => 'Glass partitions, doors & shop fronts', 'highlight' => false],
+        ];
+
+        $termsCatalog = [
+            'Permits & Site' => [
+                'All Permits & Approvals mentioned will be taken by Rich Mount & all others should be arranged by the Client.',
+                'Electricity, Storage & Water source to be provided by Client.',
+                'Client to provide free access to the site during working hours.',
+                'Authority approvals, permits and NOC fees are excluded unless stated.',
+            ],
+            'Validity & Price' => [
+                'Quotation validity up to 30 days.',
+                'The price mentioned in the proposal is for the whole project. Price may vary in case of part work.',
+                'No Retention to be withheld. All items remain the property of Rich Mount until paid in full.',
+                'Any work outside the quoted scope will be charged as a variation.',
+            ],
+            'Schedule' => [
+                'Commencement: Work starts immediately after getting the confirmation.',
+                'Project Completion Period: Immediately after all approvals and permits.',
+                'Project Completion Period: To be discussed.',
+            ],
+            'Warranty' => [
+                'Warranty: 1 Year Workmanship & Material Warranty.',
+                'Warranty does not cover misuse, accidental damage or normal wear and tear.',
+            ],
+        ];
+
+        $paymentTermsCatalog = [
+            'Payment arrangement' => [
+                '100% Advance before starting the work.',
+                '50% Advance against security cheque and balance after completion of work.',
+                '50% Advance and balance after completion of work.',
+                '30 Days after completion of work.',
+                '50% Advance, 40% progressive against delivery and installation, 10% upon handover.',
+            ],
+            'Invoicing' => [
+                'All invoices will be charged 5% VAT as per UAE law.',
+                'Payment Cheque or Bank Payee to: RICH MOUNT CONTRACTING & INTERIORS L.L.C.',
+            ],
+        ];
+
+        return response()->json([
+            'success' => true,
+            'types' => Quotation::TYPES,
+            'units' => QuotationLineItem::UNITS,
+            'validity_options' => [15, 30, 45, 60, 90],
+            'output_modes' => [
+                ['value' => 'tax', 'label' => 'Quote with Total + Tax (5%)'],
+                ['value' => 'notax', 'label' => 'Quote with Total without Tax'],
+                ['value' => 'tech', 'label' => 'Technical Quote (No Pricing)'],
+            ],
+            'section_presets' => $sectionPresets,
+            'catalog' => config('quotation_catalog', []),
+            'department_labels' => $departmentLabels,
+            'standard_scopes' => $standardScopes,
+            'default_terms' => Quotation::DEFAULT_TERMS,
+            'default_payment_terms' => Quotation::DEFAULT_PAYMENT_TERMS,
+            'terms_catalog' => $termsCatalog,
+            'payment_terms_catalog' => $paymentTermsCatalog,
+            'engineers' => $engineers,
+            'templates' => QuotationTemplate::orderBy('name')->get(['id', 'kind', 'name', 'body', 'created_by_id']),
+            'contacts' => QuotationContact::orderBy('name')->get(['id', 'name', 'position', 'phone', 'created_by_id']),
+            'can_override_amount' => $user->can('quotes.approve'),
+            'lead' => $lead ? [
+                'id' => $lead->id,
+                'lead_number' => $lead->lead_number,
+                'company_name' => $lead->company_name,
+                'contact_person' => $lead->contact_person,
+                'phone' => $lead->phone,
+                'subject' => $lead->subject,
+                'rfq_number' => $lead->rfq_number,
+                'department' => $lead->department,
+                'department_label' => $lead->departmentLabel(),
+                'branch_name' => $lead->branch?->name,
+                'quote_format' => $lead->branch?->quote_format,
+                'assigned_engineer_name' => $lead->assignedEngineer?->name,
+            ] : null,
+            'defaults' => $lead ? Quotation::defaultsForLead($lead) : null,
         ]);
     }
 

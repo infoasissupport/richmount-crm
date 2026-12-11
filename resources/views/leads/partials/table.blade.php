@@ -102,7 +102,10 @@
                             </button>
                             @endcan
                             @php
-                                $q = $lead->latestQuotation;
+                                // next workflow step, same rules as the prototype's nextStep()
+                                $q = ($lead->latestQuotation && auth()->user()?->can('view', $lead->latestQuotation))
+                                    ? $lead->latestQuotation
+                                    : null;
                                 $project = $lead->projects->first();
 
                                 // data for the Quick view drawer

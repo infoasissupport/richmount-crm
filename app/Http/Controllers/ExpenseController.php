@@ -24,6 +24,19 @@ class ExpenseController extends Controller
     /** Rows per page in the Internal Transfers and Cash in Hand tables. */
     private const TABLE_ROWS_PER_PAGE = 10;
 
+    /**
+     * Status choices for the Internal Transfers filter, keyed by the transfer_status query value.
+     *
+     * @var array<string, string>
+     */
+    public const TRANSFER_STATUS_FILTERS = [
+        'all' => 'All Transfers',
+        'pending' => 'Pending',
+        'receiver_approved' => 'Pending Accountant Verification',
+        'approved' => 'Approved / Received',
+        'rejected' => 'Rejected',
+    ];
+
     public function __construct(
         protected ExpenseService $expenseService,
         protected ReportService $reportService
@@ -39,26 +52,8 @@ class ExpenseController extends Controller
 
         $tab = $request->get('tab', 'all');
 
-        // 1. Expenses Query
-        $expensesQuery = Expense::accessibleBy($user)
-            ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
-            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
-            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
-            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn ($q) => $q->where('status', $tab))
-            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%'.$request->search.'%';
-                $q->where(function ($sq) use ($term) {
-                    $sq->where('expense_number', 'like', $term)
-                        ->orWhere('vendor_name', 'like', $term)
-                        ->orWhere('description', 'like', $term)
-                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', $term));
-                });
-            })
-            ->latest('date')
-            ->latest('id');
-
-        $expenses = $expensesQuery->paginate(15);
+        // 1. Expense History (shown on Finance instead of here for accountants)
+        $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search']));
 
         // 2. Cash in Hand by Engineer (full list for the transfer form and totals; the table pages through it below)
         $engineersQuery = User::where('role_name', 'engineer')
@@ -99,6 +94,7 @@ class ExpenseController extends Controller
         $branches = Branch::active()->get();
         $openProjects = Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])->get();
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+        $vendors = $this->expenseService->vendorOptionsFor($user);
 
         if ($request->wantsJson()) {
             $transfers = $transfersAwaitingMyApproval->concat(
@@ -124,6 +120,17 @@ class ExpenseController extends Controller
         $awaitingIds = $transfersAwaitingMyApproval->pluck('id')->map(fn ($id) => (int) $id);
         $transfers = Transfer::accessibleBy($user)
             ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->when($request->filled('transfer_search'), function ($q) use ($request) {
+                $term = '%'.trim((string) $request->query('transfer_search')).'%';
+                $q->where(fn ($sq) => $sq->where('transfer_number', 'like', $term)
+                    ->orWhere('notes', 'like', $term)
+                    ->orWhereHas('fromUser', fn ($uq) => $uq->where('name', 'like', $term))
+                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term)));
+            })
+            ->when(
+                $request->query('transfer_status', 'all') !== 'all' && array_key_exists((string) $request->query('transfer_status'), self::TRANSFER_STATUS_FILTERS),
+                fn ($q) => $q->where('status', $request->query('transfer_status'))
+            )
             ->when($awaitingIds->isNotEmpty(), fn ($q) => $q->orderByRaw('CASE WHEN id IN ('.$awaitingIds->implode(',').') THEN 0 ELSE 1 END'))
             ->latest('date')
             ->latest('id')
@@ -132,12 +139,20 @@ class ExpenseController extends Controller
             ->fragment('transfersTable');
 
         $engineerBalances = $engineersQuery
+            ->when($request->filled('cash_search'), function ($q) use ($request) {
+                $term = '%'.trim((string) $request->query('cash_search')).'%';
+                $q->where(fn ($sq) => $sq->where('name', 'like', $term)->orWhere('zoho_petty_cash_account_id', 'like', $term));
+            })
+            ->when($request->filled('cash_branch'), fn ($q) => $q->where('branch_id', $request->query('cash_branch')))
             ->orderBy('name')
             ->paginate(self::TABLE_ROWS_PER_PAGE, ['*'], 'cash_page')
             ->withQueryString()
             ->fragment('cashTable');
 
-        return view('expenses.index', compact(
+        /** Accountants review expense bills on this page instead of on Finance. */
+        $billQueues = $user->isAccountant() ? $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status')) : [];
+
+        return view('expenses.index', $billQueues + compact(
             'expenses',
             'engineers',
             'engineerBalances',
@@ -149,6 +164,7 @@ class ExpenseController extends Controller
             'branches',
             'openProjects',
             'vehicles',
+            'vendors',
             'tab'
         ));
     }

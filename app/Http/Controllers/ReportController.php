@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
+use App\Models\Expense;
 use App\Models\Project;
+use App\Models\Transfer;
 use App\Models\User;
 use App\Services\ReportService;
 use Dompdf\Dompdf;
@@ -23,8 +26,16 @@ class ReportController extends Controller
     public function index(Request $request): View|JsonResponse
     {
         $user = $request->user();
-        if (!$user->can('reports.view') && !$user->isSuperAdmin() && !$user->isAccountant()) {
+        if (! $user->can('reports.view') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized access to reports.');
+        }
+
+        if ($user->isEstimation()) {
+            return $this->estimationReport($request, $user);
+        }
+
+        if ($user->isEngineer()) {
+            return $this->engineerReport($request, $user);
         }
 
         $reportType = $request->get('type', 'profitability');
@@ -41,7 +52,7 @@ class ReportController extends Controller
         $data = match ($reportType) {
             'profitability' => $this->reportService->projectProfitability($filters),
             'vat' => $this->reportService->vatSummary(),
-            'cash' => User::where('role_name', 'engineer')->get()->map(fn($e) => $this->reportService->engineerCashLedger($e)),
+            'cash' => User::where('role_name', 'engineer')->get()->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
             default => $this->reportService->projectProfitability($filters),
         };
 
@@ -54,13 +65,13 @@ class ReportController extends Controller
         }
 
         $projectOptions = Project::orderBy('project_number')->get();
-        $branchOptions = \App\Models\Branch::orderBy('name')->get();
+        $branchOptions = Branch::orderBy('name')->get();
         $projectRows = $reportType === 'profitability'
             ? $this->paginateReportRows($data, $request, 'projects_page')
             : null;
         if ($reportType === 'cash') {
             $data = $data->map(function (array $ledger) use ($request): array {
-                $pageName = 'cash_page_' . $ledger['engineer']->id;
+                $pageName = 'cash_page_'.$ledger['engineer']->id;
                 $ledger['history'] = $this->paginateReportRows($ledger['history'], $request, $pageName);
 
                 return $ledger;
@@ -70,12 +81,126 @@ class ReportController extends Controller
         return view('reports.index', compact('reportType', 'data', 'filters', 'projectOptions', 'branchOptions', 'projectRows'));
     }
 
+    /**
+     * Estimation users' report: their leads and quotations, and only their own petty cash.
+     * Project profit, VAT and other users' ledgers are not part of it.
+     */
+    private function estimationReport(Request $request, User $user): View|JsonResponse
+    {
+        $reportType = $request->get('type') === 'cash' ? 'cash' : 'leads';
+        $filters = [
+            'search' => $request->get('search'),
+            'date_from' => $request->get('date_from'),
+            'date_to' => $request->get('date_to'),
+        ];
+        $leadView = in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all';
+
+        if ($reportType === 'cash') {
+            $ledger = $this->reportService->engineerCashLedger($user);
+            unset($ledger['engineer']);
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'report_type' => 'cash', 'data' => $ledger]);
+            }
+
+            // newest first; each row keeps the running balance worked out oldest-first
+            $ledger['history'] = $this->paginateReportRows(array_reverse($ledger['history']), $request, 'cash_page', 15);
+
+            return view('reports.estimation', compact('reportType', 'filters', 'leadView', 'ledger'));
+        }
+
+        $counts = $this->reportService->estimationLeadCounts($user, $filters);
+        $leads = $this->reportService
+            ->applyEstimationLeadView($this->reportService->estimationLeadsQuery($user, $filters), $leadView)
+            ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
+            ->orderByDesc('lead_date')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'report_type' => 'leads', 'counts' => $counts, 'leads' => $leads]);
+        }
+
+        return view('reports.estimation', compact('reportType', 'filters', 'leadView', 'counts', 'leads'));
+    }
+
+    /**
+     * Project engineers' report: their own work figures, cash book and recorded spend only.
+     * Project profit, VAT and other users' figures are not part of it.
+     */
+    private function engineerReport(Request $request, User $user): View|JsonResponse
+    {
+        $reportType = in_array($request->get('type'), ['cashbook', 'spend'], true) ? $request->get('type') : 'work';
+
+        if ($reportType === 'cashbook') {
+            $ledger = $this->reportService->engineerCashLedger($user);
+            unset($ledger['engineer']);
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'report_type' => 'cashbook', 'data' => $ledger]);
+            }
+
+            // newest first; each row keeps the running balance worked out oldest-first
+            $ledger['history'] = $this->paginateReportRows(array_reverse($ledger['history']), $request, 'cash_page', 15);
+
+            return view('reports.engineer', compact('reportType', 'ledger'));
+        }
+
+        if ($reportType === 'spend') {
+            $spend = $this->reportService->engineerSpendByProject($user);
+            $expenses = Expense::where('user_id', $user->id)
+                ->where('status', '!=', 'rejected')
+                ->with(['project', 'companyCard'])
+                ->latest('date')
+                ->latest('id')
+                ->paginate(15, ['*'], 'spend_page')
+                ->withQueryString();
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'report_type' => 'spend', 'data' => $spend, 'expenses' => $expenses]);
+            }
+
+            return view('reports.engineer', compact('reportType', 'spend', 'expenses'));
+        }
+
+        $counts = $this->reportService->engineerWorkCounts($user);
+        $pendingToQuote = $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+            ->orderByDesc('lead_date')
+            ->paginate(10, ['*'], 'quote_page')
+            ->withQueryString()
+            ->fragment('pendingQuote');
+        $pendingTransfers = Transfer::pendingInvolving($user)
+            ->with(['fromUser', 'toUser'])
+            ->latest('date')
+            ->latest('id')
+            ->paginate(10, ['*'], 'transfer_page')
+            ->withQueryString()
+            ->fragment('pendingTransfers');
+        $rejectedExpenses = Expense::where('user_id', $user->id)
+            ->where('status', 'rejected')
+            ->with('project')
+            ->latest('date')
+            ->latest('id')
+            ->paginate(10, ['*'], 'rejected_page')
+            ->withQueryString()
+            ->fragment('rejectedExpenses');
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'report_type' => 'work', 'counts' => $counts]);
+        }
+
+        return view('reports.engineer', compact('reportType', 'counts', 'pendingToQuote', 'pendingTransfers', 'rejectedExpenses'));
+    }
+
     public function project(Project $project, Request $request): View|JsonResponse
     {
         $user = $request->user();
-        if (!$user->can('reports.view') && !$user->isSuperAdmin() && !$user->isAccountant()) {
+        if (! $user->can('reports.view') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized access to reports.');
         }
+        // project financials (profit, invoices, VAT) are not shown to estimation or project engineers
+        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized access to reports.');
 
         $detail = $this->reportService->projectFinancialDetail($project);
 
@@ -118,9 +243,11 @@ class ReportController extends Controller
     public function export(Request $request): Response
     {
         $user = $request->user();
-        if (!$user->can('reports.export') && !$user->isSuperAdmin() && !$user->isAccountant()) {
+        if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
+        // these exports are project financials, which estimation and project engineers do not see
+        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized to export reports.');
 
         $reportType = $request->get('type', 'profitability');
         $filters = [
@@ -139,21 +266,24 @@ class ReportController extends Controller
             foreach ($rows as $r) {
                 $csv .= "\"{$r['project_number']}\",\"{$r['name']}\",\"{$r['client']}\",\"{$r['branch']}\",\"{$r['status']}\",{$r['contract_value']},{$r['total_invoiced']},{$r['total_received']},{$r['total_expenses']},{$r['outstanding_amount']},{$r['net_profit']},{$r['profit_margin']}\n";
             }
+
             return response($csv, 200, [
                 'Content-Type' => 'text/csv; charset=UTF-8',
                 'Content-Disposition' => 'attachment; filename="Project_Financial_Report.csv"',
             ]);
         }
 
-        return response("Report type not supported for CSV export", 400);
+        return response('Report type not supported for CSV export', 400);
     }
 
     public function pdf(Request $request): Response
     {
         $user = $request->user();
-        if (!$user->can('reports.export') && !$user->isSuperAdmin() && !$user->isAccountant()) {
+        if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
+        // these exports are project financials, which estimation and project engineers do not see
+        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized to export reports.');
 
         $reportType = $request->get('type', 'profitability');
         $filters = [
@@ -173,7 +303,7 @@ class ReportController extends Controller
             'filters' => $filters,
         ])->render();
 
-        $options = new Options();
+        $options = new Options;
         $options->set('defaultFont', 'DejaVu Sans');
         $options->set('isHtml5ParserEnabled', true);
         $dompdf = new Dompdf($options);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Expense;
 
+use App\Support\ExpenseCategory;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -16,14 +17,32 @@ class StoreExpenseRequest extends FormRequest
     {
         return [
             'project_id' => ['nullable', 'exists:projects,id'],
+            // fuel is always for a vehicle; parking goes to a project or a vehicle, never both
             'vehicle_id' => [
-                'exclude_unless:category,fuel',
-                'required',
+                'exclude_unless:category,'.ExpenseCategory::Fuel->value.','.ExpenseCategory::Parking->value,
+                'required_if:category,'.ExpenseCategory::Fuel->value,
+                'required_without:project_id',
+                'nullable',
+                Rule::when($this->input('category') === ExpenseCategory::Parking->value, ['prohibits:project_id']),
                 Rule::exists('vehicles', 'id')->where('is_active', true),
             ],
+            'wages_party' => ['exclude_unless:category,'.ExpenseCategory::Wages->value, 'required', 'string', 'max:150'],
             'branch_id' => ['nullable', 'exists:branches,id'],
-            'category' => ['required', 'string', 'in:materials,transport,labor,meals,tools,fuel,permits,miscellaneous'],
-            'vendor_name' => ['nullable', 'string', 'max:150'],
+            'category' => ['required', 'string', Rule::enum(ExpenseCategory::class)],
+            // Accounts pick the vendor from the vendor list, or add a new one; other users type it in
+            'vendor_id' => [
+                Rule::prohibitedIf(fn () => ! $this->canUseVendorList() || $this->boolean('create_vendor')),
+                'nullable',
+                'integer',
+                Rule::exists('vendors', 'id'),
+            ],
+            'create_vendor' => [Rule::prohibitedIf(fn () => ! $this->canUseVendorList()), 'nullable', 'boolean'],
+            'vendor_name' => [
+                'nullable',
+                'string',
+                'max:150',
+                Rule::when($this->boolean('create_vendor'), ['required', Rule::unique('vendors', 'name')]),
+            ],
             'vendor_trn' => ['nullable', 'string', 'max:50'],
             'vendor_address' => ['nullable', 'string', 'max:500'],
             'bill_number' => ['nullable', 'string', 'max:100'],
@@ -44,5 +63,30 @@ class StoreExpenseRequest extends FormRequest
             'ocr_data' => ['nullable', 'string', 'max:20000'],
             'description' => ['nullable', 'string', 'max:1000'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'vehicle_id.required_if' => 'Select the vehicle for this fuel expense.',
+            'vehicle_id.required_without' => 'Select a project or a vehicle for this expense.',
+            'vehicle_id.prohibits' => 'Parking is charged to a project or a vehicle, not both.',
+            'wages_party.required' => 'Enter the party name for these wages.',
+            'vendor_name.required' => "Enter the new vendor's name.",
+            'vendor_name.unique' => 'This vendor is already in the vendor list. Select it from the list instead.',
+            'vendor_id.prohibited' => 'Only Accounts can link an expense to the vendor list.',
+            'create_vendor.prohibited' => 'Only Accounts can add vendors to the vendor list.',
+        ];
+    }
+
+    /**
+     * Expense approvers (Accounts) work with the vendor list; everyone else types the vendor in.
+     */
+    protected function canUseVendorList(): bool
+    {
+        return (bool) $this->user()?->can('expenses.approve');
     }
 }

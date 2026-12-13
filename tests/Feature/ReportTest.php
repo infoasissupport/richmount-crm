@@ -71,8 +71,7 @@ class ReportTest extends TestCase
         $response->assertOk();
         $response->assertSee('11 projects');
         $response->assertSee('projects_page=2', false);
-        $response->assertViewHas('projectRows', fn ($projectRows) =>
-            $projectRows->total() === 11
+        $response->assertViewHas('projectRows', fn ($projectRows) => $projectRows->total() === 11
             && $projectRows->currentPage() === 2
             && $projectRows->count() === 1
         );
@@ -89,7 +88,7 @@ class ReportTest extends TestCase
                 'expense_number' => sprintf('EXP-CASH-PAGE-%02d', $index),
                 'branch_id' => $branch->id,
                 'user_id' => $engineer->id,
-                'category' => 'materials',
+                'category' => 'purchase',
                 'vendor_name' => 'Cash Pagination Supplier',
                 'date' => now()->subDays($index),
                 'type' => 'cash',
@@ -102,7 +101,7 @@ class ReportTest extends TestCase
             ]);
         }
 
-        $pageName = 'cash_page_' . $engineer->id;
+        $pageName = 'cash_page_'.$engineer->id;
         $this->actingAs($accountant);
 
         $response = $this->get(route('reports.index', [
@@ -111,7 +110,7 @@ class ReportTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertSee($pageName . '=2', false);
+        $response->assertSee($pageName.'=2', false);
         $response->assertViewHas('data', function ($ledgers) use ($engineer): bool {
             $ledger = $ledgers->first(fn (array $ledger): bool => $ledger['engineer']->id === $engineer->id);
 
@@ -165,7 +164,7 @@ class ReportTest extends TestCase
             'project_id' => $project->id,
             'branch_id' => $branch->id,
             'user_id' => $user->id,
-            'category' => 'materials',
+            'category' => 'purchase',
             'vendor_name' => 'BuildMart',
             'date' => now()->subDays(2),
             'type' => 'cash',
@@ -229,7 +228,7 @@ class ReportTest extends TestCase
                 'project_id' => $project->id,
                 'branch_id' => $branch->id,
                 'user_id' => $user->id,
-                'category' => 'materials',
+                'category' => 'purchase',
                 'vendor_name' => 'Pagination Supplier',
                 'date' => now()->subDays($index),
                 'type' => 'cash',

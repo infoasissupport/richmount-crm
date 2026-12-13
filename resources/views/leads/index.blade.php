@@ -73,7 +73,7 @@
             </div>
         </header>
 
-        @include('leads.partials.table', ['leads' => $leads, 'emptyText' => 'No leads found in this view.'])
+        @include('leads.partials.table', ['leads' => $leads, 'emptyText' => 'No leads found in this view.', 'nameHeader' => 'Client Name'])
 
         @if($leads->total() > 0)
             {{ $leads->withQueryString()->links() }}

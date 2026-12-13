@@ -32,6 +32,7 @@
 
 {{-- Global Toast Notifications --}}
 @include('partials.toasts')
+@include('partials.confirm-modal')
 
 {{-- Standard Icon Sprite & Global Scripts --}}
 <script src="{{ asset('js/icons.js') }}"></script>

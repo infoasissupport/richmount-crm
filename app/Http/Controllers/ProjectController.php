@@ -5,13 +5,16 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Project\CompleteWorkRequest;
 use App\Http\Requests\Project\RecordClientPoRequest;
 use App\Http\Requests\Project\StoreProjectRequest;
+use App\Jobs\SyncProjectToZohoJob;
 use App\Models\Branch;
 use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\AuditService;
+use App\Services\ExpenseService;
 use App\Services\ProjectService;
+use App\Services\ZohoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +22,10 @@ use Illuminate\View\View;
 
 class ProjectController extends Controller
 {
-    public function __construct(protected ProjectService $projectService) {}
+    public function __construct(
+        protected ProjectService $projectService,
+        protected ExpenseService $expenseService
+    ) {}
 
     /**
      * Display a listing of projects and activation board.
@@ -266,6 +272,7 @@ class ProjectController extends Controller
             ->with(['lineItems', 'payments'])
             ->paginate(10, ['*'], 'project_invoices_page');
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+        $vendors = $this->expenseService->vendorOptionsFor($request->user());
 
         return view('projects.show', compact(
             'project',
@@ -274,6 +281,7 @@ class ProjectController extends Controller
             'projectExpenses',
             'projectInvoices',
             'vehicles',
+            'vendors',
             'expenseSearch',
             'expenseStatus'
         ));
@@ -288,7 +296,7 @@ class ProjectController extends Controller
 
         $this->projectService->updateStatus($project, 'open', null, $request->user());
 
-        \App\Services\ZohoService::dispatchEntitySync(\App\Jobs\SyncProjectToZohoJob::class, $project);
+        ZohoService::dispatchEntitySync(SyncProjectToZohoJob::class, $project);
 
         if ($request->wantsJson()) {
             return response()->json([

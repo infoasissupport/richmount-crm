@@ -522,7 +522,7 @@
                                 <b>{{ $exp->user->name }}</b>
                                 <div class="px-sub">{{ $exp->user->role_label }}</div>
                             </td>
-                            <td class="px-cat">{{ ucfirst(str_replace('_', ' ', $exp->category)) }}</td>
+                            <td class="px-cat">{{ $exp->categoryLabel() }}</td>
                             <td class="px-vendor">
                                 <strong>{{ $exp->vendor_name }}</strong>
                                 @if($exp->description)<div class="px-sub">{{ $exp->description }}</div>@endif

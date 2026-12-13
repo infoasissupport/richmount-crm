@@ -1,7 +1,7 @@
 {{--
     Lead list table shared by the dashboard (Recent Leads) and Lead Management, same columns and cells as the prototype.
-    Needs: $leads (paginator, eager-load assignedEngineer, branch, latestQuotation, projects).
-    Optional: $emptyText. Include leads.partials.row-tools once on the page for the ⋮ menu, Quick view and edit buttons.
+    Needs: $leads (paginator, eager-load assignedEngineer, createdBy, branch, latestQuotation, projects).
+    Optional: $emptyText, $nameHeader (name column heading, default "Lead Name"). Include leads.partials.row-tools once on the page for the ⋮ menu, Quick view and edit buttons.
 --}}
 <div class="table-wrap recent-wrap">
     <table class="table" id="recentTable">
@@ -9,9 +9,9 @@
             <tr>
                 <th>Sl No</th>
                 <th>Lead No</th>
-                <th>Lead Name</th>
-                <th>Company</th>
+                <th>{{ $nameHeader ?? 'Lead Name' }}</th>
                 <th>Assigned To</th>
+                <th>Recorded By</th>
                 <th>Source</th>
                 <th>Status</th>
                 <th>
@@ -49,12 +49,6 @@
                             </span>
                         </span>
                     </td>
-                    <td class="rl-field rl-company" data-label="Company" title="{{ $lead->company_name }}">
-                        <span class="cell-text">
-                            {{ $lead->company_name ?: '—' }}
-                            <small>{{ $lead->departmentLabel() }}</small>
-                        </span>
-                    </td>
                     <td class="rl-field rl-eng" data-label="Assigned To">
                         @if($lead->assignedEngineer)
                             <span class="cell-who">
@@ -66,6 +60,19 @@
                             </span>
                         @else
                             <span style="color: var(--muted); font-size: 11px;">Unassigned</span>
+                        @endif
+                    </td>
+                    <td class="rl-field rl-recorded" data-label="Recorded By">
+                        @if($lead->createdBy)
+                            <span class="cell-who">
+                                <span class="avatar sm av-{{ $avTone($lead->createdBy->name) }}" aria-hidden="true">{{ $initials($lead->createdBy->name) }}</span>
+                                <span class="cell-text">
+                                    {{ $lead->createdBy->name }}
+                                    <small>{{ $lead->created_at?->format('d M Y, h:i A') }}</small>
+                                </span>
+                            </span>
+                        @else
+                            <span style="color: var(--muted); font-size: 11px;">—</span>
                         @endif
                     </td>
                     <td class="rl-field rl-src" data-label="Source">

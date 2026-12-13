@@ -85,7 +85,7 @@
                                     </button>
 
                                     @if($b->users_count == 0)
-                                    <form action="{{ route('branches.destroy', $b) }}" method="POST" style="display:inline;" onsubmit="return confirm('Delete branch {{ $b->name }}?');">
+                                    <form action="{{ route('branches.destroy', $b) }}" method="POST" style="display:inline;" data-confirm="Branch {{ $b->name }} will be deleted." data-confirm-title="Delete branch?" data-confirm-ok="Delete" data-confirm-tone="danger">
                                         @csrf
                                         @method('DELETE')
                                         <button class="act delete" type="submit" title="Delete">

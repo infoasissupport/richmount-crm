@@ -220,6 +220,11 @@ class LeadTest extends TestCase
         $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
         $this->actingAs($aliKhan);
 
+        $this->assertFalse($aliKhan->can('leads.edit'));
+
+        \Spatie\Permission\Models\Role::findByName('engineer', 'web')->givePermissionTo('leads.edit');
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
         $ownBranchLead = Lead::where('branch_id', $aliKhan->branch_id)->first();
         $otherBranchLead = Lead::where('branch_id', '!=', $aliKhan->branch_id)->first();
         $this->assertNotNull($ownBranchLead);

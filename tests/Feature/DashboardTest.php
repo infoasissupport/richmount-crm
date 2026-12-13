@@ -122,7 +122,7 @@ class DashboardTest extends TestCase
         $resStatus->assertOk();
     }
 
-    public function test_engineer_recent_leads_show_edit_button_like_super_admin(): void
+    public function test_engineer_recent_leads_do_not_show_edit_button(): void
     {
         $engineer = User::where('email', 'ali.khan@richmount.ae')->first();
         $this->actingAs($engineer);
@@ -130,7 +130,7 @@ class DashboardTest extends TestCase
         $response = $this->get('/?period=all');
         $response->assertOk();
         $response->assertSee('class="lead-row', false);
-        $response->assertSee('class="act edit"', false);
+        $response->assertDontSee('class="act edit"', false);
     }
 
     public function test_dashboard_pipeline_structure(): void

@@ -25,12 +25,18 @@
         </button>
         @endcan
 
-        @can('quotes.create')
-        <a class="btn btn-primary" href="{{ route('quotations.builder', ['lead' => $lead->id]) }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-            Create Quotation
+        @if(auth()->user()->can('quotes.create') && ! auth()->user()->isEstimation())
+        @php
+            $existingDraftQuote = $lead->quotations
+                ->where('status', 'draft')
+                ->sortByDesc('id')
+                ->first(fn ($q) => auth()->user()->can('view', $q));
+        @endphp
+        <a class="btn btn-primary" href="{{ $existingDraftQuote ? route('quotations.builder', ['id' => $existingDraftQuote->id]) : route('quotations.builder', ['lead' => $lead->id]) }}">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $existingDraftQuote ? 'edit' : 'file-plus' }}"/></svg>
+            {{ $existingDraftQuote ? 'Open Draft Quotation' : 'Create Quotation' }}
         </a>
-        @endcan
+        @endif
     </div>
 </section>
 

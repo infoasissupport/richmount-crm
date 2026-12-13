@@ -22,7 +22,7 @@
         <div class="drawer-foot">
             <a class="btn btn-primary" data-f="quote" hidden>
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-                Create Quotation
+                <span data-f="quoteLabel">Create Quotation</span>
             </a>
             <a class="btn btn-ghost" data-f="open">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
@@ -81,6 +81,8 @@
         if (qBtn) {
             qBtn.hidden = !d.createQuoteUrl;
             if (d.createQuoteUrl) qBtn.href = d.createQuoteUrl;
+            const qLabel = f('quoteLabel');
+            if (qLabel) qLabel.textContent = d.createQuoteLabel || 'Create Quotation';
         }
         f('edit').hidden = !d.edit;
         f('edit').onclick = d.edit ? () => { closeLeadDrawer(); openEditLeadModal(d.edit); } : null;

@@ -11,6 +11,37 @@ class StoreLeadRequest extends FormRequest
         return $this->user()?->can('leads.create') ?? false;
     }
 
+    protected function prepareForValidation(): void
+    {
+        static::normalizeDefaults($this, applyMissingDefaults: true);
+    }
+
+    /**
+     * Normalize non-nullable lead columns so blank form inputs (converted to null
+     * by ConvertEmptyStringsToNull) never trigger DB NOT NULL constraint errors.
+     */
+    public static function normalizeDefaults(FormRequest $request, bool $applyMissingDefaults = false): void
+    {
+        $updates = [];
+
+        if ($applyMissingDefaults || $request->exists('estimated_value')) {
+            $val = $request->input('estimated_value');
+            if ($val === null || $val === '') {
+                $updates['estimated_value'] = 0;
+            }
+        }
+
+        foreach (['department' => 'construction', 'source' => 'Website'] as $field => $default) {
+            if (($applyMissingDefaults && ! $request->filled($field)) || ($request->exists($field) && ! $request->filled($field))) {
+                $updates[$field] = $default;
+            }
+        }
+
+        if ($updates !== []) {
+            $request->merge($updates);
+        }
+    }
+
     public function rules(): array
     {
         return [

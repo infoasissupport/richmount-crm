@@ -144,6 +144,16 @@ class QuotationController extends Controller
         } elseif ($request->filled('lead')) {
             $this->authorize('create', Quotation::class);
             $lead = Lead::accessibleBy($user)->with('branch')->findOrFail($request->lead);
+
+            // Reuse an existing draft quotation on this lead instead of starting a duplicate draft
+            $existingDraft = Quotation::accessibleBy($user)
+                ->where('lead_id', $lead->id)
+                ->where('status', 'draft')
+                ->latest('id')
+                ->first();
+            if ($existingDraft) {
+                return redirect()->route('quotations.builder', ['id' => $existingDraft->id]);
+            }
         } else {
             $this->authorize('create', Quotation::class);
             // Find first available lead

@@ -68,7 +68,7 @@ class LeadTest extends TestCase
 
         // Verify Ali can see it initially
         $this->actingAs($aliKhan);
-        $response = $this->get('/leads/'.$lead->id);
+        $response = $this->get('/leads/' . $lead->id);
         $response->assertStatus(200);
 
         // Mark lead stage as 'sent' and status as 'Closed'
@@ -78,7 +78,7 @@ class LeadTest extends TestCase
         ]);
 
         // Engineer should now get 403 Forbidden or not find it in scope
-        $response2 = $this->get('/leads/'.$lead->id);
+        $response2 = $this->get('/leads/' . $lead->id);
         $response2->assertStatus(403);
 
         // Should not be in the leads list
@@ -183,14 +183,14 @@ class LeadTest extends TestCase
         foreach (['xylophone', 'Trade Show', 'Zebulon'] as $term) {
             $this->assertSame([$target->id], Lead::search($term)->pluck('id')->all(), "search: {$term}");
 
-            $this->get('/leads?search='.urlencode($term))
+            $this->get('/leads?search=' . urlencode($term))
                 ->assertOk()
                 ->assertSee($target->lead_number)
                 ->assertDontSee($other->lead_number);
 
             $this->get(route('dashboard', ['period' => 'all', 'search' => $term]))
                 ->assertOk()
-                ->assertViewHas('recentLeads', fn ($leads) => $leads->pluck('id')->all() === [$target->id]);
+                ->assertViewHas('recentLeads', fn($leads) => $leads->pluck('id')->all() === [$target->id]);
         }
     }
 
@@ -215,7 +215,7 @@ class LeadTest extends TestCase
 
         $lead = Lead::first();
 
-        $response = $this->put('/leads/'.$lead->id, [
+        $response = $this->put('/leads/' . $lead->id, [
             'company_name' => $lead->company_name,
             'customer_name' => $lead->customer_name,
             'contact_person' => $lead->contact_person,
@@ -237,26 +237,30 @@ class LeadTest extends TestCase
 
     public function test_branch_restricted_estimator_can_update_lead_in_own_branch_only(): void
     {
-        $estimator = User::where('role_name', 'estimation')->first();
-        $estimator->update(['all_branches' => false]);
-        $this->actingAs($estimator);
+        $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
+        $this->actingAs($aliKhan);
+
+        $this->assertFalse($aliKhan->can('leads.edit'));
+
+        \Spatie\Permission\Models\Role::findByName('engineer', 'web')->givePermissionTo('leads.edit');
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
         $ownBranchLead = Lead::where('branch_id', $estimator->branch_id)->first();
         $otherBranchLead = Lead::where('branch_id', '!=', $estimator->branch_id)->first();
         $this->assertNotNull($ownBranchLead);
         $this->assertNotNull($otherBranchLead);
 
-        $payload = fn (Lead $lead) => [
+        $payload = fn(Lead $lead) => [
             'company_name' => $lead->company_name,
             'subject' => 'Estimator Updated Subject',
             'branch_id' => $lead->branch_id,
         ];
 
-        $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
-        $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Estimator Updated Subject']);
+        $this->put('/leads/' . $ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
+        $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Engineer Updated Subject']);
 
-        $this->put('/leads/'.$otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
-        $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Estimator Updated Subject']);
+        $this->put('/leads/' . $otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
+        $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Engineer Updated Subject']);
     }
 
     public function test_can_assign_engineer_to_lead(): void
@@ -317,12 +321,70 @@ class LeadTest extends TestCase
     public function test_engineer_sees_create_quotation_action_on_lead_detail(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
-        $lead = Lead::where('assigned_engineer_id', $engineer->id)->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')
+            ->where('branch_id', $engineer->branch_id)
+            ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
+
+        $newLead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
 
         $this->actingAs($engineer)
-            ->get(route('leads.show', $lead))
+            ->get(route('leads.show', $newLead))
             ->assertOk()
             ->assertSee('Create Quotation')
-            ->assertSee(route('quotations.builder', ['lead' => $lead->id]), false);
+            ->assertSee(route('quotations.builder', ['lead' => $newLead->id]), false);
+
+        $draftLead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereHas('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
+        $draftQuote = $draftLead->quotations()->where('status', 'draft')->latest('id')->firstOrFail();
+
+        $this->actingAs($engineer)
+            ->get(route('leads.show', $draftLead))
+            ->assertOk()
+            ->assertSee('Open Draft Quotation')
+            ->assertSee(route('quotations.builder', ['id' => $draftQuote->id]), false);
+
+        $estimator->update(['branch_id' => $newLead->branch_id, 'all_branches' => false]);
+        $this->actingAs($estimator)
+            ->get(route('leads.show', $newLead))
+            ->assertOk()
+            ->assertDontSee('Create Quotation');
+    }
+
+    public function test_creating_and_updating_lead_with_blank_email_and_budget_defaults_budget_to_zero(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = \App\Models\Branch::firstOrFail();
+        $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
+
+        $this->actingAs($estimator);
+
+        $this->post('/leads', [
+            'company_name' => 'Malik Builders',
+            'rfq_number' => '27/900',
+            'subject' => 'Home Extension',
+            'contact_person' => 'Malik',
+            'phone' => '8086984607',
+            'email' => '',
+            'estimated_value' => '',
+            'source' => 'Website',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $lead = Lead::where('company_name', 'Malik Builders')->latest('id')->firstOrFail();
+        $this->assertNull($lead->email);
+        $this->assertSame('0.00', number_format((float) $lead->estimated_value, 2, '.', ''));
+
+        $this->put('/leads/'.$lead->id, [
+            'company_name' => 'Malik Builders',
+            'subject' => 'Home Extension Updated',
+            'email' => '',
+            'estimated_value' => '',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $this->assertSame('0.00', number_format((float) $lead->fresh()->estimated_value, 2, '.', ''));
     }
 }

@@ -169,7 +169,7 @@ class DashboardTest extends TestCase
         $resStatus->assertOk();
     }
 
-    public function test_engineer_recent_leads_have_no_edit_button(): void
+    public function test_engineer_recent_leads_do_not_show_edit_button(): void
     {
         $engineer = User::where('email', 'ali.khan@richmount.ae')->first();
         $this->actingAs($engineer);

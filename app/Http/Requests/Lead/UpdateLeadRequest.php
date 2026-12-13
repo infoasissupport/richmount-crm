@@ -13,6 +13,11 @@ class UpdateLeadRequest extends FormRequest
         return $lead !== null && ($this->user()?->can('update', $lead) ?? false);
     }
 
+    protected function prepareForValidation(): void
+    {
+        StoreLeadRequest::normalizeDefaults($this, applyMissingDefaults: false);
+    }
+
     public function rules(): array
     {
         return [

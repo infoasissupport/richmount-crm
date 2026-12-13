@@ -55,13 +55,26 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
     }
   }
 
+  Map<String, dynamic>? _existingDraftQuotation() {
+    final quotations = (_lead?['quotations'] as List? ?? []).whereType<Map>();
+    for (final q in quotations) {
+      if ((q['status'] ?? '').toString() == 'draft') {
+        return Map<String, dynamic>.from(q);
+      }
+    }
+    return null;
+  }
+
   Future<void> _openCreateQuotation() async {
     final lead = _lead;
     if (lead == null) return;
+    final existingDraft = _existingDraftQuotation();
     final created = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => QuotationBuilderScreen(auth: widget.auth, initialLead: lead),
+        builder: (_) => existingDraft != null
+            ? QuotationBuilderScreen(auth: widget.auth, quotationId: asInt(existingDraft['id']))
+            : QuotationBuilderScreen(auth: widget.auth, initialLead: lead),
       ),
     );
     if (created == true) {
@@ -175,8 +188,15 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                           height: 44,
                           child: ElevatedButton.icon(
                             onPressed: _openCreateQuotation,
-                            icon: const Icon(Icons.note_add_outlined, size: 18),
-                            label: const Text('Create Quotation for This Lead'),
+                            icon: Icon(
+                              _existingDraftQuotation() != null ? Icons.edit_note_outlined : Icons.note_add_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _existingDraftQuotation() != null
+                                  ? 'Open Draft Quotation'
+                                  : 'Create Quotation for This Lead',
+                            ),
                           ),
                         ),
                       ],

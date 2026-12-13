@@ -296,6 +296,9 @@ class LeadTest extends TestCase
     public function test_engineer_sees_create_quotation_action_on_lead_detail(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')
+            ->where('branch_id', $engineer->branch_id)
+            ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
         $lead = Lead::where('assigned_engineer_id', $engineer->id)->firstOrFail();
 
         $this->actingAs($engineer)
@@ -303,5 +306,11 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertSee('Create Quotation')
             ->assertSee(route('quotations.builder', ['lead' => $lead->id]), false);
+
+        $estimator->update(['branch_id' => $lead->branch_id, 'all_branches' => false]);
+        $this->actingAs($estimator)
+            ->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertDontSee('Create Quotation');
     }
 }

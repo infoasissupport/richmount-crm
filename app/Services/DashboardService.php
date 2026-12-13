@@ -33,7 +33,9 @@ class DashboardService
             $myLeadsCount = Lead::where('assigned_engineer_id', $user->id)->count();
             $myQuotesCount = Quotation::where('prepared_by_id', $user->id)->count();
             $myProjectsCount = Project::where('assigned_engineer_id', $user->id)->whereIn('status', ['open', 'inprogress'])->count();
-            $myExpensesApproved = Expense::where('user_id', $user->id)->where('status', 'approved')->sum('grand_total');
+            // the engineer's own transfers (sent or received) still waiting for the receiver or Accounts
+            $myPendingTransfersCount = Transfer::pendingInvolving($user)->count();
+            $myRejectedExpensesCount = Expense::where('user_id', $user->id)->where('status', 'rejected')->count();
 
             return [
                 [
@@ -64,22 +66,22 @@ class DashboardService
                     'href' => route('projects.index'),
                 ],
                 [
-                    'key' => 'cash_in_hand',
-                    'label' => 'Cash in Hand',
-                    'value' => 'AED '.number_format($user->cash_balance, 2),
-                    'icon' => 'coins',
-                    'note' => 'Current petty cash float',
+                    'key' => 'transfers_pending',
+                    'label' => 'Transfers Pending',
+                    'value' => number_format($myPendingTransfersCount),
+                    'icon' => 'refresh',
+                    'note' => 'Awaiting receiver or Accounts',
                     'trend' => null,
-                    'href' => route('expenses.index'),
+                    'href' => route('expenses.index').'#transfersTable',
                 ],
                 [
-                    'key' => 'my_expenses',
-                    'label' => 'My Cleared Expenses',
-                    'value' => 'AED '.number_format($myExpensesApproved, 2),
-                    'icon' => 'wallet',
-                    'note' => 'Approved project expenses',
+                    'key' => 'expenses_rejected',
+                    'label' => 'Expense Rejected',
+                    'value' => number_format($myRejectedExpensesCount),
+                    'icon' => 'alert',
+                    'note' => 'To resubmit after fixing',
                     'trend' => null,
-                    'href' => route('expenses.index'),
+                    'href' => route('expenses.index', ['tab' => 'rejected']),
                 ],
             ];
         }
@@ -127,7 +129,7 @@ class DashboardService
                     'icon' => 'wallet',
                     'note' => 'Total approved costs',
                     'trend' => null,
-                    'href' => route('expenses.index'),
+                    'href' => route('finance.index').'#expensesTable',
                 ],
                 [
                     'key' => 'invoiced',
@@ -463,7 +465,7 @@ class DashboardService
     public function getRecentLeads(User $user, array $filters = []): LengthAwarePaginator
     {
         $query = Lead::accessibleBy($user)
-            ->with(['assignedEngineer', 'branch', 'latestQuotation', 'projects']);
+            ->with(['assignedEngineer', 'createdBy', 'branch', 'latestQuotation', 'projects']);
 
         $query->search($filters['search'] ?? null);
 

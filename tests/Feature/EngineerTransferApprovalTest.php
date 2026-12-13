@@ -100,6 +100,41 @@ class EngineerTransferApprovalTest extends TestCase
             ->assertSee('transfers_page=2', false);
     }
 
+    public function test_internal_transfers_can_be_searched_and_filtered_by_status(): void
+    {
+        $pending = Transfer::create([
+            'transfer_number' => 'TRF-FIND-ME',
+            'from_user_id' => $this->sender->id,
+            'to_user_id' => $this->receiver->id,
+            'branch_id' => $this->sender->branch_id,
+            'amount' => 25,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($this->accountant)->get('/expenses?transfer_search=FIND-ME')
+            ->assertOk()
+            ->assertViewHas('transfers', fn ($transfers) => $transfers->total() === 1 && $transfers->first()->is($pending));
+
+        $this->actingAs($this->accountant)->get('/expenses?transfer_status=approved')
+            ->assertOk()
+            ->assertViewHas('transfers', fn ($transfers) => $transfers->isNotEmpty()
+                && $transfers->every(fn ($transfer) => $transfer->status === 'approved'));
+    }
+
+    public function test_cash_in_hand_table_can_be_searched_and_filtered_by_branch(): void
+    {
+        $this->actingAs($this->accountant)->get('/expenses?cash_search=Ramesh')
+            ->assertOk()
+            ->assertViewHas('engineerBalances', fn ($engineers) => $engineers->total() === 1 && $engineers->first()->is($this->receiver));
+
+        $this->actingAs($this->accountant)->get('/expenses?cash_branch='.$this->sender->branch_id)
+            ->assertOk()
+            ->assertViewHas('engineerBalances', fn ($engineers) => $engineers->isNotEmpty()
+                && $engineers->every(fn ($engineer) => $engineer->branch_id === $this->sender->branch_id));
+    }
+
     public function test_receiver_approval_moves_transfer_to_accountant_without_touching_balances(): void
     {
         Notification::fake();

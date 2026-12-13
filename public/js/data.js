@@ -78,7 +78,7 @@
     { name: 'Meera Joseph', role: 'Accountant', branch: 'All Branches', email: 'meera.joseph@richmount.ae' }
   ].concat(engineers.map(e => ({ name: e.name, role: 'Project Engineer', branch: branches.find(b => b.id === e.branchId).name, email: e.email })));
 
-  const sources = ['Website', 'Referral', 'Exhibition', 'Email', 'Phone', 'Social Media'];
+  const sources = ['Gmail', 'Domain Email (Info)', 'Client Portal', 'Phone Call', 'Direct Person', 'Social Media', 'Website'];
   const vendors = ['ACE Hardware', 'Dragon Mart Supplies', 'ENOC Fuel', 'Danube Building Materials', 'Al Masaood Tools',
     'Emirates Steel Trading', 'Union Paints', 'Gulf Electricals', 'City Plumbing Supplies', 'ABC Trading'];
   /* the seed picks from this list — keep it unchanged so the sample data stays the same */

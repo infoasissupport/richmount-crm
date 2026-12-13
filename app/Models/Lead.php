@@ -169,6 +169,14 @@ class Lead extends Model
         return $this->hasMany(LeadActivity::class)->latest();
     }
 
+    /**
+     * Notes and comments added by the project engineer, newest first.
+     */
+    public function comments(): HasMany
+    {
+        return $this->hasMany(LeadComment::class)->latest()->latest('id');
+    }
+
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
@@ -267,11 +275,13 @@ class Lead extends Model
     public function sourceStyle(): array
     {
         return match ($this->source) {
-            'Email' => ['mail', 'red'],
-            'Website' => ['globe', 'blue'],
+            'Gmail', 'Email' => ['mail', 'red'],
+            'Domain Email (Info)' => ['mail', 'pink'],
+            'Client Portal' => ['briefcase', 'green'],
+            'Phone Call', 'Phone' => ['phone', 'amber'],
+            'Direct Person', 'Referral' => ['user', 'green'],
             'Social Media' => ['share', 'purple'],
-            'Referral' => ['users', 'green'],
-            'Phone' => ['phone', 'amber'],
+            'Website' => ['globe', 'blue'],
             'Exhibition' => ['award', 'pink'],
             default => ['info', 'gray'],
         };

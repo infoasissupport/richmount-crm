@@ -205,7 +205,7 @@
                                         @elseif($q->status === 'sent')
                                             @can('quotes.award')
                                             <div class="pop-div"></div>
-                                            <form action="{{ route('quotations.award', $q) }}" method="POST" onsubmit="return confirm('Mark quotation {{ $q->quote_number }} as Awarded?');">
+                                            <form action="{{ route('quotations.award', $q) }}" method="POST" data-confirm="Quotation {{ $q->quote_number }} will be marked as Awarded." data-confirm-title="Mark as awarded?" data-confirm-ok="Mark Awarded" data-confirm-tone="success" data-confirm-icon="award">
                                                 @csrf
                                                 <button type="submit" class="pop-item" role="menuitem">
                                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-award"/></svg>
@@ -223,7 +223,7 @@
                                             @else
                                                 @can('projects.create')
                                                 <div class="pop-div"></div>
-                                                <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" onsubmit="return confirm('Create a project from quotation {{ $q->quote_number }}?');">
+                                                <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" data-confirm="A new project will be created from quotation {{ $q->quote_number }}." data-confirm-title="Create project?" data-confirm-ok="Create Project" data-confirm-icon="briefcase">
                                                     @csrf
                                                     <button type="submit" class="pop-item" role="menuitem">
                                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>

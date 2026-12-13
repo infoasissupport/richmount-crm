@@ -90,12 +90,13 @@
                         <span class="field-label">Source <span style="color: var(--primary);">*</span></span>
                         <span class="select-wrap">
                             <select name="source" id="leadSourceSelect" required>
-                                <option value="Website">Website</option>
-                                <option value="Referral">Referral</option>
-                                <option value="Exhibition">Exhibition</option>
-                                <option value="Email">Email</option>
-                                <option value="Phone">Phone</option>
+                                <option value="Gmail">Gmail</option>
+                                <option value="Domain Email (Info)">Domain Email (Info)</option>
+                                <option value="Client Portal">Client Portal</option>
+                                <option value="Phone Call">Phone Call</option>
+                                <option value="Direct Person">Direct Person</option>
                                 <option value="Social Media">Social Media</option>
+                                <option value="Website">Website</option>
                             </select>
                         </span>
                     </label>
@@ -197,7 +198,15 @@
         document.getElementById('leadBranchField').hidden = true;
         filterEngineersByBranch(String(lead.branch_id || ''));
         document.getElementById('leadEngineerSelect').value = lead.assigned_engineer_id || '';
-        document.getElementById('leadSourceSelect').value = lead.source || 'Website';
+        const sourceSelect = document.getElementById('leadSourceSelect');
+        sourceSelect.querySelectorAll('option[data-legacy]').forEach(o => o.remove());
+        if (lead.source && ![...sourceSelect.options].some(o => o.value === lead.source)) {
+            // Older leads may carry a retired source; keep it selectable so editing doesn't silently change it
+            const legacy = new Option(lead.source, lead.source);
+            legacy.dataset.legacy = '1';
+            sourceSelect.add(legacy);
+        }
+        sourceSelect.value = lead.source || 'Website';
         document.getElementById('leadBudgetInput').value = Number(lead.estimated_value) > 0 ? lead.estimated_value : '';
         document.getElementById('leadDateInput').value = lead.lead_date ? String(lead.lead_date).substring(0, 10) : '{{ date('Y-m-d') }}';
         document.getElementById('leadNotesInput').value = lead.notes || '';

@@ -57,8 +57,8 @@
     return `<span class="avatar sm av-${AV_TONES[h % AV_TONES.length]}" aria-hidden="true">${esc(initials(name))}</span>`;
   };
   const SOURCE = {
-    'Email': ['mail', 'red'], 'Website': ['globe', 'blue'], 'Social Media': ['share', 'purple'],
-    'Referral': ['users', 'green'], 'Phone': ['phone', 'amber'], 'Exhibition': ['award', 'pink']
+    'Gmail': ['mail', 'red'], 'Domain Email (Info)': ['mail', 'pink'], 'Client Portal': ['briefcase', 'green'],
+    'Phone Call': ['phone', 'amber'], 'Direct Person': ['user', 'green'], 'Social Media': ['share', 'purple'], 'Website': ['globe', 'blue']
   };
   const sourcePill = src => { const m = SOURCE[src] || ['info', 'gray']; return `<span class="pill pill-${m[1]} src-pill">${icon(m[0])}${esc(src)}</span>`; };
   const debounce = (fn, ms) => { let t; return function () { const a = arguments; clearTimeout(t); t = setTimeout(() => fn.apply(null, a), ms); }; };

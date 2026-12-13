@@ -27,7 +27,52 @@ class FinanceApprovalTest extends TestCase
 
         $response = $this->get('/finance');
         $response->assertOk();
-        $response->assertViewHas(['pendingExpenses', 'pendingTransfers', 'kpis']);
+        $response->assertViewHas(['pendingTransfers', 'kpis']);
+        $response->assertViewMissing('pendingExpenses');
+        $response->assertDontSee('id="pendingExpensesTable"', false);
+    }
+
+    public function test_accountant_reviews_expense_bills_but_not_expense_history_on_the_expenses_page(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+
+        $this->actingAs($accountant)->get('/expenses')
+            ->assertOk()
+            ->assertViewHas(['pendingExpenses', 'awaitingVerificationExpenses', 'verifiedExpenses'])
+            ->assertSee('id="pendingExpensesTable"', false)
+            ->assertDontSee('id="expensesTable"', false);
+    }
+
+    public function test_accountant_sees_expense_history_on_finance_with_search(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        [$wanted, $other] = Expense::orderBy('id')->take(2)->get()->all();
+
+        $this->actingAs($accountant)->get('/finance')
+            ->assertOk()
+            ->assertSee('id="expensesTable"', false)
+            ->assertViewHas('expenses', fn ($expenses) => $expenses->total() === Expense::count());
+
+        $this->actingAs($accountant)->get('/finance?search='.$wanted->expense_number)
+            ->assertOk()
+            ->assertViewHas('expenses', fn ($expenses) => $expenses->contains($wanted) && ! $expenses->contains($other));
+    }
+
+    public function test_super_admin_reviews_bills_on_finance_and_expense_history_on_expenses(): void
+    {
+        $admin = User::where('role_name', 'super_admin')->first();
+
+        $this->actingAs($admin)->get('/finance')
+            ->assertOk()
+            ->assertViewHas('pendingExpenses')
+            ->assertSee('id="pendingExpensesTable"', false)
+            ->assertDontSee('id="expensesTable"', false);
+
+        $this->actingAs($admin)->get('/expenses')
+            ->assertOk()
+            ->assertViewMissing('pendingExpenses')
+            ->assertDontSee('id="pendingExpensesTable"', false)
+            ->assertSee('id="expensesTable"', false);
     }
 
     public function test_accountant_can_approve_cash_expense_and_debit_engineer_cash(): void
@@ -156,7 +201,7 @@ class FinanceApprovalTest extends TestCase
         $expense = Expense::where('status', 'pending')->first();
         $this->post(route('finance.expenses.reject', $expense), ['reason' => 'Duplicate bill.']);
 
-        $this->get('/finance')->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense));
+        $this->get('/expenses')->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense));
 
         $this->post(route('finance.expenses.verify', $expense))->assertRedirect();
 
@@ -164,9 +209,80 @@ class FinanceApprovalTest extends TestCase
         $this->assertEquals($accountant->id, $expense->verified_by_id);
         $this->assertNotNull($expense->verified_at);
 
-        $this->get('/finance')
+        $this->get('/expenses')
             ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => ! $bills->contains($expense))
             ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->contains($expense));
+    }
+
+    public function test_approve_with_bill_in_hand_moves_it_straight_to_bills_received(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = Expense::where('status', 'pending')->first();
+
+        $this->actingAs($accountant)
+            ->post(route('finance.expenses.approve', $expense), ['verify_bill' => 1])
+            ->assertRedirect()
+            ->assertSessionHas('toast_success', "Expense {$expense->expense_number} approved & bill received.");
+
+        $expense->refresh();
+        $this->assertEquals('approved', $expense->status);
+        $this->assertEquals($accountant->id, $expense->verified_by_id);
+
+        $this->get('/expenses')
+            ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => ! $bills->contains($expense))
+            ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->contains($expense));
+    }
+
+    public function test_confirm_with_late_bill_leaves_it_awaiting_bills(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = Expense::where('status', 'pending')->first();
+
+        $this->actingAs($accountant)->post(route('finance.expenses.approve', $expense))->assertRedirect();
+
+        $this->assertNull($expense->refresh()->verified_at);
+    }
+
+    public function test_approving_bill_awaiting_physical_copy_moves_it_to_bills_received(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = Expense::where('status', 'pending')->first();
+        $this->actingAs($accountant)->post(route('finance.expenses.approve', $expense));
+
+        $this->get('/expenses')->assertSee('data-confirm-title="Approve expense?"', false);
+
+        $this->post(route('finance.expenses.verify', $expense))
+            ->assertRedirect()
+            ->assertSessionHas('toast_success', "Expense {$expense->expense_number} approved & bill received.");
+
+        $this->get('/expenses')
+            ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => ! $bills->contains($expense))
+            ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->contains($expense));
+    }
+
+    public function test_expense_bills_search_narrows_every_tab(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        [$wanted, $other] = Expense::where('status', 'pending')->orderBy('id')->take(2)->get()->all();
+
+        $this->actingAs($accountant)->get('/expenses?bill_search='.$wanted->expense_number)
+            ->assertOk()
+            ->assertViewHas('pendingExpenses', fn ($bills) => $bills->contains($wanted) && ! $bills->contains($other))
+            ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->isEmpty())
+            ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->isEmpty());
+    }
+
+    public function test_expense_bills_status_filter_narrows_every_tab(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $expense = Expense::where('status', 'pending')->first();
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), ['reason' => 'Duplicate bill.']);
+
+        $this->get('/expenses?bill_status=rejected')
+            ->assertOk()
+            ->assertViewHas('pendingExpenses', fn ($bills) => $bills->isEmpty())
+            ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense)
+                && $bills->every(fn ($bill) => $bill->status === 'rejected'));
     }
 
     public function test_pending_or_already_confirmed_bills_cannot_be_confirmed(): void

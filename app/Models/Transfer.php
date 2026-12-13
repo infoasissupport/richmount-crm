@@ -68,6 +68,15 @@ class Transfer extends Model
     }
 
     /**
+     * The user's own transfers (sent or received) still waiting for the receiver or Accounts.
+     */
+    public function scopePendingInvolving(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id))
+            ->whereIn('status', ['pending', self::STATUS_RECEIVER_APPROVED]);
+    }
+
+    /**
      * Transfers between two different engineers: the receiving engineer approves these, not Accounts.
      */
     public function scopeEngineerToEngineer(Builder $query): Builder

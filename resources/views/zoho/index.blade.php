@@ -17,7 +17,7 @@
     <div class="page-actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
         @can('zoho.sync')
             @if($status['connected'] && !$status['is_mock'] && $status['has_oauth_connection'])
-                <form action="{{ route('zoho.disconnect') }}" method="POST" style="display:inline;" onsubmit="return confirm('Disconnect Zoho Books OAuth token?')">
+                <form action="{{ route('zoho.disconnect') }}" method="POST" style="display:inline;" data-confirm="The Zoho Books connection token will be removed. Syncing stops until you connect again." data-confirm-title="Disconnect Zoho Books?" data-confirm-ok="Disconnect" data-confirm-tone="danger">
                     @csrf
                     <button class="btn btn-ghost" type="submit">
                         Disconnect

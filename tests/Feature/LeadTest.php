@@ -330,7 +330,8 @@ class LeadTest extends TestCase
         $this->actingAs($estimator)
             ->get(route('leads.show', $newLead))
             ->assertOk()
-            ->assertDontSee('Create Quotation');
+            ->assertSee('Create Quotation')
+            ->assertSee(route('quotations.builder', ['lead' => $newLead->id]), false);
     }
 
     public function test_creating_and_updating_lead_with_blank_email_and_budget_defaults_budget_to_zero(): void

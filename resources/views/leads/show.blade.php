@@ -25,7 +25,7 @@
         </button>
         @endcan
 
-        @if(auth()->user()->can('quotes.create') && ! auth()->user()->isEstimation())
+        @can('quotes.create')
         @php
             $existingDraftQuote = $lead->quotations
                 ->where('status', 'draft')
@@ -36,7 +36,7 @@
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $existingDraftQuote ? 'edit' : 'file-plus' }}"/></svg>
             {{ $existingDraftQuote ? 'Open Draft Quotation' : 'Create Quotation' }}
         </a>
-        @endif
+        @endcan
     </div>
 </section>
 

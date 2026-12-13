@@ -42,6 +42,7 @@ class QuotationController extends Controller
         $tab = $request->get('tab', 'all');
 
         $query = Quotation::accessibleBy($user)
+            ->withoutEngineerDraftsFor($user)
             ->with(['lead.assignedEngineer', 'branch', 'preparedBy', 'project'])
             ->when($tab === 'awaiting_project', fn ($q) => $q->where('status', 'awarded')->whereDoesntHave('project'))
             ->when($tab !== 'all' && $tab !== 'awaiting_project', fn ($q) => $q->where('status', $tab))
@@ -88,7 +89,7 @@ class QuotationController extends Controller
             return response()->stream($callback, 200, $headers);
         }
 
-        $baseKpiQuery = Quotation::accessibleBy($user);
+        $baseKpiQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
         $kpis = [
             'total' => (clone $baseKpiQuery)->count(),
             'drafts' => (clone $baseKpiQuery)->where('status', 'draft')->count(),
@@ -97,7 +98,7 @@ class QuotationController extends Controller
         ];
 
         // status dropdown counts match the table: all accessible quotations
-        $latestQuery = Quotation::accessibleBy($user);
+        $latestQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
         $tabCounts = [
             'all' => (clone $latestQuery)->count(),
             'draft' => (clone $latestQuery)->where('status', 'draft')->count(),

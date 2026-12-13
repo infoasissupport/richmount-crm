@@ -151,17 +151,9 @@ class Quotation extends Model
         }
 
         if ($user->isEstimation()) {
-            if (! $user->all_branches) {
-                $query->where('branch_id', $user->branch_id);
-            }
-
-            // Estimation handles submitted/approved/sent/awarded work and their own drafts,
-            // not drafts still being prepared by project engineers.
-            return $query->where(function ($q) use ($user) {
-                $q->where('status', '!=', 'draft')
-                    ->orWhere('prepared_by_id', $user->id)
-                    ->orWhereDoesntHave('preparedBy', fn ($pq) => $pq->where('role_name', 'engineer'));
-            });
+            return $user->all_branches
+                ? $query
+                : $query->where('branch_id', $user->branch_id);
         }
 
         if ($user->isEngineer()) {
@@ -172,6 +164,23 @@ class Quotation extends Model
         }
 
         return $query->whereRaw('1 = 0');
+    }
+
+    /**
+     * Hide project engineers' draft quotations from Estimation quotation listings while
+     * keeping them reachable from the linked lead, activity timeline, and builder.
+     */
+    public function scopeWithoutEngineerDraftsFor(Builder $query, User $user): Builder
+    {
+        if (! $user->isEstimation()) {
+            return $query;
+        }
+
+        return $query->where(function ($q) use ($user) {
+            $q->where('status', '!=', 'draft')
+                ->orWhere('prepared_by_id', $user->id)
+                ->orWhereDoesntHave('preparedBy', fn ($pq) => $pq->where('role_name', 'engineer'));
+        });
     }
 
     /**

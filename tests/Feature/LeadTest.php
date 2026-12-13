@@ -304,17 +304,31 @@ class LeadTest extends TestCase
         $estimator = User::where('role_name', 'estimation')
             ->where('branch_id', $engineer->branch_id)
             ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
-        $lead = Lead::where('assigned_engineer_id', $engineer->id)->firstOrFail();
+
+        $newLead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
 
         $this->actingAs($engineer)
-            ->get(route('leads.show', $lead))
+            ->get(route('leads.show', $newLead))
             ->assertOk()
             ->assertSee('Create Quotation')
-            ->assertSee(route('quotations.builder', ['lead' => $lead->id]), false);
+            ->assertSee(route('quotations.builder', ['lead' => $newLead->id]), false);
 
-        $estimator->update(['branch_id' => $lead->branch_id, 'all_branches' => false]);
+        $draftLead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereHas('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
+        $draftQuote = $draftLead->quotations()->where('status', 'draft')->latest('id')->firstOrFail();
+
+        $this->actingAs($engineer)
+            ->get(route('leads.show', $draftLead))
+            ->assertOk()
+            ->assertSee('Open Draft Quotation')
+            ->assertSee(route('quotations.builder', ['id' => $draftQuote->id]), false);
+
+        $estimator->update(['branch_id' => $newLead->branch_id, 'all_branches' => false]);
         $this->actingAs($estimator)
-            ->get(route('leads.show', $lead))
+            ->get(route('leads.show', $newLead))
             ->assertOk()
             ->assertDontSee('Create Quotation');
     }

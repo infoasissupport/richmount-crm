@@ -119,7 +119,12 @@
                                     'stage' => $lead->stage,
                                     'url' => route('leads.show', $lead),
                                     'edit' => auth()->user()->can('leads.edit') ? $editLead : null,
-                                    'createQuoteUrl' => (auth()->user()->can('quotes.create') && ! auth()->user()->isEstimation()) ? route('quotations.builder', ['lead' => $lead->id]) : null,
+                                    'createQuoteUrl' => (auth()->user()->can('quotes.create') && ! auth()->user()->isEstimation())
+                                        ? ($q && $q->status === 'draft'
+                                            ? route('quotations.builder', ['id' => $q->id])
+                                            : route('quotations.builder', ['lead' => $lead->id]))
+                                        : null,
+                                    'createQuoteLabel' => ($q && $q->status === 'draft') ? 'Open Draft Quotation' : 'Create Quotation',
                                     'rows' => array_values(array_filter([
                                         ['Lead No', $lead->lead_number],
                                         ['Company', $lead->company_name ?: '—'],

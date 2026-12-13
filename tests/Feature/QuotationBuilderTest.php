@@ -31,7 +31,9 @@ class QuotationBuilderTest extends TestCase
 
     private function engineerLead(User $engineer): Lead
     {
-        return Lead::where('assigned_engineer_id', $engineer->id)->firstOrFail();
+        return Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
     }
 
     public function test_new_quotation_builder_prefills_client_and_contact_details_from_the_lead(): void

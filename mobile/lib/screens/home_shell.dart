@@ -97,9 +97,17 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openCreateQuoteFromLead(Map<String, dynamic> lead) {
+    final latest = lead['latest_quotation'];
+    final draftId = (latest is Map && (latest['status'] ?? '').toString() == 'draft')
+        ? asInt(latest['id'])
+        : 0;
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => QuotationBuilderScreen(auth: widget.auth, initialLead: lead)),
+      MaterialPageRoute(
+        builder: (_) => draftId > 0
+            ? QuotationBuilderScreen(auth: widget.auth, quotationId: draftId)
+            : QuotationBuilderScreen(auth: widget.auth, initialLead: lead),
+      ),
     );
   }
 

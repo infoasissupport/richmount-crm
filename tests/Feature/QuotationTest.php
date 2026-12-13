@@ -59,7 +59,9 @@ class QuotationTest extends TestCase
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $lead = Lead::where('assigned_engineer_id', $engineer->id)->first();
+        $lead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->first();
         $this->assertNotNull($lead);
 
         $response = $this->get('/quotations/builder?lead='.$lead->id);
@@ -67,6 +69,20 @@ class QuotationTest extends TestCase
         $response->assertSee($lead->lead_number);
         $response->assertSee($lead->company_name);
         $response->assertDontSee('Lead Status');
+    }
+
+    public function test_builder_with_lead_redirects_to_existing_draft_quotation(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->actingAs($engineer);
+
+        $lead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereHas('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
+        $draft = $lead->quotations()->where('status', 'draft')->latest('id')->firstOrFail();
+
+        $this->get('/quotations/builder?lead='.$lead->id)
+            ->assertRedirect(route('quotations.builder', ['id' => $draft->id]));
     }
 
     public function test_pending_quotation_builder_renders_request_revision_modal(): void

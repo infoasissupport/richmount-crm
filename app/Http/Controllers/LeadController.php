@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Lead\AssignEngineerRequest;
+use App\Http\Requests\Lead\StoreLeadCommentRequest;
 use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
 use App\Models\Branch;
@@ -28,8 +29,8 @@ class LeadController extends Controller
         $user = $request->user();
 
         $query = Lead::accessibleBy($user)
-            ->with(['branch', 'assignedEngineer', 'latestQuotation.preparedBy', 'projects'])
-            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
+            ->with(['branch', 'assignedEngineer', 'createdBy', 'latestQuotation.preparedBy', 'projects'])
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $status = strtolower($request->status);
                 if (in_array($status, ['revision req.', 'revision req', 'revision required', 'rejected'], true)) {
@@ -194,6 +195,7 @@ class LeadController extends Controller
                 : $q->with('preparedBy'),
             'attachments',
             'activities.user',
+            'comments.user',
         ]);
         $engineers = User::where('role_name', 'engineer')->with('branch')->get();
         $branches = Branch::active()->get();
@@ -272,6 +274,25 @@ class LeadController extends Controller
             && ($return === $root || str_starts_with($return, $root.'/') || str_starts_with($return, $root.'?'));
 
         return $sameApp ? redirect()->to($return) : redirect()->route('leads.show', $lead);
+    }
+
+    /**
+     * Add a note or comment to the lead (project engineer); shown to everyone who can open the lead.
+     */
+    public function storeComment(StoreLeadCommentRequest $request, Lead $lead): RedirectResponse
+    {
+        $lead->comments()->create([
+            'user_id' => $request->user()->id,
+            'body' => $request->validated('body'),
+        ]);
+
+        $lead->activities()->create([
+            'user_id' => $request->user()->id,
+            'kind' => 'comment',
+            'text' => "Comment added by {$request->user()->name}",
+        ]);
+
+        return redirect()->to(route('leads.show', $lead).'#leadComments')->with('toast_success', 'Comment added.');
     }
 
     /**

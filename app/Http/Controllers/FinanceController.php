@@ -37,19 +37,12 @@ class FinanceController extends Controller
             abort(403, 'Unauthorized access to Finance Approval Center.');
         }
 
-        // 1. Pending Expense Approvals
-        $pendingExpensesQuery = Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
-            ->where('status', 'pending')
-            ->latest('date');
-
-        // 1b. Decided bills waiting for Accounts to confirm, and the most recently confirmed ones
-        $awaitingVerificationQuery = Expense::with(['project', 'branch', 'user', 'approvedBy'])
-            ->awaitingVerification()
-            ->latest('approved_at');
-
-        $verifiedExpensesQuery = Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
-            ->verified()
-            ->latest('verified_at');
+        // 1. Expense bills: pending approval, awaiting confirmation, confirmed
+        [
+            'pending' => $pendingExpensesQuery,
+            'awaiting' => $awaitingVerificationQuery,
+            'confirmed' => $verifiedExpensesQuery,
+        ] = $this->expenseService->billQueueQueries();
 
         // 2. Transfers waiting for Accounts: company-float transfers to approve, and engineer-to-engineer
         //    transfers the receiver has accepted, to verify. Engineer-to-engineer transfers still with
@@ -72,6 +65,7 @@ class FinanceController extends Controller
         // Options for the Edit Expense popup
         $openProjects = Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])->get();
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+        $vendors = $this->expenseService->vendorOptionsFor($user);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -88,24 +82,24 @@ class FinanceController extends Controller
         }
 
         // Card lists on the page: each paginates on its own page parameter and jumps back to its section
-        $pendingExpenses = $pendingExpensesQuery
-            ->paginate(self::CARDS_PER_PAGE, ['*'], 'pending_page')->withQueryString()->fragment('pendingExpensesTable');
-        $awaitingVerificationExpenses = $awaitingVerificationQuery
-            ->paginate(self::CARDS_PER_PAGE, ['*'], 'awaiting_page')->withQueryString()->fragment('pendingExpensesTable');
-        $verifiedExpenses = $verifiedExpensesQuery
-            ->paginate(self::CARDS_PER_PAGE, ['*'], 'confirmed_page')->withQueryString()->fragment('pendingExpensesTable');
+        // accountants work the Expense Bills on the Expenses page instead
+        // Accountants approve bills on the Expenses page and keep the expense history here instead.
+        $accountantSections = $user->isAccountant()
+            ? [
+                'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search'])),
+                'tab' => $request->get('tab', 'all'),
+            ]
+            : $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status'));
         $pendingTransfers = $pendingTransfersQuery
             ->paginate(self::CARDS_PER_PAGE, ['*'], 'transfers_page')->withQueryString()->fragment('pendingTransfersTable');
 
-        return view('finance.index', compact(
-            'pendingExpenses',
-            'awaitingVerificationExpenses',
-            'verifiedExpenses',
+        return view('finance.index', $accountantSections + compact(
             'pendingTransfers',
             'kpis',
             'branches',
             'openProjects',
-            'vehicles'
+            'vehicles',
+            'vendors'
         ));
     }
 
@@ -118,11 +112,21 @@ class FinanceController extends Controller
 
         $this->expenseService->approveExpense($expense, $request->user());
 
-        if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Expense {$expense->expense_number} approved."]);
+        // "Approve" on a pending bill: the physical bill is in hand and correct, so verify it in the same step.
+        // "Confirm & Verify" (no verify_bill) approves only; the bill then waits in Confirmed (Awaiting Bills).
+        if ($request->boolean('verify_bill')) {
+            $this->authorize('verify', $expense->refresh());
+            $this->expenseService->verifyExpense($expense, $request->user());
+            $message = "Expense {$expense->expense_number} approved & bill received.";
+        } else {
+            $message = "Expense {$expense->expense_number} confirmed, awaiting physical bill.";
         }
 
-        return redirect()->back()->with('toast_success', "Expense {$expense->expense_number} approved & cleared.");
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => $message]);
+        }
+
+        return redirect()->back()->with('toast_success', $message);
     }
 
     /**
@@ -172,10 +176,12 @@ class FinanceController extends Controller
         $this->expenseService->verifyExpense($expense, $request->user());
 
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Bill {$expense->expense_number} confirmed."]);
+            return response()->json(['success' => true, 'message' => $expense->status === 'approved' ? "Expense {$expense->expense_number} approved & bill received." : "Rejected bill {$expense->expense_number} closed."]);
         }
 
-        return redirect()->back()->with('toast_success', "Bill {$expense->expense_number} confirmed & verified.");
+        return redirect()->back()->with('toast_success', $expense->status === 'approved'
+            ? "Expense {$expense->expense_number} approved & bill received."
+            : "Rejected bill {$expense->expense_number} closed.");
     }
 
     /**

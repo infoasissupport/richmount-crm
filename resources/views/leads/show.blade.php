@@ -104,11 +104,15 @@
                 <h2>
                     Contact &amp; Documents
                 </h2>
+                <button class="btn btn-ghost btn-sm print-hide" type="button" onclick="openLeadPrintModal()" data-tip="Print lead summary" aria-haspopup="dialog" aria-controls="leadPrintModal">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-printer"/></svg>
+                    Print
+                </button>
             </header>
             <dl class="kv" id="contactKv">
                 <dt>Contact Person</dt><dd>{{ $lead->contact_person ?: '—' }}</dd>
-                <dt>Phone</dt><dd><a href="tel:{{ $lead->phone }}">{{ $lead->phone ?: '—' }}</a></dd>
-                <dt>Email</dt><dd><a href="mailto:{{ $lead->email }}">{{ $lead->email ?: '—' }}</a></dd>
+                <dt>Phone</dt><dd>{{ $lead->phone ?: '—' }}</dd>
+                <dt>Email</dt><dd class="no-caps">{{ $lead->email ?: '—' }}</dd>
             </dl>
 
             <div class="dr-section" >
@@ -249,6 +253,9 @@
         @include('leads.partials.activity-timeline')
     </div>
     @endunless
+
+    {{-- engineer notes & comments, at the bottom for everyone who can open the lead --}}
+    @include('leads.partials.comments')
 </div>
 
 {{-- Edit Lead: the same popup as Lead Management and the dashboard --}}
@@ -257,6 +264,73 @@
 @endcan
 
 @include('quotations.partials.preview-modal')
+
+{{-- Print lead summary: the popup previews the data, Print confirms and prints #leadPrintSheet --}}
+@php
+    $leadPrintRows = [
+        'Client Name' => $lead->customer_name ?: $lead->company_name,
+        'RFQ Number' => $lead->rfq_number,
+        'Project Name' => $lead->subject,
+        'Contact Person' => $lead->contact_person,
+        'Phone Number' => $lead->phone,
+    ];
+    $leadPrintNotes = trim((string) $lead->notes) ?: 'No additional notes provided.';
+@endphp
+<div class="modal-wrap" id="leadPrintModal" style="display: none;" onclick="if(event.target === this) closeLeadPrintModal()">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="leadPrintTitle">
+        <div class="modal-head">
+            <div>
+                <h3 id="leadPrintTitle">Print Lead</h3>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeLeadPrintModal()" aria-label="Close">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <div class="modal-body">
+            <dl class="kv lead-print-kv">
+                @foreach($leadPrintRows as $label => $value)
+                    <dt>{{ $label }}</dt><dd>{{ $value ?: '—' }}</dd>
+                @endforeach
+            </dl>
+            <h5 class="lead-print-h">Notes &amp; Scope Requirements</h5>
+            <p class="lead-print-notes">{{ $leadPrintNotes }}</p>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-ghost" type="button" onclick="closeLeadPrintModal()">Cancel</button>
+            <button class="btn btn-primary" type="button" onclick="printLeadSheet()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-printer"/></svg>
+                Print
+            </button>
+        </div>
+    </div>
+</div>
+{{-- printed in the company document format shared with quotations (letterhead, bordered tables, address band) --}}
+@include('quotations.partials.document-css')
+<style>
+    /* only this page's print sheet: no browser header/footer (title, URL, date), A4 */
+    @media print { @page { size: A4; margin: 0; } }
+</style>
+<div class="print-only lead-print-sheet" id="leadPrintSheet">
+    <div class="qdoc">
+        @include('quotations.partials.document-letterhead')
+
+        <div class="qd-title">LEAD DETAILS</div>
+
+        <table class="qd-box">
+            <tr><th colspan="2">LEAD: {{ $lead->lead_number }} &nbsp;|&nbsp; DATE: {{ $lead->lead_date?->format('d M Y') ?? '—' }}</th></tr>
+            @foreach($leadPrintRows as $label => $value)
+                <tr><td class="k">{{ $label }}:</td><td>{{ $value ?: '—' }}</td></tr>
+            @endforeach
+        </table>
+
+        <table class="qd-box">
+            <tr><th>NOTES &amp; SCOPE REQUIREMENTS:</th></tr>
+            <tr><td class="lead-print-notes-cell"><p>{{ $leadPrintNotes }}</p></td></tr>
+        </table>
+
+        @include('quotations.partials.document-footer')
+    </div>
+</div>
 
 {{-- Assign Engineer Modal --}}
 @can('leads.assign')
@@ -338,5 +412,33 @@
         if (open === 'edit' && typeof openEditLeadModal === 'function') openEditLeadModal(editLeadData);
         if (open === 'assign') openAssignModal();
     });
+
+    function openLeadPrintModal() {
+        const modal = document.getElementById('leadPrintModal');
+        modal.style.display = 'flex';
+        modal.classList.add('open');
+    }
+    function closeLeadPrintModal() {
+        const modal = document.getElementById('leadPrintModal');
+        modal.classList.remove('open');
+        modal.style.display = 'none';
+    }
+
+    /** Confirmed from the popup: prints only the lead print sheet (the print styles hide the rest of the page while body.print-one-card is set). */
+    function printLeadSheet() {
+        closeLeadPrintModal();
+        const card = document.getElementById('leadPrintSheet');
+        // a direct child of <body>, so the print styles can drop everything else (no blank trailing pages)
+        document.body.appendChild(card);
+        card.classList.add('print-target');
+        document.body.classList.add('print-one-card');
+        const cleanUp = () => {
+            card.classList.remove('print-target');
+            document.body.classList.remove('print-one-card');
+            window.removeEventListener('afterprint', cleanUp);
+        };
+        window.addEventListener('afterprint', cleanUp);
+        window.print();
+    }
 </script>
 @endsection

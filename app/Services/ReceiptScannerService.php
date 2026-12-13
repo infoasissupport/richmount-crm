@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\CompanyCard;
 use App\Models\Vehicle;
+use App\Support\ExpenseCategory;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 
@@ -306,8 +307,12 @@ class ReceiptScannerService
             return 'fuel';
         }
 
+        if (preg_match('/\b(PARKING|MAWAQIF|PARKONIC)\b/i', $text)) {
+            return 'parking';
+        }
+
         if (in_array($vendorBrand, ['salik', 'rta'], true)
-            || preg_match('/\b(PARKING|TOLL|TAXI|UBER|CAREEM|TRANSPORT|DELIVERY|FREIGHT|COURIER)\b/i', $text)) {
+            || preg_match('/\b(TOLL|TAXI|UBER|CAREEM|TRANSPORT|DELIVERY|FREIGHT|COURIER)\b/i', $text)) {
             return 'transport';
         }
 
@@ -317,12 +322,12 @@ class ReceiptScannerService
         }
 
         if (preg_match('/\b(DRILL|GRINDER|SAW|HAMMER|WRENCH|DISC|BLADE|TOOLS?|EQUIPMENT|COMPRESSOR)\b/i', $text)) {
-            return 'tools';
+            return 'asset_purchase';
         }
 
         if (in_array($vendorBrand, ['danube', 'alfuttaim', 'ace', 'hardware'], true)
             || preg_match('/\b(CEMENT|STEEL|GYPSUM|PAINT|PLYWOOD|TIMBER|PIPE|CABLE|WIRE|SAND|AGGREGATE|HARDWARE|BUILDING\s+MATERIAL)\b/i', $text)) {
-            return 'materials';
+            return 'purchase';
         }
 
         if (preg_match('/\b(RESTAURANT|CAFETERIA|CAFE|COFFEE|BAKERY|LUNCH|DINNER|BREAKFAST|MEAL|CATERING|SANDWICH|BIRYANI)\b/i', $text)) {
@@ -330,10 +335,10 @@ class ReceiptScannerService
         }
 
         if (preg_match('/\b(LABOR|LABOUR|WAGES|DAILY\s+WORKER)\b/i', $text)) {
-            return 'labor';
+            return 'wages';
         }
 
-        return 'materials';
+        return 'purchase';
     }
 
     protected function extractDate(string $text): ?string
@@ -440,6 +445,7 @@ class ReceiptScannerService
                 if ($matchedVendor && preg_match('/^\s*(?:TRN|TAX\s+REG|VAT\s+REG|TAX\s+INVOICE)\b/i', $line) && $address) {
                     break;
                 }
+
                 continue;
             }
             if (preg_match($addressHint, $line)) {
@@ -462,7 +468,7 @@ class ReceiptScannerService
     protected function extractLineItems(array $lines): array
     {
         $money = '(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})|\d+\.\d{1,2})';
-        $pattern = '/^(?:\d{1,3}[\s.)]+)?(.{3,}?)\s+(\d{1,6}(?:\.\d{1,3})?)\s+' . $money . '\s+' . $money . '\s+' . $money . '\s+' . $money . '\s*$/';
+        $pattern = '/^(?:\d{1,3}[\s.)]+)?(.{3,}?)\s+(\d{1,6}(?:\.\d{1,3})?)\s+'.$money.'\s+'.$money.'\s+'.$money.'\s+'.$money.'\s*$/';
         $num = fn (string $v) => (float) str_replace(',', '', $v);
 
         $items = [];
@@ -504,10 +510,10 @@ class ReceiptScannerService
     {
         $lpo = null;
         $lpoLabel = '(?:L\.?\s*P\.?\s*O\.?|LOCAL\s+PURCHASE\s+ORDER|PURCHASE\s+ORDER|CUST(?:OMER)?\.?\s*P\.?\s*O\.?(?!\s*BOX)|P\.?\s*O\.?(?!\s*BOX)\s*(?:NO|NUM|NUMBER|REF|#))';
-        if (preg_match('/\b' . $lpoLabel . '[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*[ \t]*([A-Z0-9][A-Z0-9\-\/\.]{0,30})\b/i', $text, $m)
+        if (preg_match('/\b'.$lpoLabel.'[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*[ \t]*([A-Z0-9][A-Z0-9\-\/\.]{0,30})\b/i', $text, $m)
             && preg_match('/\d/', $m[1])) {
             $lpo = rtrim(trim($m[1]), '.');
-        } elseif (preg_match('/\b' . $lpoLabel . '[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*\R[ \t]*(?!(?:TERMS|DATE|INVOICE|JOB|TRN|BILL\s+TO)\b)([A-Z0-9][A-Z0-9\-\/]{0,30})\b/i', $text, $m)
+        } elseif (preg_match('/\b'.$lpoLabel.'[ \t]*(?:NO|NUM|NUMBER|REF|#)?[ \t]*[:.\-#=]*\R[ \t]*(?!(?:TERMS|DATE|INVOICE|JOB|TRN|BILL\s+TO)\b)([A-Z0-9][A-Z0-9\-\/]{0,30})\b/i', $text, $m)
             && preg_match('/\d/', $m[1])) {
             $lpo = trim($m[1]);
         }
@@ -727,7 +733,7 @@ class ReceiptScannerService
                     // Recover OCR missing decimal point on thermal print (e.g. "B21501" -> 215.01 if > 100 and matched elsewhere or 2 decimal places implied)
                     $digits = $m[1];
                     if (strlen($digits) >= 4) {
-                        $implied = (float) (substr($digits, 0, -2) . '.' . substr($digits, -2));
+                        $implied = (float) (substr($digits, 0, -2).'.'.substr($digits, -2));
                         $candidates[] = ['val' => $implied, 'priority' => 1];
                     }
                 }
@@ -902,7 +908,7 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
   "vendor_name": string|null,
   "vendor_trn": string|null,
   "vendor_address": string|null,
-  "category": "materials"|"transport"|"labor"|"meals"|"tools"|"fuel"|"permits"|"miscellaneous",
+  "category": "purchase"|"asset_purchase"|"transport"|"fuel"|"wages"|"meals"|"parking"|"permits"|"other",
   "date": "YYYY-MM-DD"|null,
   "bill_number": string|null,
   "lpo_number": string|null,
@@ -921,6 +927,7 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
 Notes:
 - UAE receipts show dates in DD/MM/YYYY or DD-MM-YYYY; convert to YYYY-MM-DD.
 - "subtotal" must be the pre-VAT amount (excluding 5% VAT). If receipt only prints Total incl. 5% VAT and VAT amount, subtract VAT amount from Total.
+- category: "purchase" = materials / rental bought for a job, "asset_purchase" = tools, equipment or a vehicle, "transport" = delivery, freight, taxi, toll, "meals" = food & refreshment, "parking" = parking fees, "permits" = permit / government fees, "wages" = labour payments, else "other".
 - For fuel receipts (Emarat, ENOC, ADNOC, EPPCO), set category="fuel" and extract vehicle_number (e.g. "87910", "29980") and fuel summary in description.
 - If paid by bank/card/Visa/Mastercard, set type="card" and extract 4-digit card_last_four if visible.
 - "items" lists every product/service row of the invoice table (Description, Qty, Rate, Gross, VAT, Amount Inc. VAT); use [] when the receipt has no item table (e.g. fuel slips).
@@ -1008,7 +1015,7 @@ PROMPT;
             'vendor_name' => $decoded['vendor_name'] ?? null,
             'vendor_trn' => $decoded['vendor_trn'] ?? null,
             'vendor_address' => isset($decoded['vendor_address']) ? mb_substr((string) $decoded['vendor_address'], 0, 500) : null,
-            'category' => $decoded['category'] ?? 'materials',
+            'category' => ExpenseCategory::tryFrom((string) ($decoded['category'] ?? ''))?->value ?? ExpenseCategory::Purchase->value,
             'date' => $decoded['date'] ?? null,
             'bill_number' => $decoded['bill_number'] ?? null,
             'lpo_number' => isset($decoded['lpo_number']) ? (string) $decoded['lpo_number'] : null,
@@ -1063,7 +1070,7 @@ PROMPT;
         if ($mime === 'application/pdf' || $ext === 'pdf') {
             $pdftotext = trim((string) @shell_exec('command -v pdftotext 2>/dev/null'));
             if ($pdftotext !== '') {
-                $cmd = escapeshellcmd($pdftotext) . ' ' . escapeshellarg($path) . ' - 2>/dev/null';
+                $cmd = escapeshellcmd($pdftotext).' '.escapeshellarg($path).' - 2>/dev/null';
                 $out = trim((string) @shell_exec($cmd));
                 if ($out !== '') {
                     return $out;
@@ -1075,7 +1082,7 @@ PROMPT;
 
         $tesseract = trim((string) @shell_exec('command -v tesseract 2>/dev/null'));
         if ($tesseract !== '') {
-            $cmd = escapeshellcmd($tesseract) . ' ' . escapeshellarg($path) . ' stdout --psm 6 2>/dev/null';
+            $cmd = escapeshellcmd($tesseract).' '.escapeshellarg($path).' stdout --psm 6 2>/dev/null';
             $out = trim((string) @shell_exec($cmd));
             if ($out !== '') {
                 return $out;

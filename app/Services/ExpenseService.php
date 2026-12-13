@@ -5,6 +5,11 @@ namespace App\Services;
 use App\Jobs\SyncExpenseToZohoJob;
 use App\Models\Expense;
 use App\Models\User;
+use App\Models\Vendor;
+use App\Support\ExpenseCategory;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -12,6 +17,175 @@ use Illuminate\Validation\ValidationException;
 
 class ExpenseService
 {
+    /**
+     * Expense bill cards shown per page in each Expense Bills tab.
+     */
+    public const BILL_CARDS_PER_PAGE = 3;
+
+    /**
+     * Rows per page in the Expense History table.
+     */
+    public const HISTORY_ROWS_PER_PAGE = 15;
+
+    /**
+     * Values the Expense History filter accepts.
+     */
+    public const HISTORY_TABS = ['all', 'pending', 'approved', 'rejected', 'cash', 'card'];
+
+    /**
+     * Status choices for the Expense Bills filter, keyed by the bill_status query value.
+     *
+     * @var array<string, string>
+     */
+    public const BILL_STATUS_FILTERS = [
+        'all' => 'All Statuses',
+        'pending' => 'Pending',
+        'approved' => 'Approved',
+        'rejected' => 'Rejected',
+    ];
+
+    /**
+     * The Expense History table: expenses the user can see, filtered by tab, branch and search, newest first.
+     *
+     * @param  array{tab?: ?string, branch_id?: mixed, search?: ?string}  $filters
+     */
+    public function expenseHistory(User $user, array $filters = []): LengthAwarePaginator
+    {
+        $tab = $filters['tab'] ?? 'all';
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        return Expense::accessibleBy($user)
+            ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
+            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
+            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected'], true), fn ($q) => $q->where('status', $tab))
+            ->when(filled($filters['branch_id'] ?? null), fn ($q) => $q->where('branch_id', $filters['branch_id']))
+            ->when($search !== '', function ($q) use ($search) {
+                $term = '%'.$search.'%';
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('expense_number', 'like', $term)
+                        ->orWhere('vendor_name', 'like', $term)
+                        ->orWhere('description', 'like', $term)
+                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', $term));
+                });
+            })
+            ->latest('date')
+            ->latest('id')
+            ->paginate(self::HISTORY_ROWS_PER_PAGE)
+            ->withQueryString()
+            ->fragment('expensesTable');
+    }
+
+    /**
+     * The three Expense Bills stages Accounts works through: pending approval → awaiting confirmation → confirmed.
+     *
+     * @return array{pending: Builder, awaiting: Builder, confirmed: Builder}
+     */
+    public function billQueueQueries(): array
+    {
+        return [
+            'pending' => Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
+                ->where('status', 'pending')
+                ->latest('date'),
+            // decided bills waiting for Accounts to confirm, and the most recently confirmed ones
+            'awaiting' => Expense::with(['project', 'branch', 'user', 'approvedBy'])
+                ->awaitingVerification()
+                ->latest('approved_at'),
+            'confirmed' => Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
+                ->verified()
+                ->latest('verified_at'),
+        ];
+    }
+
+    /**
+     * The Expense Bills tabs as pages, each on its own page parameter, jumping back to the section.
+     * A search narrows all three tabs by expense number, vendor, bill number or the engineer's name,
+     * and a status (pending, approved or rejected) narrows them to that status.
+     *
+     * @return array{pendingExpenses: LengthAwarePaginator, awaitingVerificationExpenses: LengthAwarePaginator, verifiedExpenses: LengthAwarePaginator}
+     */
+    public function paginatedBillQueues(?string $search = null, ?string $status = null): array
+    {
+        $queries = $this->billQueueQueries();
+        $search = trim((string) $search);
+        $status = $status !== 'all' && array_key_exists((string) $status, self::BILL_STATUS_FILTERS) ? $status : null;
+        $page = fn (Builder $query, string $pageName) => $query
+            ->when($search !== '', function (Builder $q) use ($search) {
+                $term = '%'.$search.'%';
+                $q->where(fn (Builder $sq) => $sq->where('expense_number', 'like', $term)
+                    ->orWhere('vendor_name', 'like', $term)
+                    ->orWhere('bill_number', 'like', $term)
+                    ->orWhereHas('user', fn (Builder $uq) => $uq->where('name', 'like', $term)));
+            })
+            ->when($status, fn (Builder $q) => $q->where('status', $status))
+            ->paginate(self::BILL_CARDS_PER_PAGE, ['*'], $pageName)
+            ->withQueryString()
+            ->fragment('pendingExpensesTable');
+
+        return [
+            'pendingExpenses' => $page($queries['pending'], 'pending_page'),
+            'awaitingVerificationExpenses' => $page($queries['awaiting'], 'awaiting_page'),
+            'verifiedExpenses' => $page($queries['confirmed'], 'confirmed_page'),
+        ];
+    }
+
+    /**
+     * Vendor-list entries Accounts can pick in the expense form (empty for everyone else).
+     *
+     * @return Collection<int, Vendor>
+     */
+    public function vendorOptionsFor(User $user): Collection
+    {
+        return $user->can('expenses.approve')
+            ? Vendor::orderBy('name')->get(['id', 'name', 'trn', 'address'])
+            : new Collection;
+    }
+
+    /**
+     * The vendor columns for a new or edited expense.
+     * Accounts either link a vendor-list entry (its name, TRN and address are copied and cannot be changed
+     * on the expense), add a new vendor to the list, or leave the typed vendor unlinked.
+     * Anyone else's edit keeps an existing link untouched.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{vendor_id: ?int, vendor_name: ?string, vendor_trn: ?string, vendor_address: ?string}
+     */
+    private function vendorFields(array $data, User $user, ?Expense $expense = null): array
+    {
+        $vendor = null;
+
+        if ($user->can('expenses.approve')) {
+            if (! empty($data['vendor_id'])) {
+                $vendor = Vendor::findOrFail($data['vendor_id']);
+            } elseif (! empty($data['create_vendor'])) {
+                $vendor = Vendor::create([
+                    'name' => trim((string) $data['vendor_name']),
+                    'trn' => $data['vendor_trn'] ?? null,
+                    'address' => $data['vendor_address'] ?? null,
+                    'created_by_id' => $user->id,
+                ]);
+            }
+        } elseif ($expense?->vendor_id) {
+            $vendor = $expense->vendor;
+        }
+
+        if ($vendor) {
+            return [
+                'vendor_id' => $vendor->id,
+                'vendor_name' => $vendor->name,
+                'vendor_trn' => $vendor->trn,
+                'vendor_address' => $vendor->address,
+            ];
+        }
+
+        return [
+            'vendor_id' => null,
+            'vendor_name' => $data['vendor_name'] ?? null,
+            'vendor_trn' => $data['vendor_trn'] ?? null,
+            'vendor_address' => $data['vendor_address'] ?? null,
+        ];
+    }
+
     /**
      * Create new expense.
      */
@@ -39,10 +213,9 @@ class ExpenseService
                 'project_id' => $data['project_id'] ?? null,
                 'branch_id' => $data['branch_id'] ?? $author->branch_id,
                 'user_id' => $data['user_id'] ?? $author->id,
-                'category' => $data['category'] ?? 'materials',
-                'vendor_name' => $data['vendor_name'] ?? null,
-                'vendor_trn' => $data['vendor_trn'] ?? null,
-                'vendor_address' => $data['vendor_address'] ?? null,
+                'category' => $data['category'] ?? ExpenseCategory::Purchase->value,
+                'wages_party' => $data['wages_party'] ?? null,
+                ...$this->vendorFields($data, $author),
                 'bill_number' => $data['bill_number'] ?? null,
                 'lpo_number' => $data['lpo_number'] ?? null,
                 'payment_terms' => $data['payment_terms'] ?? null,
@@ -180,9 +353,8 @@ class ExpenseService
                 'vehicle_id' => $data['vehicle_id'] ?? null,
                 'project_id' => $data['project_id'] ?? null,
                 'category' => $data['category'],
-                'vendor_name' => $data['vendor_name'] ?? null,
-                'vendor_trn' => $data['vendor_trn'] ?? null,
-                'vendor_address' => $data['vendor_address'] ?? null,
+                'wages_party' => $data['wages_party'] ?? null,
+                ...$this->vendorFields($data, $editor, $expense),
                 'bill_number' => $data['bill_number'] ?? null,
                 'lpo_number' => $data['lpo_number'] ?? null,
                 'payment_terms' => $data['payment_terms'] ?? null,

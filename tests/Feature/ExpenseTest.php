@@ -47,7 +47,7 @@ class ExpenseTest extends TestCase
             'vendor_name' => 'Speedy Hardware Deira',
             'date' => now()->toDateString(),
             'type' => 'cash',
-            'category' => 'tools',
+            'category' => 'asset_purchase',
             'subtotal' => 200.00,
             'description' => 'Masonry bits and cutting discs',
         ]);
@@ -190,7 +190,7 @@ class ExpenseTest extends TestCase
     private function makePendingExpense(User $owner): Expense
     {
         return app(ExpenseService::class)->createExpense([
-            'category' => 'materials',
+            'category' => 'purchase',
             'type' => 'card',
             'vendor_name' => 'Original Vendor',
             'subtotal' => 100.00,
@@ -207,7 +207,7 @@ class ExpenseTest extends TestCase
         $this->actingAs($accountant)
             ->from('/finance')
             ->put("/expenses/{$expense->id}", [
-                'category' => 'tools',
+                'category' => 'asset_purchase',
                 'type' => 'cash',
                 'vendor_name' => 'Corrected Vendor',
                 'subtotal' => 200.00,
@@ -218,7 +218,7 @@ class ExpenseTest extends TestCase
 
         $expense->refresh();
         $this->assertSame('Corrected Vendor', $expense->vendor_name);
-        $this->assertSame('tools', $expense->category);
+        $this->assertSame('asset_purchase', $expense->category);
         $this->assertSame('cash', $expense->type);
         $this->assertEquals(10.00, (float) $expense->vat_amount);
         $this->assertEquals(210.00, (float) $expense->grand_total);
@@ -232,7 +232,7 @@ class ExpenseTest extends TestCase
 
         $this->actingAs($engineers[1])
             ->put("/expenses/{$expense->id}", [
-                'category' => 'tools', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
+                'category' => 'asset_purchase', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
             ])
             ->assertForbidden();
     }
@@ -246,26 +246,26 @@ class ExpenseTest extends TestCase
 
         $this->actingAs($accountant)
             ->put("/expenses/{$expense->id}", [
-                'category' => 'tools', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
+                'category' => 'asset_purchase', 'type' => 'cash', 'subtotal' => 1, 'date' => now()->toDateString(),
             ])
             ->assertForbidden();
     }
 
-    public function test_finance_page_renders_pending_rows_as_editable(): void
+    public function test_accountant_expense_bills_render_pending_rows_as_editable(): void
     {
         $engineer = User::where('role_name', 'engineer')->first();
         $accountant = User::where('role_name', 'accountant')->first();
         $expense = $this->makePendingExpense($engineer);
 
         $this->actingAs($accountant)
-            ->get('/finance')
+            ->get('/expenses')
             ->assertOk()
             ->assertSee('onPendingExpenseRowClick', false)
             ->assertSee('Click to edit '.$expense->expense_number, false)
             ->assertSee('id="expenseForm"', false);
     }
 
-    public function test_finance_page_shows_pending_bills_three_cards_per_page(): void
+    public function test_accountant_expense_bills_show_three_pending_cards_per_page(): void
     {
         $engineer = User::where('role_name', 'engineer')->first();
         $project = Project::first();
@@ -277,7 +277,7 @@ class ExpenseTest extends TestCase
                 'vendor_name' => 'Paged Vendor '.$index,
                 'date' => now()->toDateString(),
                 'type' => 'cash',
-                'category' => 'tools',
+                'category' => 'asset_purchase',
                 'subtotal' => 50,
             ])->assertRedirect();
         }
@@ -285,12 +285,12 @@ class ExpenseTest extends TestCase
         $pendingTotal = Expense::where('status', 'pending')->count();
         $accountant = User::where('role_name', 'accountant')->first();
 
-        $this->actingAs($accountant)->get('/finance')
+        $this->actingAs($accountant)->get('/expenses')
             ->assertOk()
             ->assertViewHas('pendingExpenses', fn ($paginator) => $paginator->count() === 3 && $paginator->total() === $pendingTotal)
             ->assertSee('pending_page=2', false);
 
-        $this->actingAs($accountant)->get('/finance?pending_page=2')
+        $this->actingAs($accountant)->get('/expenses?pending_page=2')
             ->assertOk()
             ->assertViewHas('pendingExpenses', fn ($paginator) => $paginator->currentPage() === 2 && $paginator->count() >= 1);
     }
@@ -514,7 +514,7 @@ TXT;
         $this->actingAs($engineer);
 
         $this->post('/expenses', [
-            'category' => 'materials', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_trn' => '100495802900003',
             'bill_number' => 'PLF-5783/2026', 'lpo_number' => '696', 'payment_terms' => '0', 'job_reference' => 'P-5445',
         ])->assertRedirect()->assertSessionHasNoErrors();
@@ -524,7 +524,7 @@ TXT;
         $this->assertSame('696', $expense->editPayload()['lpo_number']);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'materials', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
             'lpo_number' => '700', 'payment_terms' => '30 days', 'job_reference' => '',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -537,7 +537,7 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $this->post('/expenses', [
-            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
+            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
             'subtotal' => '1', // ignored: the lines decide the totals
             'items' => [
                 ['description' => 'PVC Cylindrical Vertical Tank', 'quantity' => '1', 'rate' => '1500'],
@@ -556,7 +556,7 @@ TXT;
 
         // editing replaces the lines; removing them all falls back to the typed amount
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0',
+            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0',
             'items' => [['description' => 'Tank only', 'quantity' => '1', 'rate' => '1500']],
         ])->assertSessionHasNoErrors();
         $expense->refresh();
@@ -564,7 +564,7 @@ TXT;
         $this->assertEquals(1500.00, (float) $expense->grand_total);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05', 'subtotal' => '200',
+            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05', 'subtotal' => '200',
         ])->assertSessionHasNoErrors();
         $expense->refresh();
         $this->assertCount(0, $expense->items);
@@ -576,7 +576,7 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $this->post('/expenses', [
-            'category' => 'materials', 'type' => 'cash', 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21',
             'items' => [['description' => '', 'quantity' => '1', 'rate' => '']],
         ])->assertSessionHasErrors('subtotal');
     }
@@ -595,7 +595,7 @@ TXT;
         $this->assertStringNotContainsString('AL WASL', $address); // the customer's Bill To address is not the vendor's
 
         $this->post('/expenses', [
-            'category' => 'materials', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_address' => $address,
         ])->assertSessionHasNoErrors();
 

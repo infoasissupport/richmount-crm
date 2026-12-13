@@ -27,18 +27,35 @@
                     <div class="field">
                         <label class="label req" for="expCat">Expense Type</label>
                         <select class="select" id="expCat" name="category" required>
-                            <option value="materials">Materials</option>
-                            <option value="transport">Transport / Delivery</option>
-                            <option value="labor">Daily Labor</option>
-                            <option value="meals">Site Meals</option>
-                            <option value="tools">Tools &amp; Equipment</option>
-                            <option value="fuel">Fuel &amp; Petrol</option>
-                            <option value="permits">Municipality &amp; Permits</option>
-                            <option value="miscellaneous">Miscellaneous</option>
+                            @foreach(\App\Support\ExpenseCategory::options() as $categoryValue => $categoryLabel)
+                                <option value="{{ $categoryValue }}">{{ $categoryLabel }}</option>
+                            @endforeach
                         </select>
                     </div>
 
-                    <div class="field">
+                    {{-- Wages: the party's name, so Accounts can post it to the right ledger --}}
+                    <div class="field" id="expWagesPartyField" hidden>
+                        <label class="label req" for="expWagesParty">Party Name</label>
+                        <input class="input" id="expWagesParty" name="wages_party" type="text" maxlength="150" placeholder="Labour supplier / worker name" disabled>
+                        <span class="hint">Helps Accounts post the wages to the correct ledger.</span>
+                    </div>
+
+                    {{-- Parking: charged to a project or a vehicle, exactly one --}}
+                    <div class="field" id="expParkingForField" hidden>
+                        <span class="label req">Charge Parking To</span>
+                        <div class="seg">
+                            <label>
+                                <input id="expParkingForProject" name="parking_for" type="radio" value="project" checked>
+                                <span>Project</span>
+                            </label>
+                            <label>
+                                <input id="expParkingForVehicle" name="parking_for" type="radio" value="vehicle">
+                                <span>Vehicle</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="field" id="expProjectField">
                         <label class="label req" for="expProject">Project</label>
                         <select class="select" id="expProject" name="project_id">
                             @if($projectContext)
@@ -139,6 +156,23 @@
                         <span data-s="4">4. Review</span>
                     </div>
                     <div class="info-box full" id="expOcrNote" hidden></div>
+
+                    @can('expenses.approve')
+                        {{-- Accounts: book the bill to a vendor-list entry (TRN and address then locked), or add a new vendor --}}
+                        <div class="field span-2">
+                            <label class="label" for="expVendorPick">Vendor List</label>
+                            <select class="select" id="expVendorPick" onchange="syncVendorPick(true)">
+                                <option value="">Not linked (keep vendor as entered)</option>
+                                @foreach($vendors ?? [] as $vendorOption)
+                                    <option value="{{ $vendorOption->id }}" data-name="{{ $vendorOption->name }}" data-trn="{{ $vendorOption->trn }}" data-address="{{ $vendorOption->address }}">{{ $vendorOption->name }}{{ $vendorOption->trn ? ' · TRN '.$vendorOption->trn : '' }}</option>
+                                @endforeach
+                                <option value="new">+ Create new vendor</option>
+                            </select>
+                            <input type="hidden" name="vendor_id" id="expVendorId" value="">
+                            <input type="hidden" name="create_vendor" id="expCreateVendor" value="">
+                            <span class="hint" id="expVendorPickHint" aria-live="polite"></span>
+                        </div>
+                    @endcan
 
                     <div class="field">
                         <label class="label" for="expVendor">Vendor</label>
@@ -271,6 +305,46 @@
         receiptNote.innerHTML = isEdit && expense.receipt_url
             ? 'Current receipt: <a href="' + expense.receipt_url + '" target="_blank">view</a>. Upload a file only to replace it.'
             : '';
+        syncVendorPick(false);
+    }
+
+    /**
+     * Vendor List (Accounts): a picked vendor fills name, TRN and address and locks them;
+     * "Create new vendor" leaves them editable and adds the vendor to the list on save.
+     * Without the picker (other users), an expense Accounts already linked shows its vendor locked.
+     */
+    function syncVendorPick(fromUser, linkedVendorId = null) {
+        const pick = document.getElementById('expVendorPick');
+        const fields = ['expVendor', 'expVendorTrn', 'expVendorAddress'].map(id => document.getElementById(id));
+        const [nameInput, trnInput, addressInput] = fields;
+        let locked;
+
+        if (pick) {
+            const option = pick.selectedOptions[0];
+            const value = pick.value;
+            locked = value !== '' && value !== 'new';
+            if (locked) {
+                nameInput.value = option.dataset.name || '';
+                trnInput.value = option.dataset.trn || '';
+                addressInput.value = option.dataset.address || '';
+            } else if (fromUser && pick.dataset.locked === '1') {
+                fields.forEach(el => { el.value = ''; });
+            }
+            document.getElementById('expVendorId').value = locked ? value : '';
+            document.getElementById('expCreateVendor').value = value === 'new' ? '1' : '';
+            nameInput.required = value === 'new';
+            pick.dataset.locked = locked ? '1' : '';
+            document.getElementById('expVendorPickHint').textContent = locked
+                ? 'Name, TRN and address come from the vendor list and cannot be changed here.'
+                : (value === 'new' ? 'This vendor will be added to the vendor list when you save.' : '');
+        } else {
+            locked = !!linkedVendorId;
+        }
+
+        fields.forEach(el => {
+            el.readOnly = locked;
+            el.classList.toggle('is-locked', locked);
+        });
     }
 
     function setSelectValue(select, value, label) {
@@ -292,6 +366,8 @@
         setExpenseFormMode(expense);
 
         document.getElementById('expCat').value = expense.category;
+        document.getElementById('expWagesParty').value = expense.wages_party || '';
+        document.getElementById(expense.category === 'parking' && expense.vehicle_id ? 'expParkingForVehicle' : 'expParkingForProject').checked = true;
         syncFuelVehicleField();
         setSelectValue(document.getElementById('expVehicle'), expense.vehicle_id, expense.vehicle_label);
 
@@ -304,6 +380,13 @@
         document.getElementById('expVendor').value = expense.vendor_name || '';
         document.getElementById('expVendorTrn').value = expense.vendor_trn || '';
         document.getElementById('expVendorAddress').value = expense.vendor_address || '';
+        const vendorPick = document.getElementById('expVendorPick');
+        if (vendorPick) {
+            vendorPick.value = expense.vendor_id && Array.from(vendorPick.options).some(o => o.value === String(expense.vendor_id))
+                ? String(expense.vendor_id)
+                : '';
+        }
+        syncVendorPick(false, expense.vendor_id);
         document.getElementById('expSubtotal').value = expense.subtotal;
         if (document.getElementById('expVatRate') && expense.vat_rate !== undefined && expense.vat_rate !== null) {
             document.getElementById('expVatRate').value = Number(expense.vat_rate) === 0 ? '0' : '0.05';
@@ -372,17 +455,49 @@
     const newCardMessage = document.getElementById('expNewCardMessage');
     const addExpenseCardButton = document.getElementById('addExpenseCardButton');
 
+    const projectField = document.getElementById('expProjectField');
+    const projectSelect = document.getElementById('expProject');
+    const wagesPartyField = document.getElementById('expWagesPartyField');
+    const wagesPartyInput = document.getElementById('expWagesParty');
+    const parkingForField = document.getElementById('expParkingForField');
+
+    /**
+     * Shows the fields the chosen expense type needs: fuel → vehicle; parking → a project or a vehicle (one of them);
+     * wages → the party's name. Kept under its old name because the open / edit / scan code calls it.
+     */
     function syncFuelVehicleField() {
-        const requiresVehicle = expenseCategorySelect.value === 'fuel';
+        const category = expenseCategorySelect.value;
+        const isParking = category === 'parking';
+        const parkingOnVehicle = isParking && document.getElementById('expParkingForVehicle').checked;
+        const requiresVehicle = category === 'fuel' || parkingOnVehicle;
+
         vehicleField.hidden = !requiresVehicle;
         vehicleSelect.disabled = !requiresVehicle;
         vehicleSelect.required = requiresVehicle;
-
         if (!requiresVehicle) {
             vehicleSelect.value = '';
             if (newVehicleField) newVehicleField.hidden = true;
         }
+
+        parkingForField.hidden = !isParking;
+
+        // parking on a vehicle: no project; parking on a project: a real project, not General Overhead
+        projectField.hidden = parkingOnVehicle;
+        projectSelect.disabled = parkingOnVehicle;
+        projectSelect.required = isParking && !parkingOnVehicle;
+        if (parkingOnVehicle) {
+            projectSelect.value = '';
+        }
+
+        const isWages = category === 'wages';
+        wagesPartyField.hidden = !isWages;
+        wagesPartyInput.disabled = !isWages;
+        wagesPartyInput.required = isWages;
     }
+
+    document.querySelectorAll('#expParkingForField input[name="parking_for"]').forEach(function (radio) {
+        radio.addEventListener('change', syncFuelVehicleField);
+    });
 
     function syncCompanyCardField() {
         const isCard = document.querySelector('#expenseModal input[name="type"]:checked')?.value === 'card';
@@ -908,7 +1023,7 @@
             }
         }
 
-        if (data.category === 'fuel' && vehicleSelect) {
+        if ((data.category === 'fuel' || data.category === 'parking') && vehicleSelect && !vehicleField.hidden) {
             if (data.vehicle_id) {
                 vehicleSelect.value = String(data.vehicle_id);
                 if (newVehicleField) newVehicleField.hidden = true;
@@ -951,11 +1066,11 @@
         }
 
         // 3. Vendor & TRN
-        if (data.vendor_name && expVendorInput) {
+        if (data.vendor_name && expVendorInput && !expVendorInput.readOnly) {
             expVendorInput.value = data.vendor_name;
             markFilled(expVendorInput, 'vendor');
         }
-        if (data.vendor_trn && expVendorTrnInput) {
+        if (data.vendor_trn && expVendorTrnInput && !expVendorTrnInput.readOnly) {
             expVendorTrnInput.value = data.vendor_trn;
             markFilled(expVendorTrnInput, 'TRN');
         }
@@ -992,7 +1107,7 @@
             ['job_reference', 'expJobReference', 'job details'],
         ].forEach(function ([key, id, label]) {
             const input = document.getElementById(id);
-            if (data[key] !== null && data[key] !== undefined && String(data[key]).trim() !== '' && input) {
+            if (data[key] !== null && data[key] !== undefined && String(data[key]).trim() !== '' && input && !input.readOnly) {
                 input.value = String(data[key]).trim();
                 markFilled(input, label);
             }

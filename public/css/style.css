@@ -1225,6 +1225,7 @@ body.fp-lock { overflow: hidden; }
 .kv dt, .kv dd { margin: 0; padding: 9px 12px; font-size: 13px; border-bottom: 1px solid var(--line-soft); }
 .kv dt { color: var(--muted); background: #FAFAFB; }
 .kv dd { text-transform: capitalize; color: var(--text); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.kv dd.no-caps { text-transform: none; } /* emails, codes: show as typed */
 .kv dt:nth-last-child(2), .kv dd:last-child { border-bottom: 0; }
 .dr-section { margin-top: 18px; }
 .dr-section h5 { font-size: 13px; margin: 0 0 8px; color: var(--text-2); }
@@ -1626,6 +1627,12 @@ body.compact .content { gap: 12px; }
   #recentTable td.rl-eng .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
   #recentTable td.rl-eng .cell-text small { display: none; }
   #recentTable td.rl-src { grid-area: src; justify-self: end; }
+  /* recorded by sits on the line under the name, where the company used to be */
+  #recentTable td.rl-recorded { grid-area: company; margin-top: -4px; padding-left: 42px; font-size: 12px; color: var(--text-2); }
+  #recentTable td.rl-recorded .avatar { display: none; }
+  #recentTable td.rl-recorded .cell-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #recentTable td.rl-recorded .cell-text::before { content: "Recorded by "; color: var(--muted); }
+  #recentTable td.rl-recorded .cell-text small { display: none; }
   /* date | compact labelled actions */
   /* the action buttons span the full row (laid over the date's row) so their width doesn't widen
      the right column and squeeze the name / company on the rows above */
@@ -2804,6 +2811,17 @@ textarea:focus, textarea:focus-visible,
 /* ---------- Finance: Expense Bills as cards (finance/index) ---------- */
 .bill-files { display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap; }
 .bill-head .bill-tabs { margin-left: auto; }
+.bill-head .bill-search { display: flex; gap: 8px; flex: 1 1 340px; max-width: 460px; margin-left: auto; }
+.bill-head .bill-search .recent-search { flex: 1 1 180px; min-width: 0; }
+.bill-head .bill-search .select-wrap { flex: none; }
+.bill-head .select-wrap.mini select { height: 38px; font-size: 13px; font-weight: 500; color: var(--text); border-radius: 8px; background-color: #fff; min-width: 140px; padding-left: 36px; }
+.bill-head .select-wrap.with-icon > .ic { width: 16px; height: 16px; stroke-width: 2; color: var(--text-2); }
+.bill-head .bill-search .recent-search { max-width: none; }
+.bill-head { flex-wrap: wrap; }
+/* tabs always on their own row under the title, search and status filter */
+.bill-head > h2, .bill-head .bill-search { order: 1; }
+.bill-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
+.bill-head .bill-search + .bill-tabs { order: 3; margin-left: 0; }
 .bill-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .bill-card {
   --bill-c: var(--amber);
@@ -2845,6 +2863,7 @@ textarea:focus, textarea:focus-visible,
 
 @media (max-width: 768px) {
   .bill-head { flex-direction: column; align-items: stretch; }
+  .bill-head .bill-search { max-width: none; margin-left: 0; flex-basis: auto; }
 }
 /* compact bill and transfer cards (desktop and phones): amount on one line, details two per row, files and action share the last row */
 .bill-card { flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 10px 12px; }
@@ -3264,3 +3283,61 @@ textarea:focus, textarea:focus-visible,
   .q-summary .vat-input > span { display: grid; place-items: center; height: 34px; border: 1px solid var(--line); border-radius: 6px; background: #FAFBFC; color: var(--text-2); font-weight: 600; }
   .q-summary .sum-row { min-height: 44px; }
 }
+
+/* ---------- Print a single card (e.g. lead Contact & Documents) ---------- */
+.print-only { display: none; }
+@media print {
+  body.print-one-card { background: #fff; }
+  body.print-one-card > :not(.print-target) { display: none !important; }
+  body.print-one-card .print-target { border: 0; box-shadow: none; margin: 0; padding: 0; }
+  body.print-one-card .print-target .print-hide { display: none; }
+  body.print-one-card .print-only.print-target { display: block; }
+  body.print-one-card .lead-print-sheet .qdoc { max-width: none; padding: 14mm 14mm 10mm; }
+  body.print-one-card .lead-print-sheet .qd-box { margin-top: 14px; }
+  body.print-one-card .lead-print-sheet .qd-box td { font-size: 12px; padding: 7px 8px; }
+  body.print-one-card .lead-print-sheet .lead-print-notes-cell { min-height: 80px; height: 80px; vertical-align: top; }
+  body.print-one-card .lead-print-sheet .qd-foot { margin-top: 28px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.print-one-card .lead-print-sheet .qd-box th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.print-one-card .print-target a { color: #000; text-decoration: none; }
+}
+/* lead print popup + sheet */
+.lead-print-h { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.lead-print-notes { margin: 0; padding: 10px 12px; font-size: 13px; white-space: pre-line; background: #FAFAFB; border: 1px solid var(--line-soft); border-radius: 8px; }
+.lead-print-kv dd { font-weight: 500; overflow-wrap: anywhere; }
+/* lead page: engineer notes & comments */
+.lead-comments .lc-form { margin-bottom: 14px; }
+.lead-comments .lc-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.lc-list { list-style: none; margin: 0; padding: 0; }
+.lc-item { display: flex; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.lc-item:first-child { border-top: 0; padding-top: 0; }
+.lc-body { min-width: 0; flex: 1; }
+.lc-meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lc-meta strong { font-size: 13px; font-weight: 600; }
+.lc-meta time { font-size: 11.5px; color: var(--muted); }
+.lc-body p { margin: 4px 0 0; font-size: 13px; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* estimation reports: clickable lead/quote figures that filter the list below, and the filter row */
+.est-kpis .kpi.is-active { border-color: var(--kpi-c, var(--primary)); box-shadow: 0 0 0 2px var(--kpi-soft, var(--primary-soft)); }
+.est-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.est-filters input[type="date"] { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12.5px; }
+#estLeadReport td a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.eng-report-table td a { color: var(--primary); font-weight: 600; text-decoration: none; }
+
+/* ---------- Confirm popup (partials/confirm-modal) ---------- */
+.confirm-wrap { z-index: 300; }
+.confirm-modal { max-width: 400px; padding: 26px 24px 20px; align-items: center; text-align: center; gap: 0; }
+.confirm-icon {
+  width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center; margin-bottom: 14px;
+  background: var(--primary-soft); color: var(--primary);
+}
+.confirm-icon .ic { width: 24px; height: 24px; }
+.confirm-icon.tone-success { background: var(--green-soft); color: var(--green); }
+.confirm-icon.tone-danger { background: var(--red-soft); color: var(--red); }
+.confirm-modal h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; color: var(--text); }
+.confirm-modal p { margin: 0 0 22px; font-size: 13.5px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.confirm-actions .btn { justify-content: center; width: 100%; }
+/* Expense form: vendor fields filled from the vendor list are read-only */
+.input.is-locked, .textarea.is-locked { background: #F4F5F7; color: var(--text-2); cursor: not-allowed; }
+.input.is-locked:focus, .textarea.is-locked:focus { box-shadow: none; border-color: var(--line); }

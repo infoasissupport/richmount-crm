@@ -119,7 +119,7 @@
 
                                     @can('users.edit')
                                     @if(auth()->id() !== $u->id)
-                                    <form action="{{ route('users.destroy', $u) }}" method="POST" style="display:inline;" onsubmit="return confirm('Delete user {{ $u->name }}?');">
+                                    <form action="{{ route('users.destroy', $u) }}" method="POST" style="display:inline;" data-confirm="User {{ $u->name }} will be deleted." data-confirm-title="Delete user?" data-confirm-ok="Delete" data-confirm-tone="danger">
                                         @csrf
                                         @method('DELETE')
                                         <button class="act delete" type="submit" title="Delete">

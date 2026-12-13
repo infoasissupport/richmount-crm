@@ -10,7 +10,7 @@
     sub: 'Display preferences and demo controls. Preferences are stored in this browser.',
     mount() {
       const app = $('#app');
-      $('#prefs').innerHTML = `<header class="card-head"><h2><span class="head-ic">${icon('settings')}</span>Preferences</h2></header>
+      $('#prefs').innerHTML = `<header class="card-head"><h2>Preferences</h2></header>
         <div class="toggle-row"><div><strong>Collapse sidebar</strong><small>Show icons only on desktop</small></div><label class="switch"><input type="checkbox" data-pref="collapsed"${app.classList.contains('collapsed') ? ' checked' : ''} aria-label="Collapse sidebar"><i></i></label></div>
         <div class="toggle-row"><div><strong>Compact tables</strong><small>Tighter row spacing in all tables</small></div><label class="switch"><input type="checkbox" data-pref="compact"${document.body.classList.contains('compact') ? ' checked' : ''} aria-label="Compact tables"><i></i></label></div>`;
       $('#prefs').addEventListener('change', e => {
@@ -20,7 +20,7 @@
         R.toast('Preference saved');
       });
 
-      $('#demo').innerHTML = `<header class="card-head"><h2><span class="head-ic">${icon('shield')}</span>Demo Controls</h2></header>
+      $('#demo').innerHTML = `<header class="card-head"><h2>Demo Controls</h2></header>
         <div class="toggle-row"><div><strong>Current role</strong><small>Switch to see each role's menu, KPIs and permissions</small></div>
           <span class="select-wrap" style="min-width:220px"><select id="roleSel">${Object.keys(R.ROLES).map(id => `<option value="${id}"${id === R.me.key ? ' selected' : ''}>${esc(R.ROLES[id].label)} — ${esc(R.ROLES[id].user)}</option>`).join('')}</select></span></div>
         <div class="toggle-row"><div><strong>Quotation approver</strong><small>Client document is ambiguous — configurable until confirmed${R.can('settings.edit') ? '' : ' (Super Admin only)'}</small></div>
@@ -39,7 +39,7 @@
           location.reload();
         }));
 
-      $('#about').innerHTML = `<header class="card-head"><h2><span class="head-ic">${icon('info')}</span>Company</h2></header>
+      $('#about').innerHTML = `<header class="card-head"><h2>Company</h2></header>
         <dl class="kv"><dt>Company</dt><dd>Rich Mount Contracting LLC</dd><dt>Base currency</dt><dd>AED</dd><dt>VAT rate</dt><dd>5%</dd>
         <dt>Branches</dt><dd>${API.branches.length}</dd><dt>Accounting</dt><dd>Zoho Books (two-way sync)</dd><dt>Data</dt><dd>Clickable demo — sample data; your changes are kept in this browser (localStorage)</dd><dt>Saved actions</dt><dd>${(() => { try { return JSON.parse(localStorage.getItem('rm.journal.v2') || '[]').length; } catch (e) { return 0; } })()} recorded since the last reset</dd></dl>`;
     }

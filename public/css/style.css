@@ -2210,7 +2210,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .li-opts .select-wrap.mini select { height: 28px; font-size: 12px; }
 .li-opts .li-hide { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .li-opts .li-hide[hidden] { display: none; }
-.li-opts .subdesc-add-btn { font-size: 11px; padding: 2px 8px; color: var(--muted); }
+.li-opts .subdesc-add-btn { height: 28px; min-height: 0; font-size: 11px; padding: 0 10px; color: var(--muted); }
 .items-table .item-row.is-unpriced .li-total b { color: var(--muted); font-weight: 600; }
 .items-table .item-row.is-note td { background: #FBFBFD; }
 .li-acts { display: inline-flex; gap: 3px; align-items: center; justify-content: center; }
@@ -2256,8 +2256,8 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .q-summary .sum-row.sub { font-size: 12px; color: var(--muted); }
 .q-summary .sum-row.grand { border-bottom: 0; border-top: 2px solid var(--primary); margin-top: 6px; padding-top: 10px; font-size: 15px; color: var(--text); font-weight: 700; }
 .q-summary .sum-row.grand b { color: var(--primary); font-size: 17px; }
-.disc-ctl { display: inline-flex; gap: 6px; align-items: center; }
-.disc-ctl input { width: 100px; height: 32px; padding: 0 8px;
+.disc-ctl { display: inline-flex; gap: 4px; align-items: center; }
+.disc-ctl input { width: 80px; height: 32px; padding: 0 8px;
    border: 1px solid var(--line); border-radius: 6px; text-align: left; font-size: 12.5px; }
 .q-summary .select-wrap.mini select { min-width: 72px; }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -3169,4 +3169,98 @@ textarea:focus, textarea:focus-visible,
   /* invoices: one card per row, actions wrap */
   #projInvoices .inv-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .proj-tl-body strong { font-size: 12px; }
+}
+
+/* Quotation builder header: at 1200px and below, Preview PDF / Clone / Save Draft move into a right-hand drawer */
+.q-head-secondary { display: contents; }
+.q-actions-toggle { display: none; }
+.q-actions-drawer .drawer { max-width: 320px; transform: translateX(100%); transition: transform .25s ease; }
+.q-actions-drawer.open .drawer { transform: none; }
+.q-actions-list { display: flex; flex-direction: column; gap: 10px; }
+.q-actions-list .btn { width: 100%; height: 42px; justify-content: flex-start; }
+@media (max-width: 1200px) {
+  .q-head-secondary { display: none; }
+  .q-actions-toggle { display: inline-flex; }
+}
+/* tablet and below: a more compact builder header (smaller title, back button and padding) */
+@media (max-width: 1200px) {
+  .content > .page-head.q-head { padding-top: 8px; padding-bottom: 8px; }
+  .page-head.q-head > div:has(> .page-back) { column-gap: 10px; }
+  .page-head.q-head h1 { font-size: 19px; letter-spacing: -.2px; }
+  .page-head.q-head p { font-size: 12.5px; margin-top: 2px; }
+  .page-head.q-head .page-back { width: 32px; height: 32px; border-radius: 8px; }
+  .page-head.q-head .page-back .ic { width: 16px; height: 16px; }
+  .page-head.q-head .pill { height: 20px; padding: 0 8px; font-size: 11px; }
+  .page-head.q-head .page-actions .btn { height: 34px; }
+}
+.q-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+/* phones (560px and below): back button + title + badge on one line (long titles end in …), subtitle below,
+   then the actions as a full-width row with the main button filling the space after the drawer toggle */
+@media (max-width: 560px) {
+  .page-head.q-head { flex-direction: column; align-items: stretch; row-gap: 8px; }
+  .page-head.q-head > div:has(> .page-back) { width: 100%; }
+  .page-head.q-head .page-back { grid-row: 1; width: 30px; height: 30px; }
+  .page-head.q-head .q-title-row { flex-wrap: nowrap; gap: 8px; }
+  .page-head.q-head h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .page-head.q-head .pill { flex: none; }
+  .page-head.q-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .page-head.q-head .page-actions { width: 100%; flex-wrap: nowrap; justify-content: stretch; }
+  .page-head.q-head .page-actions > .btn:not(.q-actions-toggle) { flex: 1 1 0; min-width: 0; justify-content: center; }
+  .page-head.q-head .page-actions > .q-actions-toggle { flex: none; width: 38px; padding: 0; justify-content: center; }
+}
+/* tablets (561px–1200px): title block and actions stay on one row; a long title ends in … instead of wrapping */
+@media (min-width: 561px) and (max-width: 1200px) {
+  .page-head.q-head { flex-wrap: nowrap; }
+  .page-head.q-head > div:has(> .page-back) { flex: 1 1 auto; min-width: 0; }
+  .page-head.q-head .page-back { grid-row: 1 / span 2; }
+  .page-head.q-head .q-title-row { flex-wrap: nowrap; }
+  .page-head.q-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .page-head.q-head .pill { flex: none; }
+  .page-head.q-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .page-head.q-head .page-actions { flex: none; flex-wrap: nowrap; }
+}
+/* phones: quotation stepper keeps every label (long ones wrap) with smaller circles */
+@media (max-width: 768px) {
+  #qStepper li { gap: 4px; }
+  #qStepper .st-label { display: block; font-size: 10.5px; line-height: 1.25; white-space: normal; }
+  #qStepper li span { width: 24px; height: 24px; font-size: 11px; }
+  #qStepper li::before { top: 11px; }
+  .status-bar:has(#qStepper) { padding: 12px 8px; }
+  /* each circle sits mid-column, which leaves wide gaps at the card edges: pull the row outwards,
+     keeping ~28px so the first and last labels stay inside the card */
+  #qStepper { margin-inline: min(0px, calc(28px - 10%)); }
+}
+/* phones: the builder's Customer & Project fields sit two to a row; wide fields (Output Mode, Project Name) take the full row */
+@media (max-width: 768px) {
+  .form-grid.three.q-cols-2-sm { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .form-grid.q-cols-2-sm > .q-span-full-sm, .form-grid.q-cols-2-sm > .span-2-of-3 { grid-column: 1 / -1; }
+}
+
+/* Builder line items, 1200px and below: the same table as desktop, scrolling sideways inside its box
+   instead of squeezing the columns */
+@media (max-width: 1200px) {
+  .items-wrap:has(#itemsTable) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #itemsTable { min-width: 960px; }
+}
+
+/* Builder, 992px and below: one column, with the Summary card moved up to sit right under Line Items
+   (the two columns dissolve into one ordered list: cards up to Line Items, Summary, the remaining main cards, the rest of the sidebar) */
+@media (max-width: 992px) {
+  .q-layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .q-main > *, .q-side > * { width: 100%; min-width: 0; box-sizing: border-box; }
+  .q-main, .q-side { display: contents; }
+  .q-main > * { order: 1; }
+  .q-side > .q-summary { order: 2; }
+  .q-main > .q-items-card ~ * { order: 3; }
+  .q-side > * { order: 4; }
+}
+/* 992px and below: the Summary's Discount and VAT controls get the same width and shape (number box + 76px unit box),
+   so both line up on the right edge with the amounts */
+@media (max-width: 992px) {
+  .q-summary .disc-ctl, .q-summary .vat-input { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; width: min(220px, 60%); flex: none; }
+  .q-summary .disc-ctl input, .q-summary .vat-input input { width: 100%; height: 34px; padding: 0 8px; text-align: left; font-size: 13px; }
+  .q-summary .disc-ctl .select-wrap.mini { display: block; width: 100%; }
+  .q-summary .disc-ctl .select-wrap.mini select { width: 100%; min-width: 0; height: 34px; }
+  .q-summary .vat-input > span { display: grid; place-items: center; height: 34px; border: 1px solid var(--line); border-radius: 6px; background: #FAFBFC; color: var(--text-2); font-weight: 600; }
+  .q-summary .sum-row { min-height: 44px; }
 }

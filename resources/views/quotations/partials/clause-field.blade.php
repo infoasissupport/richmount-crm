@@ -12,7 +12,6 @@
         <div class="head-actions">
             <div class="catalog-wrap">
                 <button class="btn btn-ghost btn-sm" type="button" data-menu-btn="{{ $kind }}TemplateMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="{{ $kind }}TemplateMenu">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
                     Templates
                 </button>
                 <div class="popover catalog-menu" id="{{ $kind }}TemplateMenu" role="menu" hidden>
@@ -26,7 +25,6 @@
             </div>
             <div class="catalog-wrap">
                 <button class="btn btn-ghost btn-sm" type="button" data-menu-btn="{{ $kind }}CatalogMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="{{ $kind }}CatalogMenu">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
                     Add from catalog
                 </button>
                 <div class="popover catalog-menu" id="{{ $kind }}CatalogMenu" role="menu" hidden>

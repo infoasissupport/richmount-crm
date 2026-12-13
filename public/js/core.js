@@ -503,7 +503,7 @@
     let q = '', page = 0, shown = [];
     let tab = o.tabs ? ((o.tabs.find(t => t.id === o.tab) || o.tabs[0]).id) : null;
     const size = o.pageSize || 10;
-    const titleH = o.title ? `<h2>${o.icon ? `<span class="head-ic">${icon(o.icon)}</span>` : ''}${esc(o.title)}</h2>` : '';
+    const titleH = o.title ? `<h2>${esc(o.title)}</h2>` : '';
     const search = `<label class="search-input${o.headTools ? ' recent-search' : ''}">${icon('search', 'ic sm')}<input type="search" placeholder="${esc(o.searchPlaceholder || 'Search records...')}" data-q aria-label="Search records"></label>`;
     const tabSelH = o.tabs && o.tabSelect ? `<span class="select-wrap mini with-icon">${icon('filter')}<select data-tabsel aria-label="Status">${o.tabs.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</select></span>` : '';
     const periodH = o.period ? `<span class="select-wrap mini with-icon">${icon('calendar')}<select data-period aria-label="Date period">${PERIODS.map(p => `<option value="${p[0]}"${p[0] === (o.periodDefault || 'all') ? ' selected' : ''}>${p[1]}</option>`).join('')}</select></span>` : '';
@@ -1540,7 +1540,7 @@
       + trail.map((c, i) => icon('chevron-right', 'ic sep') + (c[1] && i < trail.length - 1 ? `<a class="crumb" href="${c[1]}">${esc(c[0])}</a>` : `<span class="crumb current">${esc(c[0])}</span>`)).join('');
     $('#topbar').innerHTML = `
       <button class="tb-btn" id="menuToggle" aria-label="Toggle menu">${icon('menu')}</button>
-      <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb-home" href="index.html" aria-label="Dashboard">${icon('home')}</a>${crumb}</nav>
+      <nav class="crumbs" aria-label="Breadcrumb">${crumb}</nav>
       <div class="gsearch" id="gsearch">${icon('search')}
         <input id="globalSearch" type="search" placeholder="Search across Leads, Projects, Quotes, Expenses..." autocomplete="off" aria-label="Global search">
         <kbd>Ctrl + K</kbd><div class="gs-results" id="gsResults" hidden></div>

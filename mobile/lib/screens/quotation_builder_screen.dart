@@ -199,6 +199,8 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
   final List<_QuoteItemDraft> _items = [];
   final List<Map<String, dynamic>> _attachments = [];
   bool _uploadingAttachment = false;
+  Color _activeForeColor = const Color(0xFFC00000);
+  Color _activeHiliteColor = const Color(0xFFFFF59D);
 
   bool get _isEdit => widget.quotationId != null;
 
@@ -701,9 +703,14 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
   // ---------- Rich Text Formatting helpers ----------
 
-  void _applyHtmlWrap(TextEditingController ctrl, String openTag, String closeTag) {
+  void _applyHtmlWrap(
+    TextEditingController ctrl,
+    String openTag,
+    String closeTag, {
+    TextSelection? selectionOverride,
+  }) {
     final text = ctrl.text;
-    final sel = ctrl.selection;
+    final sel = selectionOverride ?? ctrl.selection;
     if (sel.isValid && !sel.isCollapsed && sel.start >= 0 && sel.end <= text.length) {
       final selected = text.substring(sel.start, sel.end);
       final updated = '${text.substring(0, sel.start)}$openTag$selected$closeTag${text.substring(sel.end)}';
@@ -717,6 +724,39 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
       ctrl.text = '$openTag$closeTag';
     }
     _onFormMutated();
+  }
+
+  static String _colorToHex(Color color) {
+    final r = (color.r * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final g = (color.g * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final b = (color.b * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    return '#$r$g$b'.toUpperCase();
+  }
+
+  Future<void> _chooseAndApplyColor(
+    TextEditingController ctrl, {
+    required bool isHighlight,
+  }) async {
+    final savedSelection = ctrl.selection;
+    final initial = isHighlight ? _activeHiliteColor : _activeForeColor;
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (_) => _RichColorPickerDialog(
+        title: isHighlight ? 'Background Color' : 'Text Color',
+        initialColor: initial,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isHighlight) {
+        _activeHiliteColor = picked;
+      } else {
+        _activeForeColor = picked;
+      }
+    });
+    final hex = _colorToHex(picked);
+    final openTag = isHighlight ? '<span style="background-color: $hex">' : '<span style="color: $hex">';
+    _applyHtmlWrap(ctrl, openTag, '</span>', selectionOverride: savedSelection);
   }
 
   void _applyHtmlList(TextEditingController ctrl, bool ordered) {
@@ -2114,7 +2154,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
   Widget _richToolbar(TextEditingController ctrl) {
     return Wrap(
-      spacing: 2,
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         IconButton(
           tooltip: 'Bold',
@@ -2122,17 +2164,22 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
           icon: const Icon(Icons.format_bold, size: 17),
           onPressed: () => _applyHtmlWrap(ctrl, '<b>', '</b>'),
         ),
-        IconButton(
-          tooltip: 'Red text',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_color_text, size: 17, color: RmColors.crimson),
-          onPressed: () => _applyHtmlWrap(ctrl, '<span style="color:#C00000">', '</span>'),
+        _colorSplitButton(
+          tooltipApply: 'Apply text color',
+          tooltipPick: 'Choose text color',
+          color: _activeForeColor,
+          isHighlight: false,
+          onApply: () => _applyHtmlWrap(ctrl, '<span style="color: ${_colorToHex(_activeForeColor)}">', '</span>'),
+          onPick: () => _chooseAndApplyColor(ctrl, isHighlight: false),
         ),
-        IconButton(
-          tooltip: 'Highlight',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.highlight, size: 17, color: RmColors.amber),
-          onPressed: () => _applyHtmlWrap(ctrl, '<mark style="background:#FEF08A">', '</mark>'),
+        _colorSplitButton(
+          tooltipApply: 'Apply highlight color',
+          tooltipPick: 'Choose background color',
+          color: _activeHiliteColor,
+          isHighlight: true,
+          onApply: () =>
+              _applyHtmlWrap(ctrl, '<span style="background-color: ${_colorToHex(_activeHiliteColor)}">', '</span>'),
+          onPick: () => _chooseAndApplyColor(ctrl, isHighlight: true),
         ),
         IconButton(
           tooltip: 'Bullet list',
@@ -2156,6 +2203,75 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
           },
         ),
       ],
+    );
+  }
+
+  Widget _colorSplitButton({
+    required String tooltipApply,
+    required String tooltipPick,
+    required Color color,
+    required bool isHighlight,
+    required VoidCallback onApply,
+    required VoidCallback onPick,
+  }) {
+    return Container(
+      height: 32,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: tooltipApply,
+            child: InkWell(
+              onTap: onApply,
+              borderRadius: const BorderRadius.horizontal(left: Radius.circular(7)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: isHighlight
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'A',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: color.computeLuminance() > 0.5 ? RmColors.text : Colors.white,
+                          ),
+                        ),
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('A', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.05)),
+                          const SizedBox(height: 2),
+                          Container(width: 14, height: 3, color: color),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+          Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+          Tooltip(
+            message: tooltipPick,
+            child: InkWell(
+              onTap: onPick,
+              borderRadius: const BorderRadius.horizontal(right: Radius.circular(7)),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                child: Icon(Icons.arrow_drop_down, size: 17, color: RmColors.textMuted),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2239,6 +2355,312 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RichColorPickerDialog extends StatefulWidget {
+  const _RichColorPickerDialog({
+    required this.title,
+    required this.initialColor,
+  });
+
+  final String title;
+  final Color initialColor;
+
+  @override
+  State<_RichColorPickerDialog> createState() => _RichColorPickerDialogState();
+}
+
+class _RichColorPickerDialogState extends State<_RichColorPickerDialog> {
+  static const List<Color> _presets = [
+    Color(0xFFC00000),
+    Color(0xFF111827),
+    Color(0xFF1E3A8A),
+    Color(0xFF2563EB),
+    Color(0xFF15803D),
+    Color(0xFFD97706),
+    Color(0xFFFFF59D),
+    Color(0xFF7C3AED),
+    Color(0xFF64748B),
+    Color(0xFFFFFFFF),
+  ];
+
+  late HSVColor _hsv;
+  late TextEditingController _rCtrl;
+  late TextEditingController _gCtrl;
+  late TextEditingController _bCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _hsv = HSVColor.fromColor(widget.initialColor);
+    final c = _hsv.toColor();
+    _rCtrl = TextEditingController(text: _chan(c.r).toString());
+    _gCtrl = TextEditingController(text: _chan(c.g).toString());
+    _bCtrl = TextEditingController(text: _chan(c.b).toString());
+  }
+
+  @override
+  void dispose() {
+    _rCtrl.dispose();
+    _gCtrl.dispose();
+    _bCtrl.dispose();
+    super.dispose();
+  }
+
+  int _chan(double unit) => (unit * 255).round().clamp(0, 255);
+
+  void _syncRgbInputs() {
+    final c = _hsv.toColor();
+    _rCtrl.text = _chan(c.r).toString();
+    _gCtrl.text = _chan(c.g).toString();
+    _bCtrl.text = _chan(c.b).toString();
+  }
+
+  void _onRgbEdited() {
+    final r = (int.tryParse(_rCtrl.text.trim()) ?? 0).clamp(0, 255);
+    final g = (int.tryParse(_gCtrl.text.trim()) ?? 0).clamp(0, 255);
+    final b = (int.tryParse(_bCtrl.text.trim()) ?? 0).clamp(0, 255);
+    setState(() {
+      _hsv = HSVColor.fromColor(Color.fromARGB(255, r, g, b));
+    });
+  }
+
+  void _selectColor(Color c) {
+    setState(() {
+      _hsv = HSVColor.fromColor(c);
+      _syncRgbInputs();
+    });
+  }
+
+  void _updateSvFromOffset(Offset local, Size size) {
+    final s = (local.dx / size.width).clamp(0.0, 1.0);
+    final v = 1.0 - (local.dy / size.height).clamp(0.0, 1.0);
+    setState(() {
+      _hsv = _hsv.withSaturation(s).withValue(v);
+      _syncRgbInputs();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _hsv.toColor();
+    final hueColor = HSVColor.fromAHSV(1.0, _hsv.hue, 1.0, 1.0).toColor();
+    final hex = _QuotationBuilderScreenState._colorToHex(current);
+
+    return AlertDialog(
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          Text(hex, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: RmColors.textMuted)),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 280,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 2D Saturation / Value spectrum
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(constraints.maxWidth, 160);
+                  final dx = (_hsv.saturation * size.width).clamp(0.0, size.width);
+                  final dy = ((1.0 - _hsv.value) * size.height).clamp(0.0, size.height);
+                  return GestureDetector(
+                    onPanDown: (d) => _updateSvFromOffset(d.localPosition, size),
+                    onPanUpdate: (d) => _updateSvFromOffset(d.localPosition, size),
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Stack(
+                          children: [
+                            Container(color: hueColor),
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Colors.white, Color(0x00FFFFFF)],
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Color(0x00000000), Colors.black],
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: dx - 8,
+                              top: dy - 8,
+                              child: Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: current,
+                                  border: Border.all(color: Colors.white, width: 2),
+                                  boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 3)],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              // Live preview swatch + Rainbow Hue slider
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: current,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final barWidth = constraints.maxWidth;
+                        void pickHue(double dx) {
+                          final hue = ((dx / barWidth).clamp(0.0, 1.0)) * 360.0;
+                          setState(() {
+                            _hsv = _hsv.withHue(hue);
+                            _syncRgbInputs();
+                          });
+                        }
+
+                        final thumbLeft = ((_hsv.hue / 360.0) * barWidth).clamp(0.0, barWidth);
+                        return GestureDetector(
+                          onPanDown: (d) => pickHue(d.localPosition.dx),
+                          onPanUpdate: (d) => pickHue(d.localPosition.dx),
+                          child: SizedBox(
+                            height: 24,
+                            child: Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                Container(
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(999),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFF0000),
+                                        Color(0xFFFFFF00),
+                                        Color(0xFF00FF00),
+                                        Color(0xFF00FFFF),
+                                        Color(0xFF0000FF),
+                                        Color(0xFFFF00FF),
+                                        Color(0xFFFF0000),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: (thumbLeft - 9).clamp(0.0, (barWidth - 18).clamp(0.0, barWidth)),
+                                  child: Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: hueColor,
+                                      border: Border.all(color: Colors.white, width: 2.5),
+                                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // R G B inputs
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _rCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'R'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _gCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'G'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _bCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'B'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Preset swatches
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _presets.map((c) {
+                  final active = _QuotationBuilderScreenState._colorToHex(c) == hex;
+                  return InkWell(
+                    onTap: () => _selectColor(c),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: active ? RmColors.crimson : const Color(0xFFCBD5E1),
+                          width: active ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(context, current), child: const Text('Apply Color')),
+      ],
     );
   }
 }

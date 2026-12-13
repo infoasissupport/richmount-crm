@@ -940,7 +940,7 @@ class QuotationTest extends TestCase
         $this->get('/quotations/builder')->assertForbidden();
     }
 
-    public function test_estimation_user_does_not_see_project_engineers_draft_quotations(): void
+    public function test_estimation_hides_engineer_drafts_in_quotes_list_but_shows_and_edits_from_lead_timeline(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
         $estimator = User::where('role_name', 'estimation')
@@ -948,21 +948,17 @@ class QuotationTest extends TestCase
             ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
         $estimator->update(['branch_id' => $engineer->branch_id, 'all_branches' => false]);
 
-        $lead = Lead::where('branch_id', $engineer->branch_id)->firstOrFail();
+        $lead = Lead::where('branch_id', $engineer->branch_id)
+            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
+            ->firstOrFail();
 
-        $engineerDraft = Quotation::create([
-            'quote_number' => 'QT-ENG-DRAFT-001',
-            'lead_id' => $lead->id,
-            'branch_id' => $lead->branch_id,
-            'prepared_by_id' => $engineer->id,
-            'quote_date' => now()->toDateString(),
+        $engineerDraft = app(\App\Services\QuotationService::class)->createDraft($lead, [
             'validity_days' => 30,
             'output_type' => 'tax',
-            'status' => 'draft',
-            'subtotal' => 500,
-            'vat_amount' => 25,
-            'grand_total' => 525,
-        ]);
+            'items' => [
+                ['description' => 'Initial engineer line', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 500],
+            ],
+        ], $engineer);
 
         $estimationDraft = Quotation::create([
             'quote_number' => 'QT-EST-DRAFT-001',
@@ -980,22 +976,36 @@ class QuotationTest extends TestCase
 
         $this->actingAs($estimator);
 
+        // /quotations index hides engineer drafts from Estimation
         $this->get('/quotations')
             ->assertOk()
-            ->assertDontSee('QT-ENG-DRAFT-001')
+            ->assertDontSee($engineerDraft->quote_number)
             ->assertSee('QT-EST-DRAFT-001');
 
-        $this->get("/quotations/builder?id={$engineerDraft->id}")->assertForbidden();
+        // Lead detail Activity Timeline + Linked Quotations show the engineer's draft with Edit links
         $this->get("/leads/{$lead->id}")
             ->assertOk()
-            ->assertDontSee('QT-ENG-DRAFT-001');
+            ->assertSee($engineerDraft->quote_number)
+            ->assertSee("Quotation {$engineerDraft->quote_number} created as draft by {$engineer->name}")
+            ->assertSee('Edit Draft');
 
-        // Once submitted for approval (pending), Estimation can view and approve it
+        // Estimation can open and edit that draft quotation directly
+        $this->get("/quotations/builder?id={$engineerDraft->id}")->assertOk();
+        $this->put(route('quotations.update', $engineerDraft), [
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [
+                ['description' => 'Updated by estimation', 'quantity' => 2, 'unit' => 'Nos', 'unit_price' => 600],
+            ],
+        ])->assertRedirect();
+
+        $this->assertSame(1200.0, (float) $engineerDraft->fresh()->subtotal);
+
+        // Once submitted for approval (pending), it also appears in Estimation's /quotations index
         $engineerDraft->update(['status' => 'pending']);
 
         $this->get('/quotations')
             ->assertOk()
-            ->assertSee('QT-ENG-DRAFT-001');
-        $this->get("/quotations/builder?id={$engineerDraft->id}")->assertOk();
+            ->assertSee($engineerDraft->quote_number);
     }
 }

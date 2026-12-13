@@ -10,11 +10,23 @@
     </header>
     <ul class="events">
         @forelse($lead->activities as $act)
+            @php
+                $linkedQuoteId = data_get($act->metadata, 'quotation_id');
+                $linkedQuote = $linkedQuoteId && $lead->relationLoaded('quotations')
+                    ? $lead->quotations->firstWhere('id', (int) $linkedQuoteId)
+                    : null;
+            @endphp
             <li class="ev">
                 <span class="ev-dot"></span>
                 <div>
                     <strong>{{ $act->text }}</strong>
-                    <small><time data-local-dt="dot" datetime="{{ $act->created_at->toIso8601String() }}">{{ $act->created_at->format('d M Y · h:i A') }}</time> &bull; {{ $act->user?->name ?? 'System' }}</small>
+                    <small>
+                        <time data-local-dt="dot" datetime="{{ $act->created_at->toIso8601String() }}">{{ $act->created_at->format('d M Y · h:i A') }}</time>
+                        &bull; {{ $act->user?->name ?? 'System' }}
+                        @if($linkedQuote && auth()->user()?->can('view', $linkedQuote))
+                            &bull; <a href="{{ route('quotations.builder', ['id' => $linkedQuote->id]) }}" style="color: var(--primary); font-weight: 600;">{{ $linkedQuote->status === 'draft' && auth()->user()?->can('update', $linkedQuote) ? 'Edit Draft' : 'Open Quotation' }}</a>
+                        @endif
+                    </small>
                 </div>
             </li>
         @empty

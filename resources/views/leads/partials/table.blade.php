@@ -126,7 +126,7 @@
                                     'stage' => $lead->stage,
                                     'url' => route('leads.show', $lead),
                                     'edit' => auth()->user()->can('leads.edit') ? $editLead : null,
-                                    'createQuoteUrl' => (auth()->user()->can('quotes.create') && ! auth()->user()->isEstimation())
+                                    'createQuoteUrl' => auth()->user()->can('quotes.create')
                                         ? ($q && $q->status === 'draft'
                                             ? route('quotations.builder', ['id' => $q->id])
                                             : route('quotations.builder', ['lead' => $lead->id]))

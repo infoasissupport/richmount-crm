@@ -319,7 +319,7 @@ class DashboardService
      */
     public function getQuotationKpis(User $user, string $period = 'all'): array
     {
-        $quoteQuery = Quotation::accessibleBy($user);
+        $quoteQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
 
         if ($user->isAccountant()) {
             $dates = fn ($a, $b) => $this->dateBounds($a, $b);
@@ -350,7 +350,7 @@ class DashboardService
      */
     protected function quotationStageKpis(User $user, string $period): array
     {
-        $quoteQuery = Quotation::accessibleBy($user);
+        $quoteQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
         $dates = fn ($a, $b) => $this->dateBounds($a, $b);
 
         return [

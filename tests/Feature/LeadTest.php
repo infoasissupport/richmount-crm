@@ -237,7 +237,31 @@ class LeadTest extends TestCase
 
     public function test_branch_restricted_estimator_can_update_lead_in_own_branch_only(): void
     {
-        $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $estimator->update(['all_branches' => false]);
+        $this->actingAs($estimator);
+
+        $ownBranchLead = Lead::where('branch_id', $estimator->branch_id)->first();
+        $otherBranchLead = Lead::where('branch_id', '!=', $estimator->branch_id)->first();
+        $this->assertNotNull($ownBranchLead);
+        $this->assertNotNull($otherBranchLead);
+
+        $payload = fn (Lead $lead) => [
+            'company_name' => $lead->company_name,
+            'subject' => 'Estimator Updated Subject',
+            'branch_id' => $lead->branch_id,
+        ];
+
+        $this->put('/leads/' . $ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
+        $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Estimator Updated Subject']);
+
+        $this->put('/leads/' . $otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
+        $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Estimator Updated Subject']);
+    }
+
+    public function test_engineer_can_update_lead_in_own_branch_only(): void
+    {
+        $aliKhan = User::where('email', 'ali.khan@richmount.ae')->firstOrFail();
         $this->actingAs($aliKhan);
 
         $this->assertFalse($aliKhan->can('leads.edit'));
@@ -245,14 +269,14 @@ class LeadTest extends TestCase
         \Spatie\Permission\Models\Role::findByName('engineer', 'web')->givePermissionTo('leads.edit');
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $ownBranchLead = Lead::where('branch_id', $estimator->branch_id)->first();
-        $otherBranchLead = Lead::where('branch_id', '!=', $estimator->branch_id)->first();
+        $ownBranchLead = Lead::where('branch_id', $aliKhan->branch_id)->first();
+        $otherBranchLead = Lead::where('branch_id', '!=', $aliKhan->branch_id)->first();
         $this->assertNotNull($ownBranchLead);
         $this->assertNotNull($otherBranchLead);
 
-        $payload = fn(Lead $lead) => [
+        $payload = fn (Lead $lead) => [
             'company_name' => $lead->company_name,
-            'subject' => 'Estimator Updated Subject',
+            'subject' => 'Engineer Updated Subject',
             'branch_id' => $lead->branch_id,
         ];
 
@@ -350,7 +374,8 @@ class LeadTest extends TestCase
         $this->actingAs($estimator)
             ->get(route('leads.show', $newLead))
             ->assertOk()
-            ->assertDontSee('Create Quotation');
+            ->assertSee('Create Quotation')
+            ->assertSee(route('quotations.builder', ['lead' => $newLead->id]), false);
     }
 
     public function test_creating_and_updating_lead_with_blank_email_and_budget_defaults_budget_to_zero(): void

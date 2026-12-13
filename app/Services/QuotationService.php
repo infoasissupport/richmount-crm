@@ -87,6 +87,13 @@ class QuotationService
                 'text' => "Quotation {$quote->quote_number} created as draft",
             ]);
 
+            $lead->activities()->create([
+                'user_id' => $author->id,
+                'kind' => 'quote',
+                'text' => "Quotation {$quote->quote_number} created as draft by {$author->name}",
+                'metadata' => ['quotation_id' => $quote->id],
+            ]);
+
             AuditService::log('created', $quote, "Created quotation draft {$quote->quote_number}");
 
             return $quote;

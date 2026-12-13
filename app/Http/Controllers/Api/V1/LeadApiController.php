@@ -62,6 +62,7 @@ class LeadApiController extends Controller
         $validated['stage'] = 'new';
         $validated['status'] = 'New';
         $validated['stage_date'] = now();
+        $validated['subject'] = ! empty($validated['subject']) ? $validated['subject'] : ($validated['company_name'].' - Project Inquiry');
 
         $lead = Lead::create($validated);
 

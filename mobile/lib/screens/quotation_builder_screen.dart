@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
 import '../core/auth_state.dart';
+import '../core/rich_text_controller.dart';
 import '../widgets/richmount_components.dart';
 
 class _QuoteItemDraft {
@@ -24,7 +25,7 @@ class _QuoteItemDraft {
     double? manualAmountValue,
     List<String>? photos,
     List<String>? captions,
-  })  : descCtrl = TextEditingController(text: description),
+  })  : descCtrl = RichTextEditingController(initialContent: description),
         unitCtrl = TextEditingController(text: unit),
         qtyCtrl = TextEditingController(text: _fmtNum(quantity)),
         priceCtrl = TextEditingController(text: _fmtNum(unitPrice)),
@@ -44,7 +45,7 @@ class _QuoteItemDraft {
   bool hidePricing;
   bool manualAmount;
 
-  final TextEditingController descCtrl;
+  final RichTextEditingController descCtrl;
   final TextEditingController unitCtrl;
   final TextEditingController qtyCtrl;
   final TextEditingController priceCtrl;
@@ -94,17 +95,23 @@ class _QuoteItemDraft {
   }
 
   Map<String, dynamic> toPayload() {
-    if (type == 'section' || type == 'subdesc') {
+    if (type == 'section') {
       return {
         'type': type,
         'description': descCtrl.text.trim(),
+      };
+    }
+    if (type == 'subdesc') {
+      return {
+        'type': type,
+        'description': descCtrl.toHtml(),
       };
     }
     if (type == 'note') {
       return {
         'type': 'note',
         'pricing': 'priced',
-        'description': descCtrl.text.trim(),
+        'description': descCtrl.toHtml(),
         'photos': photos,
         'photo_captions': captionCtrls.map((c) => c.text.trim()).toList(),
       };
@@ -113,7 +120,7 @@ class _QuoteItemDraft {
       'type': 'item',
       'pricing': pricing,
       'hide_pricing': pricing != 'priced' && hidePricing,
-      'description': descCtrl.text.trim(),
+      'description': descCtrl.toHtml(),
       'unit': unitCtrl.text.trim().isEmpty ? 'Nos' : unitCtrl.text.trim(),
       'quantity': quantity,
       'unit_price': pricing == 'priced' ? unitPrice : 0.0,
@@ -199,6 +206,8 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
   final List<_QuoteItemDraft> _items = [];
   final List<Map<String, dynamic>> _attachments = [];
   bool _uploadingAttachment = false;
+  Color _activeForeColor = const Color(0xFFC00000);
+  Color _activeHiliteColor = const Color(0xFFFFF59D);
 
   bool get _isEdit => widget.quotationId != null;
 
@@ -701,37 +710,28 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
   // ---------- Rich Text Formatting helpers ----------
 
-  void _applyHtmlWrap(TextEditingController ctrl, String openTag, String closeTag) {
-    final text = ctrl.text;
-    final sel = ctrl.selection;
-    if (sel.isValid && !sel.isCollapsed && sel.start >= 0 && sel.end <= text.length) {
-      final selected = text.substring(sel.start, sel.end);
-      final updated = '${text.substring(0, sel.start)}$openTag$selected$closeTag${text.substring(sel.end)}';
-      ctrl.value = TextEditingValue(
-        text: updated,
-        selection: TextSelection.collapsed(offset: sel.start + openTag.length + selected.length + closeTag.length),
-      );
-    } else if (text.trim().isNotEmpty) {
-      ctrl.text = '$openTag$text$closeTag';
-    } else {
-      ctrl.text = '$openTag$closeTag';
-    }
-    _onFormMutated();
-  }
-
-  void _applyHtmlList(TextEditingController ctrl, bool ordered) {
-    final tag = ordered ? 'ol' : 'ul';
-    final lines = ctrl.text
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .map((l) => '<li>$l</li>')
-        .join();
-    if (lines.isEmpty) {
-      ctrl.text = '<$tag><li>Item</li></$tag>';
-    } else {
-      ctrl.text = '<$tag>$lines</$tag>';
-    }
+  Future<void> _chooseAndApplyColor(
+    RichTextEditingController ctrl, {
+    required bool isHighlight,
+  }) async {
+    final savedSelection = ctrl.selection;
+    final initial = isHighlight ? _activeHiliteColor : _activeForeColor;
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (_) => _RichColorPickerDialog(
+        title: isHighlight ? 'Background Color' : 'Text Color',
+        initialColor: initial,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isHighlight) {
+        _activeHiliteColor = picked;
+      } else {
+        _activeForeColor = picked;
+      }
+    });
+    ctrl.applyColor(picked, isBackground: isHighlight, selectionOverride: savedSelection);
     _onFormMutated();
   }
 
@@ -1389,35 +1389,47 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   const SizedBox(height: 18),
 
                   // 3. Line Items & Sections
-                  SectionHeader(
-                    title: 'Line Items',
-                    trailing: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        OutlinedButton.icon(
+                  const SectionHeader(title: 'Line Items'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
                           onPressed: _openCatalogSheet,
                           icon: const Icon(Icons.menu_book_outlined, size: 15),
-                          label: const Text('Catalog'),
-                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          label: const Text('Catalog', overflow: TextOverflow.ellipsis),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
-                        OutlinedButton.icon(
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
                           onPressed: _openSectionPresetsSheet,
                           icon: const Icon(Icons.view_agenda_outlined, size: 15, color: RmColors.crimson),
-                          label: const Text('Section', style: TextStyle(color: RmColors.crimson)),
+                          label: const Text('Section', style: TextStyle(color: RmColors.crimson), overflow: TextOverflow.ellipsis),
                           style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                             side: const BorderSide(color: RmColors.crimsonSoft),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
-                        FilledButton.tonalIcon(
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
                           onPressed: () => _addLineItemRow(),
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Item'),
-                          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                          label: const Text('Item', overflow: TextOverflow.ellipsis),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
 
@@ -1469,7 +1481,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Terms & Conditions', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          const Expanded(
+                            child: Text('Terms & Conditions', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
                           TextButton.icon(
                             onPressed: () => _openClauseSheet(
                               kind: 'terms',
@@ -1493,7 +1507,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Payment Terms', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          const Expanded(
+                            child: Text('Payment Terms', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
                           TextButton.icon(
                             onPressed: () => _openClauseSheet(
                               kind: 'payment',
@@ -1954,6 +1970,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
               Row(
                 children: [
                   Expanded(
+                    flex: 3,
                     child: TextFormField(
                       controller: item.qtyCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1963,6 +1980,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
+                    flex: 4,
                     child: TextFormField(
                       controller: item.unitCtrl,
                       decoration: InputDecoration(
@@ -1984,6 +2002,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
+                    flex: 4,
                     child: TextFormField(
                       controller: item.priceCtrl,
                       enabled: !isUnpriced,
@@ -2093,50 +2112,159 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
     );
   }
 
-  Widget _richToolbar(TextEditingController ctrl) {
-    return Wrap(
-      spacing: 2,
-      children: [
-        IconButton(
-          tooltip: 'Bold',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_bold, size: 17),
-          onPressed: () => _applyHtmlWrap(ctrl, '<b>', '</b>'),
-        ),
-        IconButton(
-          tooltip: 'Red text',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_color_text, size: 17, color: RmColors.crimson),
-          onPressed: () => _applyHtmlWrap(ctrl, '<span style="color:#C00000">', '</span>'),
-        ),
-        IconButton(
-          tooltip: 'Highlight',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.highlight, size: 17, color: RmColors.amber),
-          onPressed: () => _applyHtmlWrap(ctrl, '<mark style="background:#FEF08A">', '</mark>'),
-        ),
-        IconButton(
-          tooltip: 'Bullet list',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_list_bulleted, size: 17),
-          onPressed: () => _applyHtmlList(ctrl, false),
-        ),
-        IconButton(
-          tooltip: 'Numbered list',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_list_numbered, size: 17),
-          onPressed: () => _applyHtmlList(ctrl, true),
-        ),
-        IconButton(
-          tooltip: 'Clear HTML formatting',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_clear, size: 17),
-          onPressed: () {
-            ctrl.text = stripRichTextHtml(ctrl.text);
-            _onFormMutated();
-          },
-        ),
-      ],
+  Widget _richToolbar(RichTextEditingController ctrl) {
+    return ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        final active = ctrl.activeStyle;
+        final boldActive = active.bold;
+        final foreColor = active.color ?? _activeForeColor;
+        final bgColor = active.bgColor ?? _activeHiliteColor;
+
+        return Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              height: 32,
+              decoration: BoxDecoration(
+                color: boldActive ? RmColors.crimsonSoft : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: boldActive ? RmColors.crimson : const Color(0xFFE2E8F0)),
+              ),
+              child: IconButton(
+                tooltip: 'Bold',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 34, height: 32),
+                icon: Icon(Icons.format_bold, size: 17, color: boldActive ? RmColors.crimson : RmColors.text),
+                onPressed: () {
+                  ctrl.toggleBold();
+                  _onFormMutated();
+                },
+              ),
+            ),
+            _colorSplitButton(
+              tooltipApply: 'Apply text color',
+              tooltipPick: 'Choose text color',
+              color: foreColor,
+              isHighlight: false,
+              onApply: () {
+                ctrl.applyColor(_activeForeColor, isBackground: false);
+                _onFormMutated();
+              },
+              onPick: () => _chooseAndApplyColor(ctrl, isHighlight: false),
+            ),
+            _colorSplitButton(
+              tooltipApply: 'Apply highlight color',
+              tooltipPick: 'Choose background color',
+              color: bgColor,
+              isHighlight: true,
+              onApply: () {
+                ctrl.applyColor(_activeHiliteColor, isBackground: true);
+                _onFormMutated();
+              },
+              onPick: () => _chooseAndApplyColor(ctrl, isHighlight: true),
+            ),
+            IconButton(
+              tooltip: 'Bullet list',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_list_bulleted, size: 17),
+              onPressed: () {
+                ctrl.toggleList(ordered: false);
+                _onFormMutated();
+              },
+            ),
+            IconButton(
+              tooltip: 'Numbered list',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_list_numbered, size: 17),
+              onPressed: () {
+                ctrl.toggleList(ordered: true);
+                _onFormMutated();
+              },
+            ),
+            IconButton(
+              tooltip: 'Clear formatting',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_clear, size: 17),
+              onPressed: () {
+                ctrl.clearFormatting();
+                _onFormMutated();
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _colorSplitButton({
+    required String tooltipApply,
+    required String tooltipPick,
+    required Color color,
+    required bool isHighlight,
+    required VoidCallback onApply,
+    required VoidCallback onPick,
+  }) {
+    return Container(
+      height: 32,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: tooltipApply,
+            child: InkWell(
+              onTap: onApply,
+              borderRadius: const BorderRadius.horizontal(left: Radius.circular(7)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: isHighlight
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'A',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: color.computeLuminance() > 0.5 ? RmColors.text : Colors.white,
+                          ),
+                        ),
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('A', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.05)),
+                          const SizedBox(height: 2),
+                          Container(width: 14, height: 3, color: color),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+          Container(width: 1, height: 20, color: const Color(0xFFE2E8F0)),
+          Tooltip(
+            message: tooltipPick,
+            child: InkWell(
+              onTap: onPick,
+              borderRadius: const BorderRadius.horizontal(right: Radius.circular(7)),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                child: Icon(Icons.arrow_drop_down, size: 17, color: RmColors.textMuted),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2220,6 +2348,312 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RichColorPickerDialog extends StatefulWidget {
+  const _RichColorPickerDialog({
+    required this.title,
+    required this.initialColor,
+  });
+
+  final String title;
+  final Color initialColor;
+
+  @override
+  State<_RichColorPickerDialog> createState() => _RichColorPickerDialogState();
+}
+
+class _RichColorPickerDialogState extends State<_RichColorPickerDialog> {
+  static const List<Color> _presets = [
+    Color(0xFFC00000),
+    Color(0xFF111827),
+    Color(0xFF1E3A8A),
+    Color(0xFF2563EB),
+    Color(0xFF15803D),
+    Color(0xFFD97706),
+    Color(0xFFFFF59D),
+    Color(0xFF7C3AED),
+    Color(0xFF64748B),
+    Color(0xFFFFFFFF),
+  ];
+
+  late HSVColor _hsv;
+  late TextEditingController _rCtrl;
+  late TextEditingController _gCtrl;
+  late TextEditingController _bCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _hsv = HSVColor.fromColor(widget.initialColor);
+    final c = _hsv.toColor();
+    _rCtrl = TextEditingController(text: _chan(c.r).toString());
+    _gCtrl = TextEditingController(text: _chan(c.g).toString());
+    _bCtrl = TextEditingController(text: _chan(c.b).toString());
+  }
+
+  @override
+  void dispose() {
+    _rCtrl.dispose();
+    _gCtrl.dispose();
+    _bCtrl.dispose();
+    super.dispose();
+  }
+
+  int _chan(double unit) => (unit * 255).round().clamp(0, 255);
+
+  void _syncRgbInputs() {
+    final c = _hsv.toColor();
+    _rCtrl.text = _chan(c.r).toString();
+    _gCtrl.text = _chan(c.g).toString();
+    _bCtrl.text = _chan(c.b).toString();
+  }
+
+  void _onRgbEdited() {
+    final r = (int.tryParse(_rCtrl.text.trim()) ?? 0).clamp(0, 255);
+    final g = (int.tryParse(_gCtrl.text.trim()) ?? 0).clamp(0, 255);
+    final b = (int.tryParse(_bCtrl.text.trim()) ?? 0).clamp(0, 255);
+    setState(() {
+      _hsv = HSVColor.fromColor(Color.fromARGB(255, r, g, b));
+    });
+  }
+
+  void _selectColor(Color c) {
+    setState(() {
+      _hsv = HSVColor.fromColor(c);
+      _syncRgbInputs();
+    });
+  }
+
+  void _updateSvFromOffset(Offset local, Size size) {
+    final s = (local.dx / size.width).clamp(0.0, 1.0);
+    final v = 1.0 - (local.dy / size.height).clamp(0.0, 1.0);
+    setState(() {
+      _hsv = _hsv.withSaturation(s).withValue(v);
+      _syncRgbInputs();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _hsv.toColor();
+    final hueColor = HSVColor.fromAHSV(1.0, _hsv.hue, 1.0, 1.0).toColor();
+    final hex = RichTextEditingController.colorToHex(current);
+
+    return AlertDialog(
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          Text(hex, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: RmColors.textMuted)),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 280,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 2D Saturation / Value spectrum
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(constraints.maxWidth, 160);
+                  final dx = (_hsv.saturation * size.width).clamp(0.0, size.width);
+                  final dy = ((1.0 - _hsv.value) * size.height).clamp(0.0, size.height);
+                  return GestureDetector(
+                    onPanDown: (d) => _updateSvFromOffset(d.localPosition, size),
+                    onPanUpdate: (d) => _updateSvFromOffset(d.localPosition, size),
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Stack(
+                          children: [
+                            Container(color: hueColor),
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Colors.white, Color(0x00FFFFFF)],
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Color(0x00000000), Colors.black],
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: dx - 8,
+                              top: dy - 8,
+                              child: Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: current,
+                                  border: Border.all(color: Colors.white, width: 2),
+                                  boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 3)],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              // Live preview swatch + Rainbow Hue slider
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: current,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final barWidth = constraints.maxWidth;
+                        void pickHue(double dx) {
+                          final hue = ((dx / barWidth).clamp(0.0, 1.0)) * 360.0;
+                          setState(() {
+                            _hsv = _hsv.withHue(hue);
+                            _syncRgbInputs();
+                          });
+                        }
+
+                        final thumbLeft = ((_hsv.hue / 360.0) * barWidth).clamp(0.0, barWidth);
+                        return GestureDetector(
+                          onPanDown: (d) => pickHue(d.localPosition.dx),
+                          onPanUpdate: (d) => pickHue(d.localPosition.dx),
+                          child: SizedBox(
+                            height: 24,
+                            child: Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                Container(
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(999),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFF0000),
+                                        Color(0xFFFFFF00),
+                                        Color(0xFF00FF00),
+                                        Color(0xFF00FFFF),
+                                        Color(0xFF0000FF),
+                                        Color(0xFFFF00FF),
+                                        Color(0xFFFF0000),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: (thumbLeft - 9).clamp(0.0, (barWidth - 18).clamp(0.0, barWidth)),
+                                  child: Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: hueColor,
+                                      border: Border.all(color: Colors.white, width: 2.5),
+                                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // R G B inputs
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _rCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'R'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _gCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'G'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _bCtrl,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true, labelText: 'B'),
+                      onChanged: (_) => _onRgbEdited(),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Preset swatches
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _presets.map((c) {
+                  final active = RichTextEditingController.colorToHex(c) == hex;
+                  return InkWell(
+                    onTap: () => _selectColor(c),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: active ? RmColors.crimson : const Color(0xFFCBD5E1),
+                          width: active ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(context, current), child: const Text('Apply Color')),
+      ],
     );
   }
 }

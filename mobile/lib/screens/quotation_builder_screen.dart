@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
 import '../core/auth_state.dart';
+import '../core/rich_text_controller.dart';
 import '../widgets/richmount_components.dart';
 
 class _QuoteItemDraft {
@@ -24,7 +25,7 @@ class _QuoteItemDraft {
     double? manualAmountValue,
     List<String>? photos,
     List<String>? captions,
-  })  : descCtrl = TextEditingController(text: description),
+  })  : descCtrl = RichTextEditingController(initialContent: description),
         unitCtrl = TextEditingController(text: unit),
         qtyCtrl = TextEditingController(text: _fmtNum(quantity)),
         priceCtrl = TextEditingController(text: _fmtNum(unitPrice)),
@@ -44,7 +45,7 @@ class _QuoteItemDraft {
   bool hidePricing;
   bool manualAmount;
 
-  final TextEditingController descCtrl;
+  final RichTextEditingController descCtrl;
   final TextEditingController unitCtrl;
   final TextEditingController qtyCtrl;
   final TextEditingController priceCtrl;
@@ -94,17 +95,23 @@ class _QuoteItemDraft {
   }
 
   Map<String, dynamic> toPayload() {
-    if (type == 'section' || type == 'subdesc') {
+    if (type == 'section') {
       return {
         'type': type,
         'description': descCtrl.text.trim(),
+      };
+    }
+    if (type == 'subdesc') {
+      return {
+        'type': type,
+        'description': descCtrl.toHtml(),
       };
     }
     if (type == 'note') {
       return {
         'type': 'note',
         'pricing': 'priced',
-        'description': descCtrl.text.trim(),
+        'description': descCtrl.toHtml(),
         'photos': photos,
         'photo_captions': captionCtrls.map((c) => c.text.trim()).toList(),
       };
@@ -113,7 +120,7 @@ class _QuoteItemDraft {
       'type': 'item',
       'pricing': pricing,
       'hide_pricing': pricing != 'priced' && hidePricing,
-      'description': descCtrl.text.trim(),
+      'description': descCtrl.toHtml(),
       'unit': unitCtrl.text.trim().isEmpty ? 'Nos' : unitCtrl.text.trim(),
       'quantity': quantity,
       'unit_price': pricing == 'priced' ? unitPrice : 0.0,
@@ -703,38 +710,8 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
   // ---------- Rich Text Formatting helpers ----------
 
-  void _applyHtmlWrap(
-    TextEditingController ctrl,
-    String openTag,
-    String closeTag, {
-    TextSelection? selectionOverride,
-  }) {
-    final text = ctrl.text;
-    final sel = selectionOverride ?? ctrl.selection;
-    if (sel.isValid && !sel.isCollapsed && sel.start >= 0 && sel.end <= text.length) {
-      final selected = text.substring(sel.start, sel.end);
-      final updated = '${text.substring(0, sel.start)}$openTag$selected$closeTag${text.substring(sel.end)}';
-      ctrl.value = TextEditingValue(
-        text: updated,
-        selection: TextSelection.collapsed(offset: sel.start + openTag.length + selected.length + closeTag.length),
-      );
-    } else if (text.trim().isNotEmpty) {
-      ctrl.text = '$openTag$text$closeTag';
-    } else {
-      ctrl.text = '$openTag$closeTag';
-    }
-    _onFormMutated();
-  }
-
-  static String _colorToHex(Color color) {
-    final r = (color.r * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-    final g = (color.g * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-    final b = (color.b * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-    return '#$r$g$b'.toUpperCase();
-  }
-
   Future<void> _chooseAndApplyColor(
-    TextEditingController ctrl, {
+    RichTextEditingController ctrl, {
     required bool isHighlight,
   }) async {
     final savedSelection = ctrl.selection;
@@ -754,24 +731,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
         _activeForeColor = picked;
       }
     });
-    final hex = _colorToHex(picked);
-    final openTag = isHighlight ? '<span style="background-color: $hex">' : '<span style="color: $hex">';
-    _applyHtmlWrap(ctrl, openTag, '</span>', selectionOverride: savedSelection);
-  }
-
-  void _applyHtmlList(TextEditingController ctrl, bool ordered) {
-    final tag = ordered ? 'ol' : 'ul';
-    final lines = ctrl.text
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .map((l) => '<li>$l</li>')
-        .join();
-    if (lines.isEmpty) {
-      ctrl.text = '<$tag><li>Item</li></$tag>';
-    } else {
-      ctrl.text = '<$tag>$lines</$tag>';
-    }
+    ctrl.applyColor(picked, isBackground: isHighlight, selectionOverride: savedSelection);
     _onFormMutated();
   }
 
@@ -2152,57 +2112,90 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
     );
   }
 
-  Widget _richToolbar(TextEditingController ctrl) {
-    return Wrap(
-      spacing: 4,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        IconButton(
-          tooltip: 'Bold',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_bold, size: 17),
-          onPressed: () => _applyHtmlWrap(ctrl, '<b>', '</b>'),
-        ),
-        _colorSplitButton(
-          tooltipApply: 'Apply text color',
-          tooltipPick: 'Choose text color',
-          color: _activeForeColor,
-          isHighlight: false,
-          onApply: () => _applyHtmlWrap(ctrl, '<span style="color: ${_colorToHex(_activeForeColor)}">', '</span>'),
-          onPick: () => _chooseAndApplyColor(ctrl, isHighlight: false),
-        ),
-        _colorSplitButton(
-          tooltipApply: 'Apply highlight color',
-          tooltipPick: 'Choose background color',
-          color: _activeHiliteColor,
-          isHighlight: true,
-          onApply: () =>
-              _applyHtmlWrap(ctrl, '<span style="background-color: ${_colorToHex(_activeHiliteColor)}">', '</span>'),
-          onPick: () => _chooseAndApplyColor(ctrl, isHighlight: true),
-        ),
-        IconButton(
-          tooltip: 'Bullet list',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_list_bulleted, size: 17),
-          onPressed: () => _applyHtmlList(ctrl, false),
-        ),
-        IconButton(
-          tooltip: 'Numbered list',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_list_numbered, size: 17),
-          onPressed: () => _applyHtmlList(ctrl, true),
-        ),
-        IconButton(
-          tooltip: 'Clear HTML formatting',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.format_clear, size: 17),
-          onPressed: () {
-            ctrl.text = stripRichTextHtml(ctrl.text);
-            _onFormMutated();
-          },
-        ),
-      ],
+  Widget _richToolbar(RichTextEditingController ctrl) {
+    return ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        final active = ctrl.activeStyle;
+        final boldActive = active.bold;
+        final foreColor = active.color ?? _activeForeColor;
+        final bgColor = active.bgColor ?? _activeHiliteColor;
+
+        return Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              height: 32,
+              decoration: BoxDecoration(
+                color: boldActive ? RmColors.crimsonSoft : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: boldActive ? RmColors.crimson : const Color(0xFFE2E8F0)),
+              ),
+              child: IconButton(
+                tooltip: 'Bold',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 34, height: 32),
+                icon: Icon(Icons.format_bold, size: 17, color: boldActive ? RmColors.crimson : RmColors.text),
+                onPressed: () {
+                  ctrl.toggleBold();
+                  _onFormMutated();
+                },
+              ),
+            ),
+            _colorSplitButton(
+              tooltipApply: 'Apply text color',
+              tooltipPick: 'Choose text color',
+              color: foreColor,
+              isHighlight: false,
+              onApply: () {
+                ctrl.applyColor(_activeForeColor, isBackground: false);
+                _onFormMutated();
+              },
+              onPick: () => _chooseAndApplyColor(ctrl, isHighlight: false),
+            ),
+            _colorSplitButton(
+              tooltipApply: 'Apply highlight color',
+              tooltipPick: 'Choose background color',
+              color: bgColor,
+              isHighlight: true,
+              onApply: () {
+                ctrl.applyColor(_activeHiliteColor, isBackground: true);
+                _onFormMutated();
+              },
+              onPick: () => _chooseAndApplyColor(ctrl, isHighlight: true),
+            ),
+            IconButton(
+              tooltip: 'Bullet list',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_list_bulleted, size: 17),
+              onPressed: () {
+                ctrl.toggleList(ordered: false);
+                _onFormMutated();
+              },
+            ),
+            IconButton(
+              tooltip: 'Numbered list',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_list_numbered, size: 17),
+              onPressed: () {
+                ctrl.toggleList(ordered: true);
+                _onFormMutated();
+              },
+            ),
+            IconButton(
+              tooltip: 'Clear formatting',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.format_clear, size: 17),
+              onPressed: () {
+                ctrl.clearFormatting();
+                _onFormMutated();
+              },
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -2447,7 +2440,7 @@ class _RichColorPickerDialogState extends State<_RichColorPickerDialog> {
   Widget build(BuildContext context) {
     final current = _hsv.toColor();
     final hueColor = HSVColor.fromAHSV(1.0, _hsv.hue, 1.0, 1.0).toColor();
-    final hex = _QuotationBuilderScreenState._colorToHex(current);
+    final hex = RichTextEditingController.colorToHex(current);
 
     return AlertDialog(
       title: Row(
@@ -2634,7 +2627,7 @@ class _RichColorPickerDialogState extends State<_RichColorPickerDialog> {
                 spacing: 8,
                 runSpacing: 8,
                 children: _presets.map((c) {
-                  final active = _QuotationBuilderScreenState._colorToHex(c) == hex;
+                  final active = RichTextEditingController.colorToHex(c) == hex;
                   return InkWell(
                     onTap: () => _selectColor(c),
                     borderRadius: BorderRadius.circular(999),

@@ -54,9 +54,6 @@
         <section class="card">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                    </span>
                     Lead Details
                 </h2>
                 <span class="pill pill-{{ $lead->statusTone() }}"><i></i>{{ $lead->statusLabel() }}</span>
@@ -90,9 +87,6 @@
         <section class="card">
             <header class="card-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user"/></svg>
-                    </span>
                     Contact &amp; Documents
                 </h2>
             </header>
@@ -140,9 +134,6 @@
         <section class="card">
             <header class="card-head recent-head">
                 <h2>
-                    <span class="head-ic">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
-                    </span>
                     Linked Quotations ({{ $lead->quotations->count() }})
                 </h2>
                 @if($lead->quotations->isNotEmpty())

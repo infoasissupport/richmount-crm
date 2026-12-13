@@ -17,6 +17,21 @@
         <h1>{{ $lead->company_name }}</h1>
         <p class="sub">{{ $lead->lead_number }} &bull; {{ $lead->subject }} &bull; {{ $lead->branch->name }}</p>
     </div>
+    <div class="page-actions">
+        @can('leads.edit')
+        <button class="btn btn-ghost" type="button" onclick="openEditLeadModal(editLeadData)">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+            Edit Lead
+        </button>
+        @endcan
+
+        @can('quotes.create')
+        <a class="btn btn-primary" href="{{ route('quotations.builder', ['lead' => $lead->id]) }}">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
+            Create Quotation
+        </a>
+        @endcan
+    </div>
 </section>
 
 <div class="dash-scroll">

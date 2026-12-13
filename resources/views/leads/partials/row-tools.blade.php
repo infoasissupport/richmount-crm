@@ -20,7 +20,11 @@
             <dl class="kv" data-f="rows"></dl>
         </div>
         <div class="drawer-foot">
-            <a class="btn btn-primary" data-f="open">
+            <a class="btn btn-primary" data-f="quote" hidden>
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
+                Create Quotation
+            </a>
+            <a class="btn btn-ghost" data-f="open">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                 Open lead
             </a>
@@ -73,6 +77,11 @@
             `<li class="${i < idx ? 'done' : i === idx ? 'current' : ''}"><span>${i < idx ? svgIcon('check', 'xs') : i + 1}</span>${s[1]}</li>`).join('');
         f('rows').innerHTML = d.rows.map(r => `<dt>${escHtml(r[0])}</dt><dd>${escHtml(r[1])}</dd>`).join('');
         f('open').href = d.url;
+        const qBtn = f('quote');
+        if (qBtn) {
+            qBtn.hidden = !d.createQuoteUrl;
+            if (d.createQuoteUrl) qBtn.href = d.createQuoteUrl;
+        }
         f('edit').hidden = !d.edit;
         f('edit').onclick = d.edit ? () => { closeLeadDrawer(); openEditLeadModal(d.edit); } : null;
         wrap.style.display = 'flex';

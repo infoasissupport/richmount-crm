@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ExpenseCategory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,8 @@ class Expense extends Model
         'branch_id',
         'user_id',
         'category',
+        'wages_party',
+        'vendor_id',
         'vendor_name',
         'vendor_trn',
         'vendor_address',
@@ -106,6 +109,14 @@ class Expense extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * The Accounts vendor-list entry this bill is booked to, when the accountant has linked one.
+     */
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class);
+    }
+
     public function vehicle(): BelongsTo
     {
         return $this->belongsTo(Vehicle::class);
@@ -147,6 +158,14 @@ class Expense extends Model
         return $query->whereNotNull('verified_at');
     }
 
+    /**
+     * Display label for the expense type (also for keys from the previous list).
+     */
+    public function categoryLabel(): string
+    {
+        return ExpenseCategory::labelFor($this->category);
+    }
+
     public function statusTone(): string
     {
         return match ($this->status) {
@@ -168,6 +187,7 @@ class Expense extends Model
             'expense_number' => $this->expense_number,
             'update_url' => route('expenses.update', $this),
             'category' => $this->category,
+            'wages_party' => $this->wages_party,
             'vehicle_id' => $this->vehicle_id,
             'vehicle_label' => $this->vehicle?->registration_number,
             'project_id' => $this->project_id,
@@ -175,6 +195,7 @@ class Expense extends Model
             'type' => $this->type,
             'company_card_id' => $this->company_card_id,
             'company_card_label' => $this->companyCard?->displayLabel(),
+            'vendor_id' => $this->vendor_id,
             'vendor_name' => $this->vendor_name,
             'vendor_trn' => $this->vendor_trn,
             'vendor_address' => $this->vendor_address,
@@ -208,7 +229,8 @@ class Expense extends Model
             ['Submitted By', $this->user?->name],
             ['Branch', $this->branch?->name],
             ['Date', $this->date?->format('d M Y')],
-            ['Category', $this->category ? ucwords(str_replace('_', ' ', $this->category)) : null],
+            ['Expense Type', $this->category ? $this->categoryLabel() : null],
+            ['Wages Party', $this->wages_party],
             ['Project', $this->project ? $this->project->project_number.' · '.$this->project->name : null],
             ['Vehicle', $this->vehicle?->registration_number],
             ['Payment', $this->type === 'card' ? 'Company Card'.($this->companyCard ? ' · '.$this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],

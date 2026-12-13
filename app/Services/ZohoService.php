@@ -17,12 +17,19 @@ use Illuminate\Support\Facades\Log;
 class ZohoService
 {
     protected string $clientId;
+
     protected string $clientSecret;
+
     protected string $refreshToken;
+
     protected string $organizationId;
+
     protected string $accountsUrl;
+
     protected string $apiUrl;
+
     protected string $scope;
+
     protected bool $isMock;
 
     /** @var array<int, array<string, mixed>>|null */
@@ -93,7 +100,7 @@ class ZohoService
     {
         $conn = $this->activeConnection();
         if ($conn && ! empty($conn->api_domain)) {
-            return rtrim($conn->api_domain, '/') . '/books/v3';
+            return rtrim($conn->api_domain, '/').'/books/v3';
         }
 
         return $this->apiUrl;
@@ -122,7 +129,7 @@ class ZohoService
         }
 
         if ($customClientId || $customClientSecret) {
-            $conn = $this->activeConnection() ?? new ZohoConnection();
+            $conn = $this->activeConnection() ?? new ZohoConnection;
             $conn->fill([
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
@@ -130,7 +137,7 @@ class ZohoService
             $conn->save();
         }
 
-        return $this->getEffectiveAccountsUrl() . '/oauth/v2/auth?' . http_build_query([
+        return $this->getEffectiveAccountsUrl().'/oauth/v2/auth?'.http_build_query([
             'scope' => $this->scope,
             'client_id' => $clientId,
             'response_type' => 'code',
@@ -169,7 +176,7 @@ class ZohoService
         $apiDomain = rtrim($tokenData['api_domain'] ?? 'https://www.zohoapis.com', '/');
         $expiresIn = (int) ($tokenData['expires_in'] ?? 3600);
 
-        $orgResponse = Http::withHeaders(['Authorization' => 'Zoho-oauthtoken ' . $accessToken])
+        $orgResponse = Http::withHeaders(['Authorization' => 'Zoho-oauthtoken '.$accessToken])
             ->timeout(20)
             ->get("{$apiDomain}/books/v3/organizations");
 
@@ -178,7 +185,7 @@ class ZohoService
             ?? collect($organizations)->firstWhere('is_default_org', true)
             ?? ($organizations[0] ?? null);
 
-        $conn = $existing ?? new ZohoConnection();
+        $conn = $existing ?? new ZohoConnection;
         $conn->fill([
             'client_id' => $clientId,
             'client_secret' => $clientSecret,
@@ -254,7 +261,7 @@ class ZohoService
                 throw new \RuntimeException('Zoho access token expired and no refresh token is available. Please reconnect Zoho Books.');
             }
 
-            $response = Http::asForm()->timeout(20)->post($this->getEffectiveAccountsUrl() . '/oauth/v2/token', [
+            $response = Http::asForm()->timeout(20)->post($this->getEffectiveAccountsUrl().'/oauth/v2/token', [
                 'refresh_token' => $conn->refresh_token,
                 'client_id' => $this->getEffectiveClientId(),
                 'client_secret' => $this->getEffectiveClientSecret(),
@@ -274,7 +281,7 @@ class ZohoService
             }
 
             Log::error('Failed to refresh Zoho OAuth token', ['response' => $data]);
-            throw new \RuntimeException('Zoho OAuth token refresh failed: ' . ($data['error'] ?? 'Please reconnect Zoho Books.'));
+            throw new \RuntimeException('Zoho OAuth token refresh failed: '.($data['error'] ?? 'Please reconnect Zoho Books.'));
         }
 
         if ($forceRefresh) {
@@ -294,7 +301,7 @@ class ZohoService
             }
 
             Log::error('Failed to refresh Zoho OAuth token', ['response' => $response->json()]);
-            throw new \RuntimeException('Zoho OAuth Token refresh failed: ' . ($response['error'] ?? 'Unknown error'));
+            throw new \RuntimeException('Zoho OAuth Token refresh failed: '.($response['error'] ?? 'Unknown error'));
         });
     }
 
@@ -338,17 +345,17 @@ class ZohoService
         }
 
         $token = $this->getAccessToken($retried);
-        $url = $this->getEffectiveApiBaseUrl() . '/' . ltrim($path, '/');
+        $url = $this->getEffectiveApiBaseUrl().'/'.ltrim($path, '/');
 
         $query = array_merge(['organization_id' => $orgId], $options['query'] ?? []);
         $client = Http::withHeaders([
-            'Authorization' => 'Zoho-oauthtoken ' . $token,
+            'Authorization' => 'Zoho-oauthtoken '.$token,
         ])->timeout(25);
 
         $response = match (strtoupper($method)) {
             'GET' => $client->get($url, $query),
-            'POST' => $client->post($url . '?' . http_build_query($query), $options['json'] ?? []),
-            'PUT' => $client->put($url . '?' . http_build_query($query), $options['json'] ?? []),
+            'POST' => $client->post($url.'?'.http_build_query($query), $options['json'] ?? []),
+            'PUT' => $client->put($url.'?'.http_build_query($query), $options['json'] ?? []),
             default => throw new \InvalidArgumentException("Unsupported Zoho HTTP method: {$method}"),
         };
 
@@ -429,7 +436,7 @@ class ZohoService
 
         if ($this->isMock) {
             if (! $user->zoho_petty_cash_account_id) {
-                $user->update(['zoho_petty_cash_account_id' => 'zoho_petty_' . $user->id]);
+                $user->update(['zoho_petty_cash_account_id' => 'zoho_petty_'.$user->id]);
             }
 
             return $user->zoho_petty_cash_account_id;
@@ -577,11 +584,12 @@ class ZohoService
 
         $keywords = match (strtolower($category)) {
             'fuel' => ['fuel', 'petrol', 'automobile', 'vehicle', 'diesel', 'travel'],
-            'materials' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
-            'tools' => ['tool', 'equipment', 'repair', 'maintenance'],
-            'meals' => ['meal', 'food', 'entertainment', 'staff welfare'],
-            'transport' => ['transport', 'travel', 'freight', 'delivery', 'parking'],
-            'labor' => ['labor', 'labour', 'subcontract', 'contract', 'wage'],
+            'purchase', 'materials' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
+            'asset_purchase', 'tools' => ['asset', 'tool', 'equipment', 'machinery', 'vehicle', 'repair', 'maintenance'],
+            'meals' => ['food', 'refreshment', 'meal', 'entertainment', 'staff welfare'],
+            'transport' => ['transport', 'travel', 'freight', 'delivery'],
+            'parking' => ['parking', 'transport', 'travel'],
+            'wages', 'labor' => ['wage', 'labor', 'labour', 'subcontract', 'contract'],
             'permits' => ['permit', 'license', 'government', 'fee', 'municipality'],
             default => ['other expense', 'general', 'miscellaneous', 'office'],
         };
@@ -744,7 +752,7 @@ class ZohoService
                 return;
             }
         } catch (\Throwable $e) {
-            Log::warning("Immediate Zoho sync deferred [{$jobClass}]: " . $e->getMessage());
+            Log::warning("Immediate Zoho sync deferred [{$jobClass}]: ".$e->getMessage());
         }
 
         $jobClass::dispatch($model);
@@ -768,7 +776,7 @@ class ZohoService
                 $service->syncVendor($clean, $entityId, $meta);
             }
         } catch (\Throwable $e) {
-            Log::warning("Zoho vendor sync failed [{$clean}]: " . $e->getMessage());
+            Log::warning("Zoho vendor sync failed [{$clean}]: ".$e->getMessage());
         }
     }
 
@@ -796,7 +804,7 @@ class ZohoService
             payload: $payload,
             callback: function () use ($cleanName, $meta) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_ven_' . substr(md5(strtolower($cleanName)), 0, 10);
+                    $zohoId = 'zh_ven_'.substr(md5(strtolower($cleanName)), 0, 10);
 
                     return [
                         'code' => 0,
@@ -932,7 +940,7 @@ class ZohoService
             payload: $payload,
             callback: function () use ($project, $payload) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_prj_' . time() . '_' . $project->id;
+                    $zohoId = 'zh_prj_'.time().'_'.$project->id;
                     $project->update([
                         'zoho_project_id' => $zohoId,
                         'zoho_status' => 'synced',
@@ -1010,7 +1018,7 @@ class ZohoService
         if (empty($lineItems)) {
             $lineItems = [
                 [
-                    'description' => "Invoice #{$invoice->invoice_number} - " . ($invoice->project?->name ?? 'Project Billing'),
+                    'description' => "Invoice #{$invoice->invoice_number} - ".($invoice->project?->name ?? 'Project Billing'),
                     'rate' => (float) $invoice->subtotal,
                     'quantity' => 1,
                     'tax_percentage' => $vatRate > 0 ? round($vatRate * 100, 2) : 0,
@@ -1038,7 +1046,7 @@ class ZohoService
             payload: $payload,
             callback: function () use ($invoice, $payload, $clientName, $vatRate, $lineItems) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_inv_' . time() . '_' . $invoice->id;
+                    $zohoId = 'zh_inv_'.time().'_'.$invoice->id;
                     $invoice->update([
                         'zoho_invoice_id' => $zohoId,
                         'zoho_status' => 'synced',
@@ -1105,7 +1113,9 @@ class ZohoService
             ? "Petty Cash - {$expense->user->name}"
             : ($expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}");
 
-        $vendorName = $expense->vendor_name ?: 'General Supplier';
+        // wages are paid to a party (labour supplier / worker): Accounts posts them to that party's ledger
+        $vendorName = $expense->vendor_name ?: ($expense->wages_party ?: 'General Supplier');
+        $categoryText = $expense->categoryLabel().($expense->wages_party ? " - {$expense->wages_party}" : '');
 
         $payload = [
             'account_name' => $accountName,
@@ -1114,7 +1124,7 @@ class ZohoService
             'tax_percentage' => ((float) $expense->vat_rate) > 0 ? 5 : 0,
             'vendor_name' => $vendorName,
             'reference_number' => $expense->bill_number ?: $expense->expense_number,
-            'description' => trim("{$expense->category}: {$expense->description}", ': '),
+            'description' => trim("{$categoryText}: {$expense->description}", ': '),
             'customer_name' => $expense->project?->client_name,
         ];
 
@@ -1126,7 +1136,7 @@ class ZohoService
             payload: $payload,
             callback: function () use ($expense, $payload, $vendorName) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_exp_' . time() . '_' . $expense->id;
+                    $zohoId = 'zh_exp_'.time().'_'.$expense->id;
                     $expense->update([
                         'zoho_expense_id' => $zohoId,
                         'zoho_status' => 'synced',
@@ -1183,7 +1193,7 @@ class ZohoService
     public function syncTransfer(Transfer $transfer): ZohoSyncLog
     {
         $transfer->loadMissing(['fromUser', 'toUser', 'branch']);
-        $toAccountName = 'Petty Cash - ' . ($transfer->toUser?->name ?? 'Engineer');
+        $toAccountName = 'Petty Cash - '.($transfer->toUser?->name ?? 'Engineer');
 
         $payload = [
             'transaction_type' => 'transfer_fund',
@@ -1202,7 +1212,7 @@ class ZohoService
             payload: $payload,
             callback: function () use ($transfer, $payload) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_trf_' . time() . '_' . $transfer->id;
+                    $zohoId = 'zh_trf_'.time().'_'.$transfer->id;
                     $transfer->update([
                         'zoho_transfer_id' => $zohoId,
                         'zoho_status' => 'synced',
@@ -1281,7 +1291,7 @@ class ZohoService
 
             return $log;
         } catch (\Throwable $e) {
-            Log::error("Zoho Sync Failed [{$reference}]: " . $e->getMessage());
+            Log::error("Zoho Sync Failed [{$reference}]: ".$e->getMessage());
 
             $log->update([
                 'status' => 'failed',
@@ -1349,7 +1359,7 @@ class ZohoService
         // Fallback for standalone seeded demo logs without matching entity action
         $log->update([
             'status' => 'synced',
-            'zoho_id' => 'zh_retry_' . time(),
+            'zoho_id' => 'zh_retry_'.time(),
             'message' => 'Synchronized successfully upon retry.',
             'synced_at' => now(),
         ]);

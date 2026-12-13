@@ -95,4 +95,12 @@ class LeadPolicy
 
         return false;
     }
+
+    /**
+     * Adding a note or comment: only the project engineer who can open the lead.
+     */
+    public function comment(User $user, Lead $lead): bool
+    {
+        return $user->isEngineer() && $this->view($user, $lead);
+    }
 }

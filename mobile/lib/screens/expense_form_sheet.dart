@@ -13,6 +13,32 @@ import '../core/auth_state.dart';
 import '../core/ocr_helper.dart';
 import '../widgets/richmount_components.dart';
 
+/// Expense types, same values and order as App\Support\ExpenseCategory on the server.
+const expenseCategoryLabels = <String, String>{
+  'purchase': 'Purchase (Materials / Fuel / Rental)',
+  'asset_purchase': 'Asset Purchase (Tools, Equipment & Vehicle)',
+  'transport': 'Transportation & Delivery',
+  'fuel': 'Fuel (Vehicle)',
+  'wages': 'Wages',
+  'meals': 'Food & Refreshment',
+  'parking': 'Parking',
+  'permits': 'Permit Fee',
+  'other': 'Other Expense',
+};
+
+/// Keys from the previous list (renamed on the server).
+const _legacyExpenseCategories = <String, String>{
+  'materials': 'purchase',
+  'tools': 'asset_purchase',
+  'labor': 'wages',
+  'miscellaneous': 'other',
+};
+
+/// Display label for a stored expense type.
+String expenseCategoryLabel(String? value) {
+  final v = _legacyExpenseCategories[value] ?? value ?? '';
+  return expenseCategoryLabels[v] ?? v;
+}
 class _ExpenseLineDraft {
   _ExpenseLineDraft({this.description = '', this.quantity = 1, this.rate = 0});
 
@@ -51,8 +77,22 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
   bool _scanBannerError = false;
 
   int? _projectId;
-  String _category = 'materials';
+  String _category = 'purchase';
   int? _vehicleId;
+  // parking is charged to a project or a vehicle (one of them)
+  String _parkingFor = 'project';
+  final _wagesPartyCtrl = TextEditingController();
+
+  static const _categories = expenseCategoryLabels;
+
+  static String _normalizeCategory(String? value) {
+    final v = _legacyExpenseCategories[value] ?? value ?? 'purchase';
+    return _categories.containsKey(v) ? v : 'purchase';
+  }
+
+  bool get _parkingOnVehicle => _category == 'parking' && _parkingFor == 'vehicle';
+
+  bool get _needsVehicle => _category == 'fuel' || _parkingOnVehicle;
   String _type = 'cash';
   int? _cardId;
   double _vatRate = 0.05;
@@ -100,8 +140,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     if (_isEdit) {
       final e = widget.existingExpense!;
       _projectId = e['project_id'] != null ? asInt(e['project_id']) : null;
-      _category = (e['category'] ?? 'materials').toString();
+      _category = _normalizeCategory(e['category']?.toString());
       _vehicleId = e['vehicle_id'] != null ? asInt(e['vehicle_id']) : null;
+      _parkingFor = _category == 'parking' && _vehicleId != null ? 'vehicle' : 'project';
+      _wagesPartyCtrl.text = (e['wages_party'] ?? '').toString();
       _type = (e['type'] ?? 'cash').toString();
       _cardId = e['company_card_id'] != null ? asInt(e['company_card_id']) : null;
       _vatRate = asDouble(e['vat_rate'], 0.05) == 0 ? 0.0 : 0.05;
@@ -146,6 +188,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     _termsCtrl.dispose();
     _jobCtrl.dispose();
     _descCtrl.dispose();
+    _wagesPartyCtrl.dispose();
     super.dispose();
   }
 
@@ -281,7 +324,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
 
     setState(() {
       if (data['category'] != null) {
-        _category = data['category'].toString();
+        _category = _normalizeCategory(data['category'].toString());
         filled.add('category');
       }
       if (data['vehicle_id'] != null) {
@@ -455,6 +498,14 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
       showAppSnack(context, 'Please select a vehicle for fuel expenses.', isError: true);
       return;
     }
+    if (_category == 'parking' && _parkingFor == 'project' && _projectId == null) {
+      showAppSnack(context, 'Please select the project for this parking expense.', isError: true);
+      return;
+    }
+    if (_parkingOnVehicle && _vehicleId == null) {
+      showAppSnack(context, 'Please select the vehicle for this parking expense.', isError: true);
+      return;
+    }
     final validItems = _items
         .where((i) => i.description.trim().isNotEmpty || i.rate > 0)
         .toList();
@@ -466,9 +517,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     setState(() => _saving = true);
     try {
       final fields = <String, String>{
-        if (_projectId != null) 'project_id': _projectId.toString(),
+        if (_projectId != null && !_parkingOnVehicle) 'project_id': _projectId.toString(),
         'category': _category,
-        if (_category == 'fuel' && _vehicleId != null) 'vehicle_id': _vehicleId.toString(),
+        if (_needsVehicle && _vehicleId != null) 'vehicle_id': _vehicleId.toString(),
+        if (_category == 'wages') 'wages_party': _wagesPartyCtrl.text.trim(),
         'type': _type,
         if (_type == 'card' && _cardId != null) 'company_card_id': _cardId.toString(),
         'vendor_name': _vendorCtrl.text.trim(),
@@ -617,10 +669,47 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: _category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Expense Type'),
+                    items: _categories.entries
+                        .map((c) => DropdownMenuItem(value: c.key, child: Text(c.value, overflow: TextOverflow.ellipsis)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _category = v ?? 'purchase'),
+                  ),
+                  if (_category == 'wages') ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _wagesPartyCtrl,
+                      maxLength: 150,
+                      decoration: const InputDecoration(
+                        labelText: 'Party Name *',
+                        helperText: 'Helps Accounts post the wages to the correct ledger',
+                        counterText: '',
+                      ),
+                      validator: (v) => _category == 'wages' && (v == null || v.trim().isEmpty)
+                          ? 'Enter the party name for these wages'
+                          : null,
+                    ),
+                  ],
+                  if (_category == 'parking') ...[
+                    const SizedBox(height: 12),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'project', label: Text('Project'), icon: Icon(Icons.business_center_outlined, size: 16)),
+                        ButtonSegment(value: 'vehicle', label: Text('Vehicle'), icon: Icon(Icons.directions_car_outlined, size: 16)),
+                      ],
+                      selected: {_parkingFor},
+                      onSelectionChanged: (s) => setState(() => _parkingFor = s.first),
+                    ),
+                  ],
+                  if (!_parkingOnVehicle) ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
                     initialValue: _projects.any((p) => asInt(p['id']) == _projectId) ? _projectId : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Project'),
+                    decoration: InputDecoration(labelText: _category == 'parking' ? 'Project *' : 'Project'),
                     items: [
                       const DropdownMenuItem<int?>(value: null, child: Text('General Overhead (No Project)')),
                       ..._projects.map((p) => DropdownMenuItem<int?>(
@@ -630,43 +719,19 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     ],
                     onChanged: (v) => setState(() => _projectId = v),
                   ),
+                  ],
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _category,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Category'),
-                          items: const [
-                            DropdownMenuItem(value: 'materials', child: Text('Materials')),
-                            DropdownMenuItem(value: 'fuel', child: Text('Fuel & Petrol')),
-                            DropdownMenuItem(value: 'tools', child: Text('Tools & Equipment')),
-                            DropdownMenuItem(value: 'transport', child: Text('Transport / Salik')),
-                            DropdownMenuItem(value: 'meals', child: Text('Meals')),
-                            DropdownMenuItem(value: 'labor', child: Text('Labor')),
-                            DropdownMenuItem(value: 'permits', child: Text('Permits')),
-                            DropdownMenuItem(value: 'miscellaneous', child: Text('Miscellaneous')),
-                          ],
-                          onChanged: (v) => setState(() => _category = v ?? 'materials'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _type,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Payment Method'),
-                          items: const [
-                            DropdownMenuItem(value: 'cash', child: Text('Cash (Petty Cash)')),
-                            DropdownMenuItem(value: 'card', child: Text('Company Card')),
-                          ],
-                          onChanged: (v) => setState(() => _type = v ?? 'cash'),
-                        ),
-                      ),
+                  DropdownButtonFormField<String>(
+                    initialValue: _type,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Payment Method'),
+                    items: const [
+                      DropdownMenuItem(value: 'cash', child: Text('Cash (Petty Cash)')),
+                      DropdownMenuItem(value: 'card', child: Text('Company Card')),
                     ],
+                    onChanged: (v) => setState(() => _type = v ?? 'cash'),
                   ),
-                  if (_category == 'fuel') ...[
+                  if (_needsVehicle) ...[
                     const SizedBox(height: 12),
                     Row(
                       children: [

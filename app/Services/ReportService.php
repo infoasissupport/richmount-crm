@@ -5,14 +5,141 @@ namespace App\Services;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Models\Lead;
 use App\Models\Project;
 use App\Models\PurchaseOrder;
+use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class ReportService
 {
+    /**
+     * Quotation statuses that still have to go out to the client.
+     */
+    public const QUOTE_STATUSES_PENDING_TO_SEND = ['draft', 'pending', 'approved', 'rejected'];
+
+    /**
+     * Lead list filters on the estimation report, keyed by the ?view= value.
+     */
+    public const ESTIMATION_LEAD_VIEWS = ['all', 'open', 'sent', 'awarded', 'pending'];
+
+    /**
+     * Leads the estimation user can see, within the report's date range and search.
+     *
+     * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
+     */
+    public function estimationLeadsQuery(User $user, array $filters = []): Builder
+    {
+        return Lead::accessibleBy($user)
+            ->search($filters['search'] ?? null)
+            ->when($filters['date_from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('lead_date', '>=', $from))
+            ->when($filters['date_to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('lead_date', '<=', $to));
+    }
+
+    /**
+     * Narrows the estimation leads to one figure on the report: not assigned or not quoted, or by the status of
+     * the lead's current (latest) quotation.
+     */
+    public function applyEstimationLeadView(Builder $query, string $view): Builder
+    {
+        return match ($view) {
+            'open' => $query->where(fn (Builder $q) => $q->whereNull('assigned_engineer_id')->orWhereDoesntHave('quotations')),
+            'sent' => $this->whereLatestQuoteStatus($query, ['sent']),
+            'awarded' => $this->whereLatestQuoteStatus($query, ['awarded']),
+            'pending' => $this->whereLatestQuoteStatus($query, self::QUOTE_STATUSES_PENDING_TO_SEND),
+            default => $query,
+        };
+    }
+
+    /**
+     * Lead and quotation counts for the estimation report figures (one current quotation per lead).
+     *
+     * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
+     * @return array{all: int, open: int, sent: int, awarded: int, pending: int}
+     */
+    public function estimationLeadCounts(User $user, array $filters = []): array
+    {
+        $counts = [];
+        foreach (self::ESTIMATION_LEAD_VIEWS as $view) {
+            $counts[$view] = $this->applyEstimationLeadView($this->estimationLeadsQuery($user, $filters), $view)->count();
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Leads assigned to the engineer that have no quotation yet and are still open.
+     */
+    public function engineerLeadsPendingToQuoteQuery(User $engineer): Builder
+    {
+        return Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereNotIn('stage', ['awarded', 'lost'])
+            ->where('status', '!=', 'Closed')
+            ->whereDoesntHave('quotations');
+    }
+
+    /**
+     * The engineer's own work figures for their reports page.
+     *
+     * @return array{leads: int, quotes: int, pending_quote: int, transfers_pending: int, expenses_rejected: int}
+     */
+    public function engineerWorkCounts(User $engineer): array
+    {
+        return [
+            'leads' => Lead::where('assigned_engineer_id', $engineer->id)->count(),
+            'quotes' => Quotation::where('prepared_by_id', $engineer->id)->count(),
+            'pending_quote' => $this->engineerLeadsPendingToQuoteQuery($engineer)->count(),
+            'transfers_pending' => Transfer::pendingInvolving($engineer)->count(),
+            'expenses_rejected' => Expense::where('user_id', $engineer->id)->where('status', 'rejected')->count(),
+        ];
+    }
+
+    /**
+     * Spend the engineer recorded (cash and card, rejected bills left out), totalled per project.
+     *
+     * @return array{cash: float, card: float, total: float, count: int, projects: Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>}
+     */
+    public function engineerSpendByProject(User $engineer): array
+    {
+        $expenses = Expense::where('user_id', $engineer->id)
+            ->where('status', '!=', 'rejected')
+            ->with('project')
+            ->get();
+
+        $projects = $expenses
+            ->groupBy(fn (Expense $expense) => $expense->project_id ?? 0)
+            ->map(fn (Collection $rows) => [
+                'project_number' => $rows->first()->project?->project_number ?? '—',
+                'name' => $rows->first()->project?->name ?? 'General / Overhead',
+                'client' => $rows->first()->project?->client_name,
+                'cash' => round((float) $rows->where('type', 'cash')->sum('grand_total'), 2),
+                'card' => round((float) $rows->where('type', 'card')->sum('grand_total'), 2),
+                'total' => round((float) $rows->sum('grand_total'), 2),
+                'count' => $rows->count(),
+            ])
+            ->sortByDesc('total')
+            ->values();
+
+        return [
+            'cash' => round((float) $expenses->where('type', 'cash')->sum('grand_total'), 2),
+            'card' => round((float) $expenses->where('type', 'card')->sum('grand_total'), 2),
+            'total' => round((float) $expenses->sum('grand_total'), 2),
+            'count' => $expenses->count(),
+            'projects' => $projects,
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $statuses
+     */
+    private function whereLatestQuoteStatus(Builder $query, array $statuses): Builder
+    {
+        return $query->whereHas('quotations', fn (Builder $q) => $q->latestPerLead()->whereIn('status', $statuses));
+    }
+
     /**
      * Get Cash in Hand ledger for a specific engineer.
      */
@@ -22,7 +149,7 @@ class ReportService
             ->where('status', 'approved')
             ->with('fromUser')
             ->get()
-            ->map(fn($t) => [
+            ->map(fn ($t) => [
                 'date' => $t->date->toDateString(),
                 'sort_at' => $t->date->timestamp * 1000000 + $t->id,
                 'type' => 'transfer_in',
@@ -43,7 +170,7 @@ class ReportService
             ->where('status', 'approved')
             ->with('toUser')
             ->get()
-            ->map(fn($t) => [
+            ->map(fn ($t) => [
                 'date' => $t->date->toDateString(),
                 'sort_at' => $t->date->timestamp * 1000000 + $t->id,
                 'type' => 'transfer_out',
@@ -65,7 +192,7 @@ class ReportService
             ->where('status', 'approved')
             ->with('project')
             ->get()
-            ->map(fn($e) => [
+            ->map(fn ($e) => [
                 'date' => $e->date->toDateString(),
                 'sort_at' => $e->date->timestamp * 1000000 + $e->id,
                 'type' => 'expense_out',
@@ -126,8 +253,8 @@ class ReportService
             $search = trim($filters['search']);
             $query->where(function ($q) use ($search) {
                 $q->where('project_number', 'like', "%{$search}%")
-                  ->orWhere('name', 'like', "%{$search}%")
-                  ->orWhere('client_name', 'like', "%{$search}%");
+                    ->orWhere('name', 'like', "%{$search}%")
+                    ->orWhere('client_name', 'like', "%{$search}%");
             });
         }
 
@@ -236,7 +363,7 @@ class ReportService
                 return [
                     'date' => $payment->payment_date?->format('d M Y') ?? '—',
                     'invoice_number' => $payment->invoice?->invoice_number ?? '—',
-                    'description' => $payment->payment_method ? 'Payment received via ' . ucfirst(str_replace('_', ' ', $payment->payment_method)) : 'Payment received',
+                    'description' => $payment->payment_method ? 'Payment received via '.ucfirst(str_replace('_', ' ', $payment->payment_method)) : 'Payment received',
                     'client' => $payment->invoice?->client_name ?: '—',
                     'invoice_amount' => (float) $payment->amount,
                     'tax_amount' => 0.0,
@@ -259,7 +386,7 @@ class ReportService
                 'amount' => (float) $expense->grand_total,
                 'tax' => (float) $expense->vat_amount,
                 'payment_method' => ucfirst(str_replace('_', ' ', (string) $expense->type)),
-                'receipt' => $expense->receipt_file ? asset('storage/' . $expense->receipt_file) : null,
+                'receipt' => $expense->receipt_file ? asset('storage/'.$expense->receipt_file) : null,
                 'branch' => $expense->branch?->name ?? '—',
                 'created_by' => $expense->user?->name ?? '—',
                 'status' => ucfirst($expense->status),
@@ -310,14 +437,11 @@ class ReportService
     protected function expenseCategoryLabel(?string $category): string
     {
         return match ($category) {
-            'materials' => 'Material Costs',
-            'labor' => 'Labour Costs',
-            'transport' => 'Transportation Costs',
-            'tools' => 'Equipment / Tools Costs',
-            'fuel' => 'Transportation Costs',
-            'meals' => 'Other Expenses',
-            'permits' => 'Other Expenses',
-            'miscellaneous' => 'Other Expenses',
+            'purchase', 'materials' => 'Material Costs',
+            'wages', 'labor' => 'Labour Costs',
+            'transport', 'fuel', 'parking' => 'Transportation Costs',
+            'asset_purchase', 'tools' => 'Equipment / Tools Costs',
+            'meals', 'permits', 'other', 'miscellaneous' => 'Other Expenses',
             default => ucfirst((string) $category ?: 'Other Expenses'),
         };
     }
@@ -327,7 +451,7 @@ class ReportService
      */
     public function vatSummary(): array
     {
-        $taxPeriod = now()->startOfQuarter()->format('d M Y') . ' - ' . now()->endOfQuarter()->format('d M Y');
+        $taxPeriod = now()->startOfQuarter()->format('d M Y').' - '.now()->endOfQuarter()->format('d M Y');
         $standardRatedSupplies = (float) Invoice::whereNotIn('status', ['draft', 'void'])->sum('subtotal');
         $outputVat = (float) Invoice::whereNotIn('status', ['draft', 'void'])->sum('vat_amount');
 

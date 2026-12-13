@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Expense;
 use App\Models\Lead;
 use App\Models\Quotation;
+use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -42,13 +44,58 @@ class DashboardTest extends TestCase
         $kpis = $response->viewData('kpis');
         $keys = array_column($kpis, 'key');
 
-        $this->assertContains('my_leads', $keys);
-        $this->assertContains('cash_in_hand', $keys);
-        $this->assertContains('my_projects', $keys);
+        $this->assertSame(['my_leads', 'my_quotes', 'my_projects', 'transfers_pending', 'expenses_rejected'], $keys);
 
-        // Verify engineer cash balance format
-        $cashKpi = collect($kpis)->firstWhere('key', 'cash_in_hand');
-        $this->assertStringContainsString('AED', $cashKpi['value']);
+        // no money figures on the engineer dashboard: cash in hand lives on the Expenses page
+        foreach ($kpis as $kpi) {
+            $this->assertStringNotContainsString('AED', $kpi['value']);
+        }
+    }
+
+    public function test_engineer_dashboard_counts_only_their_own_pending_transfers_and_rejected_expenses(): void
+    {
+        $engineer = User::where('email', 'ali.khan@richmount.ae')->firstOrFail();
+        $otherEngineer = User::where('role_name', 'engineer')->whereKeyNot($engineer->id)->firstOrFail();
+        $kpiValue = fn (string $key) => collect($this->actingAs($engineer)->get('/')->viewData('kpis'))->firstWhere('key', $key)['value'];
+
+        $pendingBefore = (int) $kpiValue('transfers_pending');
+        $rejectedBefore = (int) $kpiValue('expenses_rejected');
+
+        $transfer = fn (User $from, User $to, string $status, string $number) => Transfer::create([
+            'transfer_number' => $number,
+            'from_user_id' => $from->id,
+            'to_user_id' => $to->id,
+            'branch_id' => $from->branch_id,
+            'amount' => 100,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'status' => $status,
+        ]);
+        $transfer($engineer, $otherEngineer, 'pending', 'TRF-DASH-1');
+        $transfer($otherEngineer, $engineer, Transfer::STATUS_RECEIVER_APPROVED, 'TRF-DASH-2');
+        $transfer($engineer, $otherEngineer, 'approved', 'TRF-DASH-3');
+        $transfer($otherEngineer, User::where('role_name', 'engineer')->whereKeyNot([$engineer->id, $otherEngineer->id])->firstOrFail(), 'pending', 'TRF-DASH-4');
+
+        $expense = fn (User $owner, string $status, string $number) => Expense::create([
+            'expense_number' => $number,
+            'branch_id' => $owner->branch_id,
+            'user_id' => $owner->id,
+            'category' => 'purchase',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 100,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5,
+            'grand_total' => 105,
+            'description' => 'Dashboard count expense',
+            'status' => $status,
+        ]);
+        $expense($engineer, 'rejected', 'EXP-DASH-1');
+        $expense($engineer, 'approved', 'EXP-DASH-2');
+        $expense($otherEngineer, 'rejected', 'EXP-DASH-3');
+
+        $this->assertSame($pendingBefore + 2, (int) $kpiValue('transfers_pending'));
+        $this->assertSame($rejectedBefore + 1, (int) $kpiValue('expenses_rejected'));
     }
 
     public function test_accountant_dashboard_shows_financial_approval_kpis(): void

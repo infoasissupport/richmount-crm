@@ -39,7 +39,7 @@
 
       const roles = AUTH.USERS;
       const tick = ok => ok ? `<span class="tick yes">${icon('check', 'ic sm')}</span>` : '<span class="tick no">—</span>';
-      $('#matrix').innerHTML = `<header class="card-head"><h2><span class="head-ic">${icon('shield')}</span>Roles &amp; Permissions</h2></header>
+      $('#matrix').innerHTML = `<header class="card-head"><h2>Roles &amp; Permissions</h2></header>
         <div class="table-wrap page"><table class="table matrix"><thead><tr><th>Permission</th><th>Key</th>${roles.map(u => `<th class="ta-c">${esc(u.roleLabel)}</th>`).join('')}</tr></thead><tbody>
         ${GROUPS.map(g => `<tr class="group"><td colspan="${roles.length + 2}">${esc(g[0])}</td></tr>` + g[1].map(p => `<tr><td class="strong">${esc(AUTH.PERMISSIONS[p])}</td><td><code>${p}</code></td>${roles.map(u => `<td class="ta-c">${tick(AUTH.permissionsFor(u.role).has(p))}</td>`).join('')}</tr>`).join('')).join('')}
         </tbody></table></div>

@@ -5,9 +5,6 @@
 <section class="card">
     <header class="card-head">
         <h2>
-            <span class="head-ic">
-                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-            </span>
             Activity Timeline
         </h2>
     </header>

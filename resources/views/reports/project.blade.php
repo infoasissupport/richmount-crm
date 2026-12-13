@@ -44,7 +44,6 @@
     <section class="card">
         <header class="card-head">
             <h2>
-                <span class="head-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-briefcase"/></svg></span>
                 Project Financial Overview
             </h2>
             <span class="pill pill-{{ $detailProject->statusTone() }}">{{ $detailProject->statusLabel() }}</span>
@@ -72,7 +71,6 @@
     <section class="card">
         <header class="card-head">
             <h2>
-                <span class="head-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-receipt"/></svg></span>
                 Project Income Details
             </h2>
         </header>
@@ -115,7 +113,6 @@
     <section class="card">
         <header class="card-head">
             <h2>
-                <span class="head-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-coins"/></svg></span>
                 Project Expense Details
             </h2>
         </header>
@@ -183,7 +180,6 @@
     <section class="card">
         <header class="card-head">
             <h2>
-                <span class="head-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-chart"/></svg></span>
                 Project Cost Breakdown
             </h2>
         </header>

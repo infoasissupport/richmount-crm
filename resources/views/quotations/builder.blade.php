@@ -29,35 +29,31 @@
     };
 @endphp
 
-<section class="page-head" id="pageHead">
+<section class="page-head q-head" id="pageHead">
     <div>
         @include('partials.page-back')
-        <h1 id="qPageHeadTitle">{{ $quote ? 'Quotation ' . $quote->quote_number : 'New Quotation' }}</h1>
+        <div class="q-title-row">
+            <h1 id="qPageHeadTitle">{{ $quote ? 'Quotation ' . $quote->quote_number : 'New Quotation' }}</h1>
+            @if($quote)
+                <span class="pill pill-{{ $statusTone }}"><i></i>{{ $statusLabel }}</span>
+            @else
+                <span class="pill pill-amber" id="qDraftStatusPill"><i></i>New draft</span>
+            @endif
+        </div>
         <p class="sub" style="text-transform: capitalize;">{{ $lead->company_name }} &middot; {{ $lead->subject }}</p>
     </div>
     <div class="page-actions" style="display: flex; align-items: center; gap: 8px;">
+        {{-- 1200px and below: Preview PDF, Clone and Save Draft move into the right-hand drawer this button opens --}}
+        <button class="btn btn-ghost icon-only q-actions-toggle" type="button" onclick="openQuoteActionsDrawer()" data-tip="More actions" aria-label="More actions" aria-haspopup="dialog" aria-controls="qActionsDrawer">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+        </button>
+        <div class="q-head-secondary">
+            @include('quotations.partials.header-secondary-actions')
+        </div>
+
         @if($quote)
-            <span class="pill pill-{{ $statusTone }}" style="margin-right: 4px;">
-                <i></i>{{ $statusLabel }}
-            </span>
-
-            @include('quotations.partials.pdf-buttons')
-
-            @can('quotes.create')
-            @if($quote)
-            <button class="btn btn-ghost" type="button" onclick="openCloneModal()">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
-                Clone
-            </button>
-            @endif
-            @endcan
-
             {{-- Workflow Buttons based on status & role --}}
             @if(in_array($quote->status, ['draft', 'rejected']))
-                <button class="btn btn-ghost" type="button" onclick="submitQuoteForm()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                    Save Draft
-                </button>
                 @can('quotes.submit')
                 {{-- saves the form first, so edits made since the last save are submitted too --}}
                 <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
@@ -118,13 +114,7 @@
                 @endif
             @endif
         @else
-            {{-- new quotation: Save Draft creates it; Submit for Approval creates it and submits it in one go --}}
-            <span class="pill pill-amber" id="qDraftStatusPill" style="margin-right: 4px;"><i></i>New draft</span>
-            <button class="btn btn-ghost" type="button" onclick="submitQuoteForm()">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                Save Draft
-            </button>
-            @include('quotations.partials.pdf-buttons')
+            {{-- new quotation: Submit for Approval creates it and submits it in one go --}}
             @can('quotes.submit')
             <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
@@ -135,15 +125,25 @@
     </div>
 </section>
 
+<div class="drawer-wrap q-actions-drawer" id="qActionsDrawer" style="display: none;">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="qActionsDrawerTitle">
+        <div class="drawer-head">
+            <h3 id="qActionsDrawerTitle">Actions</h3>
+            <button class="icon-btn" type="button" data-drawer-close aria-label="Close">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <div class="drawer-body q-actions-list">
+            @include('quotations.partials.header-secondary-actions')
+        </div>
+    </aside>
+</div>
+
 <div class="dash-scroll q-builder-scroll">
     {{-- Open Quotation Workspace Tabs (not in the edit popup) --}}
     @unless(request()->boolean('embed'))
     <div class="ws-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 10px; overflow-x: auto; flex: 1;">
-            <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted, #64748B); white-space: nowrap;">
-                <svg class="ic xs" style="width: 14px; height: 14px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-file-text"/></svg>
-                Open quotations
-            </span>
             @if($quote)
                 <div class="ws-tab active" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1.5px solid var(--primary, #A30D2D); color: var(--primary, #A30D2D); font-weight: 500;">
                     <span>{{ $quote->quote_number }} - {{ $quote->lead->company_name }}</span>
@@ -170,26 +170,20 @@
     @endphp
     <section class="card status-bar">
         <ol class="stepper wide" id="qStepper">
-            <li class="{{ $curr > 1 ? 'done' : ($curr == 1 ? 'current' : '') }}"><span>1</span>Draft</li>
-            <li class="{{ $curr > 2 ? 'done' : ($curr == 2 ? 'current' : '') }}"><span>2</span>Pending Approval</li>
-            <li class="{{ $curr > 3 ? 'done' : ($curr == 3 ? 'current' : '') }}"><span>3</span>Approved</li>
-            <li class="{{ $curr > 4 ? 'done' : ($curr == 4 ? 'current' : '') }}"><span>4</span>Sent</li>
-            <li class="{{ $curr >= 5 ? 'done' : '' }}"><span>5</span>Awarded</li>
+            <li class="{{ $curr > 1 ? 'done' : ($curr == 1 ? 'current' : '') }}"><span>1</span><em class="st-label">Draft</em></li>
+            <li class="{{ $curr > 2 ? 'done' : ($curr == 2 ? 'current' : '') }}"><span>2</span><em class="st-label">Pending Approval</em></li>
+            <li class="{{ $curr > 3 ? 'done' : ($curr == 3 ? 'current' : '') }}"><span>3</span><em class="st-label">Approved</em></li>
+            <li class="{{ $curr > 4 ? 'done' : ($curr == 4 ? 'current' : '') }}"><span>4</span><em class="st-label">Sent</em></li>
+            <li class="{{ $curr >= 5 ? 'done' : '' }}"><span>5</span><em class="st-label">Awarded</em></li>
         </ol>
+        @if($quote && in_array($quote->status, ['pending', 'approved', 'sent', 'awarded']))
         <div style="display: flex; align-items: center; gap: 10px;">
-            @if($quote && in_array($quote->status, ['pending', 'approved', 'sent', 'awarded']))
-                <span style="font-size: 12px; color: var(--muted, #64748B); display: inline-flex; align-items: center; gap: 5px;">
-                    <svg class="ic xs" style="width: 13px; height: 13px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
-                    Read-only &mdash; {{ $statusLabel }}
-                </span>
-            @else
-                <div class="autosave" id="autosave" aria-live="polite" style="font-size: 11px; color: #888;">
-                    @if($quote && $quote->auto_saved_at)
-                        Last saved: <time data-local-dt="time_sec" datetime="{{ $quote->auto_saved_at->toIso8601String() }}">{{ $quote->auto_saved_at->format('h:i:s A') }}</time>
-                    @endif
-                </div>
-            @endif
+            <span style="font-size: 12px; color: var(--muted, #64748B); display: inline-flex; align-items: center; gap: 5px;">
+                <svg class="ic xs" style="width: 13px; height: 13px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
+                Read-only &mdash; {{ $statusLabel }}
+            </span>
         </div>
+        @endif
     </section>
 
     {{-- Notification / Info Banner --}}
@@ -250,9 +244,6 @@
                 <section class="card">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            </span>
                             Customer &amp; Project
                         </h2>
                         @if(!$quote && isset($availableLeads) && $availableLeads->count() > 1)
@@ -269,12 +260,6 @@
                                 </span>
                             </div>
                         @endif
-                        @can('view', $lead)
-                        <a class="link-btn" href="{{ route('leads.show', $lead) }}" target="_blank">
-                            Open lead
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right"/></svg>
-                        </a>
-                        @endcan
                     </header>
 
                     <dl class="kv cols-2" id="qLeadKv">
@@ -289,7 +274,7 @@
                         <dt>Assigned Engineer</dt><dd>{{ $lead->assignedEngineer?->name ?? 'Unassigned' }}</dd>
                     </dl>
 
-                    <div class="form-grid three q-meta" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
+                    <div class="form-grid three q-meta q-cols-2-sm" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
                         <label class="field">
                             <span class="field-label">Quote Date</span>
                             <input type="date" name="quote_date" id="quoteDate" value="{{ old('quote_date', $quote ? $quote->quote_date->format('Y-m-d') : date('Y-m-d')) }}" required>
@@ -306,7 +291,7 @@
                                 </select>
                             </span>
                         </label>
-                        <label class="field">
+                        <label class="field q-span-full-sm">
                             <span class="field-label">Output Mode</span>
                             <span class="select-wrap">
                                 <select name="output_type" id="outputType">
@@ -319,7 +304,7 @@
                     </div>
 
                     {{-- printed in the PDF's CLIENT DETAILS / QUOTE DETAILS boxes and its PROJECT / SUBJECT line --}}
-                    <div class="form-grid three" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
+                    <div class="form-grid three q-cols-2-sm" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
                         <label class="field">
                             <span class="field-label">Company Name <small class="muted">(client)</small></span>
                             <input type="text" name="client_company" maxlength="150" value="{{ $field('client_company') }}" placeholder="{{ $lead->company_name }}">
@@ -352,9 +337,6 @@
                 <section class="card">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-grid"/></svg>
-                            </span>
                             Quotation Type
                         </h2>
                     </header>
@@ -374,12 +356,9 @@
                 </section>
 
                 {{-- Line Items Card --}}
-                <section class="card">
+                <section class="card q-items-card">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-kanban"/></svg>
-                            </span>
                             Line Items
                         </h2>
                         <div class="head-actions">
@@ -391,7 +370,6 @@
                             @endphp
                             <div class="catalog-wrap">
                                 <button class="btn btn-ghost btn-sm" type="button" id="catalogBtn" onclick="toggleCatalogMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="catalogMenu">
-                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
                                     Add from catalog
                                 </button>
                                 <div class="popover catalog-menu" id="catalogMenu" role="menu" hidden>
@@ -412,61 +390,10 @@
                                     @endif
                                 </div>
                             </div>
-                            <div class="split-btn section-btn-wrap" style="position: relative;">
-                                <button class="btn btn-ghost btn-sm" type="button" onclick="addSectionRow('PRELIMINARIES')" title="Add section heading (e.g. PRELIMINARIES)" style="color: #C00000; font-weight: 700; border-color: #F1C9D3; background: #FFF7F8;">
-                                    <svg class="ic sm" style="color: #C00000;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu"/></svg>
-                                    Add Section
-                                </button>
-                                <button class="btn btn-ghost btn-sm split-caret" type="button" id="sectionMenuBtn" onclick="toggleSectionMenu(event)" aria-haspopup="menu" aria-expanded="false" title="Quick section presets" style="color: #C00000; border-color: #F1C9D3; background: #FFF7F8;">
-                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-                                </button>
-                                <div class="popover catalog-menu" id="sectionMenu" role="menu" hidden style="width: 290px; top: calc(100% + 6px); right: 0;">
-                                    <div class="pop-head">Standard Heading Presets</div>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('PRELIMINARIES'); setSectionMenu(false);">
-                                        <span style="color: #C00000; font-weight: 700;">PRELIMINARIES<br><small style="color: var(--muted); font-weight: normal;">Mobilization, Tarkhees approvals, Site setup</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('SCOPE OF WORK'); setSectionMenu(false);">
-                                        <span style="color: #C00000; font-weight: 700;">SCOPE OF WORK<br><small style="color: var(--muted); font-weight: normal;">The main works being quoted</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('ADDITIONAL WORK'); setSectionMenu(false);">
-                                        <span style="color: #C00000; font-weight: 700;">ADDITIONAL WORK<br><small style="color: var(--muted); font-weight: normal;">Extra works on top of the main scope</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('OPTIONAL ITEMS'); setSectionMenu(false);">
-                                        <span style="color: #C00000; font-weight: 700;">OPTIONAL ITEMS<br><small style="color: var(--muted); font-weight: normal;">Items the client may choose to add</small></span>
-                                    </button>
-                                    <div class="pop-div"></div>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('DEMOLITION & SITE PREPARATION'); setSectionMenu(false);">
-                                        <span><b>DEMOLITION &amp; SITE PREPARATION</b><br><small style="color: var(--muted);">Dismantling, clearing &amp; waste disposal</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('CIVIL & MASONRY WORKS'); setSectionMenu(false);">
-                                        <span><b>CIVIL &amp; MASONRY WORKS</b><br><small style="color: var(--muted);">Blockwork, plastering, screed &amp; concrete</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('MEP WORKS'); setSectionMenu(false);">
-                                        <span><b>MEP WORKS</b><br><small style="color: var(--muted);">Electrical, containment &amp; plumbing</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('HVAC & AIR CONDITIONING'); setSectionMenu(false);">
-                                        <span><b>HVAC &amp; AIR CONDITIONING</b><br><small style="color: var(--muted);">Ducting, FCU, diffuser &amp; insulation</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('CEILING & GYPSUM PARTITIONS'); setSectionMenu(false);">
-                                        <span><b>CEILING &amp; GYPSUM PARTITIONS</b><br><small style="color: var(--muted);">False ceilings, drywalls, acoustic grid</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('JOINERY & CARPENTRY'); setSectionMenu(false);">
-                                        <span><b>JOINERY &amp; CARPENTRY</b><br><small style="color: var(--muted);">Doors, cabinetry, wall cladding &amp; veneer</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('FLOORING & WALL FINISHES'); setSectionMenu(false);">
-                                        <span><b>FLOORING &amp; WALL FINISHES</b><br><small style="color: var(--muted);">Tiles, marble, vinyl &amp; painting</small></span>
-                                    </button>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow('GLASS & ALUMINIUM WORKS'); setSectionMenu(false);">
-                                        <span><b>GLASS &amp; ALUMINIUM WORKS</b><br><small style="color: var(--muted);">Glass partitions, doors &amp; shop fronts</small></span>
-                                    </button>
-                                    <div class="pop-div"></div>
-                                    <button type="button" class="pop-item" role="menuitem" onclick="addSectionRow(''); setSectionMenu(false);">
-                                        <span style="font-style: italic; color: var(--muted);">+ Blank / Custom Section Heading...</span>
-                                    </button>
-                                </div>
-                            </div>
+                            <button class="btn btn-ghost btn-sm" type="button" onclick="addSectionRow('PRELIMINARIES')" title="Add section heading (e.g. PRELIMINARIES)" style="color: #C00000; font-weight: 700; border-color: #F1C9D3; background: #FFF7F8;">
+                                Add Section
+                            </button>
                             <button class="btn btn-soft btn-sm" type="button" onclick="addLineItemRow()">
-                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                                 Add Line Item
                             </button>
                         </div>
@@ -583,7 +510,6 @@
                                 <label for="technicalDescriptionInput" class="field-label" style="margin-bottom: 0;">Technical Description &amp; Scope of Work</label>
                                 <div class="catalog-wrap">
                                     <button class="btn btn-ghost btn-sm" type="button" id="techCatalogBtn" onclick="toggleTechCatalogMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="techCatalogMenu">
-                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
                                         Add from catalog
                                     </button>
                                     <div class="popover catalog-menu" id="techCatalogMenu" role="menu" hidden>
@@ -679,9 +605,6 @@
                 <section class="card" id="pocCard">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>
-                            </span>
                             Point of Contact
                         </h2>
                         <div class="head-actions">
@@ -691,7 +614,6 @@
                                 </select>
                             </span>
                             <button class="btn btn-ghost btn-sm" type="button" onclick="savePocContact()">
-                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
                                 Save contact
                             </button>
                             <button class="btn btn-ghost btn-sm" type="button" id="pocDeleteBtn" onclick="deletePocContact()" hidden title="Delete the selected saved contact">
@@ -721,9 +643,6 @@
                 <section class="card" id="quoteAttachments">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg>
-                            </span>
                             Attachments
                         </h2>
                     </header>
@@ -757,9 +676,6 @@
                 <section class="card q-summary">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coins"/></svg>
-                            </span>
                             Summary
                         </h2>
                     </header>
@@ -772,8 +688,8 @@
 
                         <div class="sum-row disc">
                             <span>Discount</span>
-                            <span class="disc-ctl" style="display: flex; gap: 4px; align-items: center;">
-                                <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" style="width: 80px;" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()">
+                            <span class="disc-ctl">
+                                <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()">
                                 <span class="select-wrap mini">
                                     <select name="discount_type" id="discountType" onchange="calcTotals()">
                                         <option value="amt" {{ (!$quote || $quote->discount_type == 'amt') ? 'selected' : '' }}>AED</option>
@@ -820,9 +736,6 @@
                 <section class="card">
                     <header class="card-head">
                         <h2>
-                            <span class="head-ic">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
-                            </span>
                             Quotation History
                         </h2>
                     </header>
@@ -1325,7 +1238,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
         </div>
-        <div class="modal-body" style="padding: 12px 16px; border-bottom: 1px solid var(--line);">
+        <div class="modal-body" style="flex: none; padding: 12px 16px; border-bottom: 1px solid var(--line);">
             <div class="preview-tabs">
                 <div class="seg" role="radiogroup" aria-label="Quotation layout">
                     @foreach(\App\Models\Quotation::TYPES as $typeKey => $typeLabel)
@@ -1630,24 +1543,27 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     }
     document.addEventListener('DOMContentLoaded', calcTotals);
 
-    function setSectionMenu(open) {
-        var menu = document.getElementById('sectionMenu');
-        if (!menu) return;
-        menu.hidden = !open;
-        var btn = document.getElementById('sectionMenuBtn');
-        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    /* Header actions drawer (1200px and below): slides in from the right; any action in it closes it */
+    function openQuoteActionsDrawer() {
+        var wrap = document.getElementById('qActionsDrawer');
+        wrap.style.display = 'flex';
+        requestAnimationFrame(function () { wrap.classList.add('open'); });
+        wrap.querySelector('[data-drawer-close]').focus();
     }
-
-    function toggleSectionMenu(event) {
-        event.stopPropagation();
-        var menu = document.getElementById('sectionMenu');
-        if (menu) setSectionMenu(menu.hidden);
+    function closeQuoteActionsDrawer() {
+        var wrap = document.getElementById('qActionsDrawer');
+        if (wrap.style.display === 'none') return;
+        wrap.classList.remove('open');
+        setTimeout(function () { wrap.style.display = 'none'; }, 200);
     }
-
-    document.addEventListener('click', function (e) {
-        if (!e.target.closest('#sectionMenu') && !e.target.closest('#sectionMenuBtn')) {
-            setSectionMenu(false);
-        }
+    document.getElementById('qActionsDrawer').addEventListener('mousedown', function (e) {
+        if (e.target.id === 'qActionsDrawer') closeQuoteActionsDrawer();
+    });
+    document.getElementById('qActionsDrawer').addEventListener('click', function (e) {
+        if (e.target.closest('[data-drawer-close], .q-actions-list .btn')) closeQuoteActionsDrawer();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeQuoteActionsDrawer();
     });
 
     document.addEventListener('DOMContentLoaded', renumberItems);

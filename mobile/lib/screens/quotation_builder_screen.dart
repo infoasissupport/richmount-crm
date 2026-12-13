@@ -1389,35 +1389,47 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   const SizedBox(height: 18),
 
                   // 3. Line Items & Sections
-                  SectionHeader(
-                    title: 'Line Items',
-                    trailing: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        OutlinedButton.icon(
+                  const SectionHeader(title: 'Line Items'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
                           onPressed: _openCatalogSheet,
                           icon: const Icon(Icons.menu_book_outlined, size: 15),
-                          label: const Text('Catalog'),
-                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          label: const Text('Catalog', overflow: TextOverflow.ellipsis),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
-                        OutlinedButton.icon(
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
                           onPressed: _openSectionPresetsSheet,
                           icon: const Icon(Icons.view_agenda_outlined, size: 15, color: RmColors.crimson),
-                          label: const Text('Section', style: TextStyle(color: RmColors.crimson)),
+                          label: const Text('Section', style: TextStyle(color: RmColors.crimson), overflow: TextOverflow.ellipsis),
                           style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                             side: const BorderSide(color: RmColors.crimsonSoft),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
-                        FilledButton.tonalIcon(
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
                           onPressed: () => _addLineItemRow(),
                           icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Item'),
-                          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                          label: const Text('Item', overflow: TextOverflow.ellipsis),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
 
@@ -1469,7 +1481,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Terms & Conditions', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          const Expanded(
+                            child: Text('Terms & Conditions', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
                           TextButton.icon(
                             onPressed: () => _openClauseSheet(
                               kind: 'terms',
@@ -1493,7 +1507,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Payment Terms', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          const Expanded(
+                            child: Text('Payment Terms', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
                           TextButton.icon(
                             onPressed: () => _openClauseSheet(
                               kind: 'payment',
@@ -1954,6 +1970,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
               Row(
                 children: [
                   Expanded(
+                    flex: 3,
                     child: TextFormField(
                       controller: item.qtyCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1963,6 +1980,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
+                    flex: 4,
                     child: TextFormField(
                       controller: item.unitCtrl,
                       decoration: InputDecoration(
@@ -1984,6 +2002,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
+                    flex: 4,
                     child: TextFormField(
                       controller: item.priceCtrl,
                       enabled: !isUnpriced,

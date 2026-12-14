@@ -78,4 +78,15 @@ class GlobalSearchTest extends TestCase
     {
         $this->getJson(route('search', ['q' => 'test']))->assertUnauthorized();
     }
+
+    public function test_topbar_global_search_uses_relative_same_origin_url(): void
+    {
+        $user = User::where('role_name', 'estimation')->firstOrFail();
+
+        $this->actingAs($user)
+            ->get('/')
+            ->assertOk()
+            ->assertSee('const searchUrl = "\/search";', false)
+            ->assertDontSee('const searchUrl = "http', false);
+    }
 }

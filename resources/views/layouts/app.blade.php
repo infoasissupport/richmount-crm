@@ -103,8 +103,16 @@
         const box = document.getElementById('gsResults');
         if (!input || !box) return;
 
-        const searchUrl = @json(route('search'));
+        const searchUrl = @json(route('search', [], false));
         const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const sameOriginUrl = raw => {
+            try {
+                const u = new URL(raw, window.location.origin);
+                return u.pathname + u.search + u.hash;
+            } catch {
+                return raw;
+            }
+        };
         const icon = name => '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
         let timer = null, controller = null, focusIndex = -1;
 
@@ -122,7 +130,7 @@
             focusIndex = -1;
             box.innerHTML = groups.length
                 ? groups.map(g => '<div class="gs-group">' + esc(g.label) + '</div>' + g.items.map(it =>
-                    '<a class="gs-item" href="' + esc(it.url) + '"><span class="gs-ic">' + icon(g.icon) + '</span><span><strong>' + esc(it.title) + '</strong><small>' + esc(it.subtitle) + '</small></span></a>'
+                    '<a class="gs-item" href="' + esc(sameOriginUrl(it.url)) + '"><span class="gs-ic">' + icon(g.icon) + '</span><span><strong>' + esc(it.title) + '</strong><small>' + esc(it.subtitle) + '</small></span></a>'
                   ).join('')).join('')
                 : '<div class="gs-empty">No results for “' + esc(term) + '”</div>';
             box.hidden = false;
@@ -135,7 +143,11 @@
             controller = new AbortController();
             box.innerHTML = '<div class="gs-empty">Searching…</div>';
             box.hidden = false;
-            fetch(searchUrl + '?q=' + encodeURIComponent(term), { headers: { 'Accept': 'application/json' }, signal: controller.signal })
+            fetch(searchUrl + '?q=' + encodeURIComponent(term), {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+                signal: controller.signal
+            })
                 .then(r => r.ok ? r.json() : Promise.reject(r))
                 .then(data => { if (input.value.trim() === term) render(term, data.groups || []); })
                 .catch(err => { if (err.name !== 'AbortError') box.innerHTML = '<div class="gs-empty">Search failed. Please try again.</div>'; });
@@ -147,8 +159,14 @@
             if (e.key === 'ArrowDown') { e.preventDefault(); setFocus(focusIndex + 1); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setFocus(focusIndex - 1); }
             else if (e.key === 'Enter') {
+                e.preventDefault();
                 const target = items()[focusIndex >= 0 ? focusIndex : 0];
-                if (target) { e.preventDefault(); window.location.href = target.href; }
+                if (target) {
+                    window.location.href = target.getAttribute('href') || target.href;
+                } else {
+                    clearTimeout(timer);
+                    search();
+                }
             }
             else if (e.key === 'Escape') { close(); input.blur(); }
         });

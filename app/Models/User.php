@@ -86,11 +86,26 @@ class User extends Authenticatable
     }
 
     /**
+     * Roles that can hold petty cash balances and participate in internal cash transfers.
+     *
+     * @var array<int, string>
+     */
+    public const PETTY_CASH_ROLES = ['engineer', 'estimation', 'accountant'];
+
+    /**
      * Check if user is Accountant.
      */
     public function isAccountant(): bool
     {
         return $this->role_name === 'accountant' || $this->hasRole('accountant');
+    }
+
+    /**
+     * Whether this user can hold a personal petty cash balance and send/receive cash transfers.
+     */
+    public function canHoldPettyCash(): bool
+    {
+        return $this->isEngineer() || $this->isEstimation() || $this->isAccountant();
     }
 
     /**

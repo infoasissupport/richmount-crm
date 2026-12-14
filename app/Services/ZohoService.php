@@ -658,7 +658,7 @@ class ZohoService
      */
     protected function resolveSourceFundAccountId(Transfer $transfer): string
     {
-        if ($transfer->fromUser && $transfer->fromUser->isEngineer()) {
+        if ($transfer->fromUser && $transfer->fromUser->canHoldPettyCash()) {
             return $this->ensurePettyCashAccount($transfer->fromUser);
         }
 
@@ -688,11 +688,11 @@ class ZohoService
     }
 
     /**
-     * Sync all active Engineer Petty Cash accounts to Zoho Books Chart of Accounts.
+     * Sync all active petty-cash holder accounts (Engineers, Estimation, Accountants) to Zoho Books Chart of Accounts.
      */
     public function syncPettyCashAccounts(): int
     {
-        $engineers = User::where('role_name', 'engineer')->where('is_active', true)->get();
+        $engineers = User::whereIn('role_name', User::PETTY_CASH_ROLES)->where('is_active', true)->get();
         $synced = 0;
 
         foreach ($engineers as $engineer) {

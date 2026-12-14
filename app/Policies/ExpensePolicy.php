@@ -18,11 +18,15 @@ class ExpensePolicy
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->isAccountant() || $user->all_branches) {
+        if ($user->isSuperAdmin() || $user->isAccountant()) {
             return true;
         }
 
-        return $expense->user_id === $user->id;
+        if ($user->isEngineer() || $user->isEstimation()) {
+            return $expense->user_id === $user->id;
+        }
+
+        return $user->all_branches || $expense->user_id === $user->id;
     }
 
     public function create(User $user): bool

@@ -55,18 +55,18 @@ class ExpenseController extends Controller
         // 1. Expense History (shown on Finance instead of here for accountants)
         $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search']));
 
-        // 2. Cash in Hand by Engineer (full list for the transfer form and totals; the table pages through it below)
-        $engineersQuery = User::where('role_name', 'engineer')
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
+        // 2. Cash in Hand by staff (Accountant & Super Admin see all petty cash holders; others see only themselves)
+        $engineersQuery = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+            ->when(! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch');
         $engineers = (clone $engineersQuery)->get();
 
-        // Engineers who can receive a cash transfer: same branch unless the user sees every branch
-        $transferRecipients = User::where('role_name', 'engineer')
+        // Active staff with petty cash access who can receive a cash transfer
+        $transferRecipients = User::whereIn('role_name', User::PETTY_CASH_ROLES)
             ->where('is_active', true)
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'role_name']);
 
         // 3. Internal Transfers — those waiting for this user's approval always come first, however old
         $transfersAwaitingMyApproval = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
@@ -282,6 +282,11 @@ class ExpenseController extends Controller
      */
     public function ledger(User $user): JsonResponse
     {
+        $authUser = request()->user();
+        if (! $authUser->isSuperAdmin() && ! $authUser->isAccountant() && $authUser->id !== $user->id) {
+            abort(403);
+        }
+
         $ledger = $this->reportService->engineerCashLedger($user);
 
         return response()->json([

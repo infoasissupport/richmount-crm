@@ -120,7 +120,8 @@ class DashboardService
                     'icon' => 'alert',
                     'note' => 'Expenses & transfers to review',
                     'trend' => null,
-                    'href' => route('finance.index'),
+                    // the accountant reviews expense bills on the Expenses page (Pending Approval/Confirmation tab)
+                    'href' => route('expenses.index').'#pendingExpensesTable',
                 ],
                 [
                     'key' => 'expenses',

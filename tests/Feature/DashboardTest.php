@@ -113,6 +113,10 @@ class DashboardTest extends TestCase
         $this->assertContains('awarded', $keys);
         $this->assertContains('pending_approvals', $keys);
         $this->assertContains('invoiced', $keys);
+
+        // Pending Approvals opens the Expense Bills section on the Expenses page
+        $pendingApprovals = collect($kpis)->firstWhere('key', 'pending_approvals');
+        $this->assertSame(route('expenses.index').'#pendingExpensesTable', $pendingApprovals['href']);
     }
 
     public function test_accountant_does_not_see_leads_and_only_sees_approved_and_awarded_quotations(): void

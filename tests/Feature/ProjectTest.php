@@ -27,6 +27,24 @@ class ProjectTest extends TestCase
         $this->seed();
     }
 
+    public function test_engineer_project_list_hides_contract_values_and_project_links(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertDontSee('<th class="num">Contract Value (AED)</th>', false)
+            ->assertDontSee('class="num pj-val"', false)
+            ->assertDontSee('class="pj-link"', false)
+            ->assertDontSee('title="View Project"', false)
+            ->assertDontSee('<th>Client PO</th>', false);
+
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('<th class="num">Contract Value (AED)</th>', false)
+            ->assertSee('<th>Client PO</th>', false);
+    }
+
     public function test_user_can_view_projects_index_and_kpis(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();
@@ -640,6 +658,7 @@ class ProjectTest extends TestCase
 
         // 1. Create vendor purchase order
         $response = $this->post("/projects/{$project->id}/purchase-orders", [
+            'create_vendor' => 1,
             'vendor_name' => 'Jotun Paints UAE LLC',
             'vendor_trn' => '100123456789001',
             'po_date' => '2026-10-24',

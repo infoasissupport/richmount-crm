@@ -8,8 +8,10 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Services\ReportService;
+use App\Support\ExpenseCategory;
 use Dompdf\Dompdf;
 use Dompdf\Options;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -149,13 +151,18 @@ class ReportController extends Controller
 
         if ($reportType === 'spend') {
             $spend = $this->reportService->engineerSpendByProject($user);
+            $billSearch = trim((string) $request->query('bill_search'));
+            $billStatus = (string) $request->query('bill_status');
             $expenses = Expense::where('user_id', $user->id)
                 ->where('status', '!=', 'rejected')
+                ->when($billSearch !== '', fn (Builder $query) => $this->searchExpenses($query, $billSearch))
+                ->when(in_array($billStatus, ['pending', 'approved'], true), fn (Builder $query) => $query->where('status', $billStatus))
                 ->with(['project', 'companyCard'])
                 ->latest('date')
                 ->latest('id')
                 ->paginate(15, ['*'], 'spend_page')
-                ->withQueryString();
+                ->withQueryString()
+                ->fragment('recordedBills');
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true, 'report_type' => 'spend', 'data' => $spend, 'expenses' => $expenses]);
@@ -165,20 +172,45 @@ class ReportController extends Controller
         }
 
         $counts = $this->reportService->engineerWorkCounts($user);
+        $quoteSearch = trim((string) $request->query('quote_search'));
+        $quoteStatus = (string) $request->query('quote_status');
+        $quoteStatuses = $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+            ->distinct()
+            ->orderBy('status')
+            ->pluck('status')
+            ->filter()
+            ->values();
         $pendingToQuote = $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+            ->when($quoteSearch !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                ->where('lead_number', 'like', "%{$quoteSearch}%")
+                ->orWhere('customer_name', 'like', "%{$quoteSearch}%")
+                ->orWhere('company_name', 'like', "%{$quoteSearch}%")
+                ->orWhere('subject', 'like', "%{$quoteSearch}%")))
+            ->when($quoteStatus !== '' && $quoteStatuses->contains($quoteStatus), fn (Builder $query) => $query->where('status', $quoteStatus))
             ->orderByDesc('lead_date')
             ->paginate(10, ['*'], 'quote_page')
             ->withQueryString()
             ->fragment('pendingQuote');
+        $transferSearch = trim((string) $request->query('transfer_search'));
+        $transferStatus = (string) $request->query('transfer_status');
         $pendingTransfers = Transfer::pendingInvolving($user)
+            ->when($transferSearch !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                ->where('transfer_number', 'like', "%{$transferSearch}%")
+                ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$transferSearch}%"))
+                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$transferSearch}%"))))
+            ->when(in_array($transferStatus, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $transferStatus))
             ->with(['fromUser', 'toUser'])
             ->latest('date')
             ->latest('id')
             ->paginate(10, ['*'], 'transfer_page')
             ->withQueryString()
             ->fragment('pendingTransfers');
+        $rejectedSearch = trim((string) $request->query('rejected_search'));
+        $rejectedCategory = (string) $request->query('rejected_category');
         $rejectedExpenses = Expense::where('user_id', $user->id)
             ->where('status', 'rejected')
+            ->when($rejectedSearch !== '', fn (Builder $query) => $this->searchExpenses($query, $rejectedSearch))
+            ->when(array_key_exists($rejectedCategory, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $rejectedCategory))
             ->with('project')
             ->latest('date')
             ->latest('id')
@@ -190,7 +222,22 @@ class ReportController extends Controller
             return response()->json(['success' => true, 'report_type' => 'work', 'counts' => $counts]);
         }
 
-        return view('reports.engineer', compact('reportType', 'counts', 'pendingToQuote', 'pendingTransfers', 'rejectedExpenses'));
+        return view('reports.engineer', compact('reportType', 'counts', 'pendingToQuote', 'quoteStatuses', 'pendingTransfers', 'rejectedExpenses'));
+    }
+
+    /**
+     * Matches an engineer's expense by its number, vendor, description or project.
+     *
+     * @param  Builder<Expense>  $query
+     * @return Builder<Expense>
+     */
+    private function searchExpenses(Builder $query, string $search): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('expense_number', 'like', "%{$search}%")
+            ->orWhere('vendor_name', 'like', "%{$search}%")
+            ->orWhere('description', 'like', "%{$search}%")
+            ->orWhereHas('project', fn (Builder $p) => $p->where('project_number', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%")));
     }
 
     public function project(Project $project, Request $request): View|JsonResponse

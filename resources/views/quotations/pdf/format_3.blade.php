@@ -4,8 +4,9 @@
     <meta charset="utf-8">
     <title>{{ $quote->quote_number }} - Northern Emirates</title>
     <style>
-        body { font-family: Arial, sans-serif; font-size: 11px; color: #222; margin: 0; padding: 15px; }
-        .hdr { border: 1px solid #941C3C; padding: 10px; margin-bottom: 15px; }
+        @page { margin: 34px 40px 50px 40px; }
+        body { font-family: Arial, sans-serif; font-size: 11px; color: #222; margin: 0; }
+        .hdr { border: 1px solid #941C3C; padding: 10px; margin: 12px 0 15px; }
         .hdr td { vertical-align: middle; }
         .hdr-left h2 { margin: 0; color: #941C3C; font-size: 18px; }
         .hdr-right { text-align: right; }
@@ -25,15 +26,16 @@
 
         .box { border: 1px solid #ddd; padding: 8px; margin-bottom: 10px; font-size: 10.5px; }
         .box h4 { margin: 0 0 4px 0; color: #941C3C; font-size: 11px; text-transform: uppercase; }
-        .ftr { text-align: center; font-size: 9px; color: #888; margin-top: 20px; }
     </style>
 </head>
 <body>
+    @include('pdf.partials.letterhead')
+
     <table class="hdr" style="width: 100%;">
         <tr>
             <td class="hdr-left">
-                <h2>RICH MOUNT CONTRACTING (SHARJAH)</h2>
-                <small>{{ $branch->name }} &bull; TRN: {{ $branch->trn_number }}</small>
+                <h2>QUOTATION</h2>
+                <small>{{ $branch->name }}@if($branch->trn_number) &bull; TRN: {{ $branch->trn_number }}@endif</small>
             </td>
             <td class="hdr-right">
                 <span class="hdr-badge">{{ $quote->quote_number }}</span><br>
@@ -142,8 +144,7 @@
     </div>
     @endif
 
-    <div class="ftr">
-        Rich Mount Contracting LLC &bull; Sharjah &amp; Northern Emirates &bull; Format 3
-    </div>
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

@@ -70,12 +70,16 @@ class ExpenseTest extends TestCase
     {
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
+        $vehicle = Vehicle::create(['name' => 'Site Pickup', 'registration_number' => 'DXB C 55120', 'is_active' => true]);
+        $card = CompanyCard::create(['card_name' => 'Fuel Card', 'last_four' => '1234', 'is_active' => true]);
 
         $response = $this->post('/expenses', [
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'ENOC Fuel Station',
             'date' => now()->toDateString(),
             'type' => 'card',
+            'company_card_id' => $card->id,
+            'vehicle_id' => $vehicle->id,
             'category' => 'fuel',
             'subtotal' => 150.00,
             'description' => 'Company car fuel',
@@ -86,6 +90,7 @@ class ExpenseTest extends TestCase
         $expense = Expense::where('vendor_name', 'ENOC Fuel Station')->first();
         $this->assertNotNull($expense);
         $this->assertEquals('card', $expense->type);
+        $this->assertEquals($card->id, $expense->company_card_id);
         $this->assertEquals('pending', $expense->status);
     }
 

@@ -6,7 +6,7 @@
      *  - section:  project line, red section headings (PRELIMINARIES, SCOPE OF WORK...) with numbering restarting
      *              in each section, Included / description-only rows, section subtotals (reference format 1).
      * All three: letterhead, client / quote details, green total band with the amount in words, Terms and
-     * Conditions, Payment Terms, Point of Contact and the burgundy address footer on every page.
+     * Conditions, Payment Terms, Point of Contact and the burgundy address band after the last content.
      * Needs: $quote, $lead, $branch, $items, $outputMode (tax | notax | tech), $quoteType.
      */
     use App\Models\Quotation;
@@ -14,8 +14,6 @@
 
     $priced = $outputMode !== 'tech';
     $cols = $priced ? 6 : 4;
-    $letterhead = public_path('images/quotation-letterhead.png');
-    $logo = public_path('images/rich-mount-logo.png');
     $money = fn ($value) => number_format((float) $value, 2);
     $qty = fn ($value) => rtrim(rtrim(number_format((float) $value, 3, '.', ','), '0'), '.');
     $vatPercent = rtrim(rtrim(number_format((float) $quote->vat_rate * 100, 2), '0'), '.');
@@ -92,22 +90,12 @@
     <meta charset="utf-8">
     <title>{{ $quote->quote_number }} - Quotation</title>
     <style>
-        @page { margin: 34px 44px 96px 44px; }
+        @page { margin: 34px 44px 60px 44px; }
         body { font-family: Helvetica, Arial, sans-serif; font-size: 10px; color: #111; line-height: 1.3; margin: 0; }
         table { border-collapse: collapse; width: 100%; }
         td, th { vertical-align: top; }
 
-        #foot { position: fixed; bottom: -70px; left: -10px; right: -10px; height: 26px; background: #9b1b3a; color: #fff;
-                border-radius: 13px; text-align: center; font-size: 12px; line-height: 26px; }
-
-        .lh-img { width: 100%; }
-        .lh td { vertical-align: middle; }
-        .lh .logo img { width: 170px; }
-        .lh .co { text-align: right; }
-        .lh .co .en { color: #9b1b3a; font-size: 17px; font-weight: bold; margin-bottom: 6px; }
-        .lh .co .ln { font-size: 11.5px; color: #111; margin-top: 2px; }
-        .lh-rule { border-top: 1.5px solid #111; margin: 8px 0 10px; }
-        h1 { text-align: center; font-size: 24px; margin: 6px 0 12px; letter-spacing: 0.5px; }
+        h1 { text-align: center; font-size: 24px; margin: 12px 0 12px; letter-spacing: 0.5px; }
 
         .grid td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; }
         .grid .head { background: #f2f2f2; font-weight: bold; }
@@ -143,24 +131,7 @@
     </style>
 </head>
 <body>
-    <div id="foot">Office No. 05, Al Wasl Building, Street 47, Ras Al Khor 2. Dubai UAE</div>
-
-    {{-- Letterhead: the company's letterhead image when public/images/quotation-letterhead.png exists --}}
-    @if(is_file($letterhead))
-        <img class="lh-img" src="{{ $letterhead }}" alt="Rich Mount Contracting &amp; Interiors L.L.C">
-    @else
-        <table class="lh">
-            <tr>
-                <td class="logo">@if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@else<b>RICH MOUNT</b>@endif</td>
-                <td class="co">
-                    <div class="en">Rich Mount Contracting &amp; Interiors L.L.C</div>
-                    <div class="ln">Tel: 042950285 | PO Box 97921 | Dubai, UAE</div>
-                    <div class="ln">www.rich-mounts.com | info@rich-mounts.com</div>
-                </td>
-            </tr>
-        </table>
-    @endif
-    <div class="lh-rule"></div>
+    @include('pdf.partials.letterhead')
 
     <h1>QUOTATION</h1>
 
@@ -307,5 +278,7 @@
             </table>
         </div>
     @endif
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

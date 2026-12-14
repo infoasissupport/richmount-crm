@@ -30,7 +30,7 @@ class VendorTest extends TestCase
     {
         return app(ExpenseService::class)->createExpense([
             'category' => 'purchase',
-            'type' => 'card',
+            'type' => 'cash',
             'vendor_name' => 'Typed By Engineer',
             'vendor_trn' => '111',
             'subtotal' => 100.00,
@@ -46,7 +46,7 @@ class VendorTest extends TestCase
     {
         return array_merge([
             'category' => 'purchase',
-            'type' => 'card',
+            'type' => 'cash',
             'subtotal' => 100.00,
             'date' => now()->toDateString(),
         ], $overrides);

@@ -174,27 +174,27 @@
             <div class="modal-body">
                 <div class="form-grid">
                     <label class="field">
-                        <span class="field-label">Branch Name *</span>
+                        <span class="field-label req">Branch Name</span>
                         <input name="name" id="branchNameInput" required maxlength="100" placeholder="e.g. Dubai Branch">
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Short Name *</span>
+                        <span class="field-label req">Short Name</span>
                         <input name="short_name" id="branchShortInput" required maxlength="50" placeholder="e.g. Dubai">
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Branch Code *</span>
+                        <span class="field-label req">Branch Code</span>
                         <input name="code" id="branchCodeInput" required maxlength="20" placeholder="e.g. Branch 1">
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Country *</span>
+                        <span class="field-label req">Country</span>
                         <input name="country" id="branchCountryInput" required maxlength="50" value="UAE">
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Quote Format Template *</span>
+                        <span class="field-label req">Quote Format Template</span>
                         <span class="select-wrap">
                             <select name="quote_format" id="branchFormatSelect" required>
                                 <option value="format_1">Format 1 (Dubai Standard)</option>

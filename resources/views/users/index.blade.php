@@ -305,12 +305,12 @@
             <div class="modal-body">
                 <div class="form-grid">
                     <label class="field">
-                        <span class="field-label">Full Name *</span>
+                        <span class="field-label req">Full Name</span>
                         <input name="name" id="userNameInput" required maxlength="100" placeholder="e.g. Tariq Mansour">
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Email Address *</span>
+                        <span class="field-label req">Email Address</span>
                         <input name="email" id="userEmailInput" type="email" required maxlength="100" placeholder="name@richmount.ae">
                     </label>
 
@@ -325,7 +325,7 @@
                     </label>
 
                     <label class="field">
-                        <span class="field-label">Role *</span>
+                        <span class="field-label req">Role</span>
                         <span class="select-wrap">
                             <select name="role_name" id="userRoleSelect" required onchange="syncRoleFields(this.value)">
                                 <option value="super_admin" id="superAdminRoleOption">Super Admin (All access)</option>

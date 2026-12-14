@@ -49,7 +49,7 @@ class PdfService
             $pdf->getDomPDF()->getCanvas()->page_script(function (int $pageNumber, int $pageCount, $canvas, $fontMetrics) {
                 if ($pageNumber < $pageCount) {
                     $font = $fontMetrics->getFont('Helvetica', 'italic');
-                    $canvas->text($canvas->get_width() - 125, $canvas->get_height() - 74, 'Page Continues...', $font, 8, [0.1, 0.1, 0.1]);
+                    $canvas->text($canvas->get_width() - 125, $canvas->get_height() - 34, 'Page Continues...', $font, 8, [0.1, 0.1, 0.1]);
                 }
             });
 

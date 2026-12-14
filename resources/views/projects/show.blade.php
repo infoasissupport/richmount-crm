@@ -530,7 +530,7 @@
                             <td class="px-type">
                                 <span class="pill pill-{{ $exp->type === 'cash' ? 'primary' : 'purple' }}">{{ ucfirst($exp->type) }}</span>
                             </td>
-                            <td class="px-vehicle" data-label="Vehicle">{{ $exp->vehicle?->registration_number ?? '—' }}</td>
+                            <td class="px-vehicle" data-label="Vehicle">{{ $exp->vehicle?->display_label ?? '—' }}</td>
                             <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
                             <td class="px-status">
                                 @php
@@ -705,13 +705,16 @@
                     </div>
 
                     <div class="field">
-                        <label class="label" for="poAmt">PO Amount (AED)</label>
-                        <input class="input" id="poAmt" name="client_po_amount" type="number" step="0.01" value="{{ $project->client_po_amount ?: $project->contract_value }}">
+                        <label class="label req" for="poAmt">PO Amount (AED)</label>
+                        <input class="input" id="poAmt" name="client_po_amount" type="number" step="0.01" min="0.01" required value="{{ $project->client_po_amount ?: $project->contract_value }}">
                     </div>
 
                     <div class="field span-2">
-                        <label class="label" for="poFile">Attach Signed PO Copy</label>
-                        <input class="input" id="poFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg">
+                        <label class="label @unless($project->client_po_file) req @endunless" for="poFile">Attach Signed PO Copy</label>
+                        <input class="input" id="poFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg" @required(! $project->client_po_file)>
+                        @if($project->client_po_file)
+                            <small class="hint">A signed copy is already attached. Attach a new file only to replace it.</small>
+                        @endif
                     </div>
                 </div>
             </div>

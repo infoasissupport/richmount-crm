@@ -143,7 +143,12 @@ class ExpenseTest extends TestCase
 
         $response->assertOk();
         $response->assertViewHas('transferRecipients', function ($recipients) use ($engineer) {
-            $expected = User::where('role_name', 'engineer')->where('branch_id', $engineer->branch_id)->pluck('id')->sort()->values();
+            $expected = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+                ->where('is_active', true)
+                ->where('branch_id', $engineer->branch_id)
+                ->pluck('id')
+                ->sort()
+                ->values();
 
             return $recipients->pluck('id')->sort()->values()->all() === $expected->all();
         });
@@ -875,5 +880,171 @@ TXT;
             ->assertOk()
             ->assertJsonPath('expense.status', 'pending')
             ->assertJsonPath('expense.lpo_number', 'LPO-900');
+    }
+
+    public function test_estimation_user_has_petty_cash_expenses_and_internal_transfers(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->where('branch_id', $estimator->branch_id)->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $estimator->update(['cash_balance' => 0]);
+
+        // Even with all_branches = true, Estimation sees only their own cash & expenses/transfers
+        $otherExpense = $this->makePendingExpense($engineer);
+
+        $this->actingAs($estimator)->get('/expenses')
+            ->assertOk()
+            ->assertSee('My Cash in Hand')
+            ->assertSee('Add Expense')
+            ->assertSee('New Transfer')
+            ->assertDontSee($otherExpense->expense_number);
+
+        $this->actingAs($estimator)->get(route('expenses.ledger', $engineer))->assertForbidden();
+
+        // Accountant allocates AED 1,000 to Estimation from Main Float; Estimation confirms receipt
+        $this->actingAs($accountant)->post('/transfers', [
+            'from_user_id' => '',
+            'to_user_id' => $estimator->id,
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'notes' => 'Estimation office float',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $allocation = Transfer::where('notes', 'Estimation office float')->firstOrFail();
+        $this->assertTrue($allocation->isCashAllocation());
+
+        $this->actingAs($estimator)->post(route('finance.transfers.approve', $allocation))->assertRedirect();
+        $this->assertEquals(1000.00, (float) $estimator->fresh()->cash_balance);
+
+        // Estimation records a cash expense (AED 100 + 5 VAT = 105) -> Accountant approves -> balance 895
+        $this->actingAs($estimator)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $estimator->branch_id,
+            'vendor_name' => 'Plotter Print Shop',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'subtotal' => 100.00,
+            'description' => 'Drawing prints',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $estExpense = Expense::where('vendor_name', 'Plotter Print Shop')->firstOrFail();
+        $this->actingAs($accountant)->post(route('finance.expenses.approve', $estExpense))->assertRedirect();
+        $this->assertEquals(895.00, (float) $estimator->fresh()->cash_balance);
+
+        // Estimation transfers AED 200 to Engineer -> Engineer accepts -> Accountant verifies
+        $engBalanceBefore = (float) $engineer->fresh()->cash_balance;
+
+        $this->actingAs($estimator)->post('/transfers', [
+            'from_user_id' => $estimator->id,
+            'to_user_id' => $engineer->id,
+            'amount' => 200,
+            'payment_method' => 'cash',
+            'notes' => 'Estimation to engineer handover',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $peerTransfer = Transfer::where('notes', 'Estimation to engineer handover')->firstOrFail();
+        $this->assertTrue($peerTransfer->isEngineerToEngineer());
+
+        $this->actingAs($engineer)->post(route('finance.transfers.approve', $peerTransfer))->assertRedirect();
+        $this->assertSame(Transfer::STATUS_RECEIVER_APPROVED, $peerTransfer->fresh()->status);
+
+        $this->actingAs($accountant)->post(route('finance.transfers.verify', $peerTransfer), [
+            'amount' => 200,
+            'confirm' => '1',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals(695.00, (float) $estimator->fresh()->cash_balance);
+        $this->assertEquals($engBalanceBefore + 200, (float) $engineer->fresh()->cash_balance);
+
+        // Mobile API returns Estimation's own cash_in_hand and recipients including Engineer & Accountant
+        $this->actingAs($estimator, 'sanctum')
+            ->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('kpis.cash_in_hand', 695);
+    }
+
+    public function test_accountant_has_personal_petty_cash_expense_creation_and_internal_transfers(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $accountant->update(['cash_balance' => 0]);
+        $estimatorBalanceBefore = (float) $estimator->fresh()->cash_balance;
+
+        // Accountant sees Add Expense, My Petty Cash sender option, and staff rows in Cash in Hand & Reports
+        $this->actingAs($accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('Add Expense')
+            ->assertSee("My Petty Cash ({$accountant->name})")
+            ->assertSee($estimator->name)
+            ->assertSee($accountant->name);
+
+        $this->actingAs($accountant)->get('/reports?type=cash')
+            ->assertOk()
+            ->assertSee($estimator->name)
+            ->assertSee($accountant->name);
+
+        // Super Admin allocates AED 1,500 from Main Float to Accountant; Accountant confirms receipt
+        $this->actingAs($superAdmin)->post('/transfers', [
+            'from_user_id' => '',
+            'to_user_id' => $accountant->id,
+            'amount' => 1500,
+            'payment_method' => 'cash',
+            'notes' => 'Accountant petty cash float',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $allocation = Transfer::where('notes', 'Accountant petty cash float')->firstOrFail();
+        $this->actingAs($accountant)->post(route('finance.transfers.approve', $allocation))->assertRedirect();
+        $this->assertEquals(1500.00, (float) $accountant->fresh()->cash_balance);
+
+        // Accountant records a cash expense -> approved -> balance debits
+        $this->actingAs($accountant)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $accountant->branch_id,
+            'vendor_name' => 'Office Courier LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'other',
+            'subtotal' => 100.00,
+            'description' => 'Document courier',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $accExpense = Expense::where('vendor_name', 'Office Courier LLC')->firstOrFail();
+        $this->actingAs($superAdmin)->post(route('finance.expenses.approve', $accExpense))->assertRedirect();
+        $this->assertEquals(1395.00, (float) $accountant->fresh()->cash_balance);
+
+        // Accountant transfers AED 300 from My Petty Cash to Estimation -> Estimation accepts -> Admin verifies
+        $this->actingAs($accountant)->post('/transfers', [
+            'from_user_id' => $accountant->id,
+            'to_user_id' => $estimator->id,
+            'amount' => 300,
+            'payment_method' => 'cash',
+            'notes' => 'Accountant to estimation handover',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $accTransfer = Transfer::where('notes', 'Accountant to estimation handover')->firstOrFail();
+        $this->assertTrue($accTransfer->isEngineerToEngineer());
+
+        $this->actingAs($estimator)->post(route('finance.transfers.approve', $accTransfer))->assertRedirect();
+        $this->actingAs($superAdmin)->post(route('finance.transfers.verify', $accTransfer), [
+            'amount' => 300,
+            'confirm' => '1',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals(1095.00, (float) $accountant->fresh()->cash_balance);
+        $this->assertEquals($estimatorBalanceBefore + 300, (float) $estimator->fresh()->cash_balance);
+
+        // Mobile API meta includes Estimation & Accountant in transfer_recipients
+        $recipients = collect($this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->json('transfer_recipients'));
+        $this->assertTrue($recipients->contains('id', $estimator->id));
+        $this->assertTrue($recipients->contains('id', $accountant->id));
     }
 }

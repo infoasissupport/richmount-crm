@@ -64,12 +64,16 @@ class Expense extends Model
 
     public function scopeAccessibleBy(Builder $query, User $user): Builder
     {
-        if ($user->isSuperAdmin() || $user->isAccountant() || $user->all_branches) {
+        if ($user->isSuperAdmin() || $user->isAccountant()) {
             return $query;
         }
 
-        if ($user->isEngineer()) {
+        if ($user->isEngineer() || $user->isEstimation()) {
             return $query->where('user_id', $user->id);
+        }
+
+        if ($user->all_branches) {
+            return $query;
         }
 
         return $query->where('branch_id', $user->branch_id);

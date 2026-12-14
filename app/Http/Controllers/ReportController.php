@@ -52,7 +52,7 @@ class ReportController extends Controller
         $data = match ($reportType) {
             'profitability' => $this->reportService->projectProfitability($filters),
             'vat' => $this->reportService->vatSummary(),
-            'cash' => User::where('role_name', 'engineer')->get()->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
+            'cash' => User::whereIn('role_name', User::PETTY_CASH_ROLES)->get()->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
             default => $this->reportService->projectProfitability($filters),
         };
 

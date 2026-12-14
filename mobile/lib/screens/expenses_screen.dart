@@ -123,20 +123,36 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _openNewTransferForm() async {
-    final recipients = (_meta['transfer_recipients'] as List? ?? [])
+    final isAccountantOrAdmin = widget.auth.role == 'accountant' || widget.auth.role == 'super_admin';
+    final rawRecipients = (_meta['transfer_recipients'] as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final recipients = isAccountantOrAdmin
+        ? rawRecipients.where((r) => asInt(r['id']) != widget.auth.userId).toList()
+        : rawRecipients;
     if (recipients.isEmpty) {
       showAppSnack(context, 'No transfer recipients available.', isError: true);
       return;
     }
 
+    int? fromUserId;
     int? toUserId = asInt(recipients.first['id']);
     final amountCtrl = TextEditingController();
     final dateCtrl = TextEditingController(text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     final notesCtrl = TextEditingController();
     String method = 'cash';
+
+    String recipientLabel(Map<String, dynamic> r) {
+      final roleName = (r['role_name'] ?? '').toString();
+      final roleSuffix = switch (roleName) {
+        'estimation' => ' (Estimation)',
+        'accountant' => ' (Accountant)',
+        'engineer' => ' (Engineer)',
+        _ => '',
+      };
+      return '${r['name']}$roleSuffix';
+    }
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -152,13 +168,29 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             children: [
               const Text('New Internal Transfer', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
+              if (isAccountantOrAdmin) ...[
+                DropdownButtonFormField<int?>(
+                  initialValue: fromUserId,
+                  decoration: const InputDecoration(labelText: 'Transfer From'),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('Main Float / Company')),
+                    if (widget.auth.role == 'accountant')
+                      DropdownMenuItem<int?>(
+                        value: widget.auth.userId,
+                        child: Text('My Petty Cash (${widget.auth.name})'),
+                      ),
+                  ],
+                  onChanged: (v) => setModalState(() => fromUserId = v),
+                ),
+                const SizedBox(height: 10),
+              ],
               DropdownButtonFormField<int>(
                 initialValue: toUserId,
-                decoration: const InputDecoration(labelText: 'To Engineer *'),
+                decoration: const InputDecoration(labelText: 'Transfer To *'),
                 items: recipients
                     .map((r) => DropdownMenuItem<int>(
                           value: asInt(r['id']),
-                          child: Text(r['name'].toString()),
+                          child: Text(recipientLabel(r)),
                         ))
                     .toList(),
                 onChanged: (v) => setModalState(() => toUserId = v),
@@ -206,6 +238,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (ok != true) return;
     try {
       final res = await ApiClient.instance.postJson('/transfers', body: {
+        'from_user_id': ?fromUserId,
         'to_user_id': toUserId,
         'amount': double.tryParse(amountCtrl.text) ?? 0,
         'payment_method': method,

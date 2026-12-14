@@ -50,10 +50,10 @@ class ExpenseApiController extends Controller
             ->latest('id')
             ->paginate((int) $request->get('per_page', 20));
 
-        $engineers = User::where('role_name', 'engineer')
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
+        $engineers = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+            ->when(! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch')
-            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+            ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
         $expenses->getCollection()->transform(function (Expense $expense) use ($user) {
             $arr = $expense->toArray();
@@ -101,11 +101,11 @@ class ExpenseApiController extends Controller
                 'label' => $c->displayLabel(),
             ]);
 
-        $recipients = User::where('role_name', 'engineer')
+        $recipients = User::whereIn('role_name', User::PETTY_CASH_ROLES)
             ->where('is_active', true)
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')
-            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+            ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
         return response()->json([
             'success' => true,

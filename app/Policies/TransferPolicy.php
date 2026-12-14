@@ -18,11 +18,15 @@ class TransferPolicy
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->isAccountant() || $user->all_branches) {
+        if ($user->isSuperAdmin() || $user->isAccountant()) {
             return true;
         }
 
-        return $transfer->to_user_id === $user->id || $transfer->from_user_id === $user->id;
+        if ($user->isEngineer() || $user->isEstimation()) {
+            return $transfer->to_user_id === $user->id || $transfer->from_user_id === $user->id;
+        }
+
+        return $user->all_branches || $transfer->to_user_id === $user->id || $transfer->from_user_id === $user->id;
     }
 
     public function create(User $user): bool

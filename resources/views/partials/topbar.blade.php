@@ -323,7 +323,7 @@
     });
 
     function refreshNotifications() {
-        fetch('{{ route('notifications.index') }}', {
+        fetch('{{ route('notifications.index', [], false) }}', {
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
         })
         .then(function(r) { return r.json(); })

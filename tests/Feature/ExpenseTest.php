@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Notifications\ExpenseSubmittedNotification;
 use App\Services\ExpenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -676,5 +677,65 @@ TXT;
         $this->assertStringContainsString('P.O. Box 12345', (string) $data['vendor_address']);
         $this->assertNull($data['lpo_number']);
         $this->assertStringContainsString('Cement Bags 50kg', (string) $data['description']);
+    }
+
+    public function test_accountants_are_notified_when_engineer_submits_expense_via_web_or_api(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $accountant->notifications()->delete();
+
+        // 1. Web submission
+        $this->actingAs($engineer)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Test Notification Hardware',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 113.00,
+            'description' => 'Site consumables',
+        ])->assertRedirect();
+
+        $webExpense = Expense::where('vendor_name', 'Test Notification Hardware')->firstOrFail();
+
+        $notification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame(ExpenseSubmittedNotification::class, $notification->type);
+        $this->assertSame('expense', $notification->data['type']);
+        $this->assertSame($webExpense->id, $notification->data['expense_id']);
+        $this->assertSame("New Expense Submitted: {$webExpense->expense_number}", $notification->data['title']);
+        $this->assertSame('/expenses#pendingExpensesTable', $notification->data['link']);
+
+        // Notification appears in the accountant's notifications API feed & topbar
+        $this->actingAs($accountant)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->assertJsonFragment([
+                'type' => 'expense',
+                'title' => "New Expense Submitted: {$webExpense->expense_number}",
+                'link' => '/expenses#pendingExpensesTable',
+            ]);
+
+        // 2. Mobile API submission
+        $accountant->notifications()->delete();
+
+        $this->actingAs($engineer, 'sanctum')->postJson('/api/v1/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Mobile App Hardware',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 50.00,
+            'description' => 'Mobile receipt',
+        ])->assertCreated();
+
+        $apiExpense = Expense::where('vendor_name', 'Mobile App Hardware')->firstOrFail();
+        $apiNotification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($apiNotification);
+        $this->assertSame($apiExpense->id, $apiNotification->data['expense_id']);
     }
 }

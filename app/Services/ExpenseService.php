@@ -6,6 +6,7 @@ use App\Jobs\SyncExpenseToZohoJob;
 use App\Models\Expense;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Notifications\ExpenseSubmittedNotification;
 use App\Support\ExpenseCategory;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -264,9 +265,29 @@ class ExpenseService
 
         if ($expense->status === 'approved') {
             ZohoService::dispatchEntitySync(SyncExpenseToZohoJob::class, $expense);
+        } elseif ($expense->status === 'pending') {
+            $this->notifyAccountantsOnSubmission($expense, $author);
         }
 
         return $expense;
+    }
+
+    /**
+     * Notify active accountant users when a pending expense is submitted for approval.
+     */
+    protected function notifyAccountantsOnSubmission(Expense $expense, User $author): void
+    {
+        $expense->loadMissing('project');
+
+        User::where('is_active', true)
+            ->where(function ($q) {
+                $q->where('role_name', 'accountant')
+                    ->orWhereHas('roles', fn ($rq) => $rq->where('name', 'accountant'));
+            })
+            ->where('id', '!=', $author->id)
+            ->get()
+            ->unique('id')
+            ->each(fn (User $accountant) => $accountant->notify(new ExpenseSubmittedNotification($expense, $author)));
     }
 
     /**

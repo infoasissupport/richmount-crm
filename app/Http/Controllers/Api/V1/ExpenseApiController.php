@@ -50,14 +50,15 @@ class ExpenseApiController extends Controller
             ->latest('id')
             ->paginate((int) $request->get('per_page', 20));
 
-        $engineers = User::where('role_name', 'engineer')
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
+        $engineers = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+            ->when(! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch')
-            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+            ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
-        $expenses->getCollection()->transform(function (Expense $expense) use ($user) {
+        $isTransferLocked = $user->hasOverduePendingTransfer();
+        $expenses->getCollection()->transform(function (Expense $expense) use ($user, $isTransferLocked) {
             $arr = $expense->toArray();
-            $arr['can_edit'] = $user->can('update', $expense);
+            $arr['can_edit'] = ! $isTransferLocked && $user->can('update', $expense);
             $arr['view_payload'] = $expense->viewPayload();
             $arr['edit_payload'] = $expense->editPayload();
 
@@ -101,11 +102,11 @@ class ExpenseApiController extends Controller
                 'label' => $c->displayLabel(),
             ]);
 
-        $recipients = User::where('role_name', 'engineer')
+        $recipients = User::whereIn('role_name', User::PETTY_CASH_ROLES)
             ->where('is_active', true)
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')
-            ->get(['id', 'name', 'branch_id', 'cash_balance']);
+            ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
         return response()->json([
             'success' => true,
@@ -180,11 +181,15 @@ class ExpenseApiController extends Controller
             unset($data['ocr_data']);
         }
 
+        $wasRejected = $expense->status === 'rejected';
         $updated = $this->expenseService->updateExpense($expense, $data, $request->user());
+        $message = $wasRejected
+            ? "Expense {$updated->expense_number} resubmitted for approval."
+            : "Expense {$updated->expense_number} updated.";
 
         return response()->json([
             'success' => true,
-            'message' => "Expense {$updated->expense_number} updated.",
+            'message' => $message,
             'expense' => $updated->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items']),
         ]);
     }

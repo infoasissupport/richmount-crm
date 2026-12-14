@@ -46,7 +46,18 @@ class _HomeShellState extends State<HomeShell> {
     } catch (_) {}
   }
 
-  void _openModule(String module, {bool scanImmediately = false}) {
+  bool _ensureUnlockedForModule(String? allowedModule) {
+    if (!widget.auth.isTransferLocked) return true;
+    if (allowedModule == 'expenses' || allowedModule == 'profile') return true;
+    final msg = widget.auth.transferLockMessage ??
+        'Other actions are locked because a pending internal transfer has awaited your approval for over 24 hours.';
+    showAppSnack(context, msg, isError: true);
+    _openModule('expenses', initialSection: 'transfers');
+    return false;
+  }
+
+  void _openModule(String module, {bool scanImmediately = false, String initialSection = 'expenses'}) {
+    if (!_ensureUnlockedForModule(module)) return;
     switch (module) {
       case 'quotations':
         Navigator.push(
@@ -60,7 +71,11 @@ class _HomeShellState extends State<HomeShell> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => ExpensesScreen(auth: widget.auth, openScanOnMount: scanImmediately),
+            builder: (_) => ExpensesScreen(
+              auth: widget.auth,
+              openScanOnMount: !widget.auth.isTransferLocked && scanImmediately,
+              initialSection: widget.auth.isTransferLocked ? 'transfers' : initialSection,
+            ),
           ),
         ).then((_) {
           widget.auth.refreshMe().catchError((_) {});
@@ -83,6 +98,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openLead(int id) {
+    if (!_ensureUnlockedForModule(null)) return;
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => LeadDetailScreen(leadId: id, auth: widget.auth)),
@@ -90,6 +106,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openProject(int id) {
+    if (!_ensureUnlockedForModule(null)) return;
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => ProjectDetailScreen(projectId: id, auth: widget.auth)),
@@ -97,6 +114,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openCreateQuoteFromLead(Map<String, dynamic> lead) {
+    if (!_ensureUnlockedForModule(null)) return;
     final latest = lead['latest_quotation'];
     final draftId = (latest is Map && (latest['status'] ?? '').toString() == 'draft')
         ? asInt(latest['id'])
@@ -227,6 +245,33 @@ class _HomeShellState extends State<HomeShell> {
         body: Column(
           children: [
             _buildTopNavyHeader(),
+            if (widget.auth.isTransferLocked)
+              Container(
+                margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_clock_outlined, color: Color(0xFFDC2626), size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.auth.transferLockMessage ??
+                            'Actions locked: Approve or reject overdue pending transfer(s).',
+                        style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _openModule('expenses', initialSection: 'transfers'),
+                      child: const Text('Resolve'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: IndexedStack(index: _tabIndex, children: pages),
             ),

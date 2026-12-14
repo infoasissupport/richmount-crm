@@ -18,11 +18,15 @@ class ExpensePolicy
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->isAccountant() || $user->all_branches) {
+        if ($user->isSuperAdmin() || $user->isAccountant()) {
             return true;
         }
 
-        return $expense->user_id === $user->id;
+        if ($user->isEngineer() || $user->isEstimation()) {
+            return $expense->user_id === $user->id;
+        }
+
+        return $user->all_branches || $expense->user_id === $user->id;
     }
 
     public function create(User $user): bool
@@ -54,19 +58,24 @@ class ExpensePolicy
     }
 
     /**
-     * Pending expenses can be corrected by the approver or by the person who submitted them.
+     * Pending expenses can be corrected by the approver or the submitter;
+     * rejected expenses can be edited and resubmitted by the user who submitted them.
      */
     public function update(User $user, Expense $expense): bool
     {
-        if ($expense->status !== 'pending') {
-            return false;
+        if ($expense->status === 'pending') {
+            if ($user->isSuperAdmin() || $user->can('expenses.approve')) {
+                return true;
+            }
+
+            return $user->can('expenses.create') && $expense->user_id === $user->id;
         }
 
-        if ($user->isSuperAdmin() || $user->can('expenses.approve')) {
-            return true;
+        if ($expense->status === 'rejected') {
+            return $user->can('expenses.create') && $expense->user_id === $user->id;
         }
 
-        return $user->can('expenses.create') && $expense->user_id === $user->id;
+        return false;
     }
 
     public function delete(User $user, Expense $expense): bool

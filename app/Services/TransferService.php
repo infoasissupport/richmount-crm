@@ -28,13 +28,13 @@ class TransferService
     {
         $transfer = DB::transaction(function () use ($data, $author) {
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
-            // Engineers send their own cash; Accounts and Admins send from the Main Float / Company (no sender).
-            $fromUserId = $data['from_user_id'] ?? ($author->isEngineer() ? $author->id : null);
+            // Engineers & estimation users send their own cash; Accounts and Admins default to Main Float / Company (null).
+            $fromUserId = $data['from_user_id'] ?? (($author->isEngineer() || $author->isEstimation()) ? $author->id : null);
             $isEngineerToEngineer = $fromUserId !== null
                 && (int) $fromUserId !== (int) $data['to_user_id']
-                && User::whereKey([$fromUserId, $data['to_user_id']])->where('role_name', 'engineer')->count() === 2;
+                && User::whereKey([$fromUserId, $data['to_user_id']])->whereIn('role_name', User::PETTY_CASH_ROLES)->count() === 2;
             $isCashAllocation = $fromUserId === null
-                && User::whereKey($data['to_user_id'])->where('role_name', 'engineer')->exists();
+                && User::whereKey($data['to_user_id'])->whereIn('role_name', User::PETTY_CASH_ROLES)->exists();
 
             // Engineer-to-engineer transfers wait for the receiving engineer, and cash allocations
             // wait for the engineer to confirm receipt, so neither is ever auto-approved.
@@ -261,7 +261,7 @@ class TransferService
                 throw ValidationException::withMessages(['amount' => 'The new amount is the same as the current amount.']);
             }
 
-            $senderIsEngineer = $transfer->from_user_id && $transfer->fromUser?->isEngineer();
+            $senderIsEngineer = $transfer->from_user_id && $transfer->fromUser?->canHoldPettyCash();
 
             if ($difference > 0 && $senderIsEngineer) {
                 $this->ensureCashAvailable($transfer->fromUser, $difference, 'increase this transfer');
@@ -305,7 +305,7 @@ class TransferService
         });
 
         $transfer->load('correctedBy');
-        if ($transfer->fromUser?->isEngineer()) {
+        if ($transfer->fromUser?->canHoldPettyCash()) {
             $transfer->fromUser->notify(new TransferDecidedNotification($transfer, adjusted: true));
         }
         $transfer->toUser?->notify(new TransferDecidedNotification($transfer, adjusted: true));
@@ -381,8 +381,8 @@ class TransferService
     {
         User::whereKey($transfer->to_user_id)->increment('cash_balance', $transfer->amount);
 
-        // An engineer's own top-up request names them as both sender and receiver: only credit them.
-        if ($transfer->from_user_id && $transfer->from_user_id !== $transfer->to_user_id && $transfer->fromUser?->isEngineer()) {
+        // A user's own top-up request names them as both sender and receiver: only credit them.
+        if ($transfer->from_user_id && $transfer->from_user_id !== $transfer->to_user_id && $transfer->fromUser?->canHoldPettyCash()) {
             User::whereKey($transfer->from_user_id)->decrement('cash_balance', $transfer->amount);
         }
     }

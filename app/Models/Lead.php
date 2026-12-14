@@ -254,6 +254,15 @@ class Lead extends Model
     }
 
     /**
+     * Whether this lead is in a Closed state.
+     */
+    public function isClosed(): bool
+    {
+        return in_array(strtolower(trim((string) $this->status)), ['closed', 'sent'], true)
+            || strtolower(trim((string) $this->stage)) === 'closed';
+    }
+
+    /**
      * Display name for the department slug.
      */
     public function departmentLabel(): string

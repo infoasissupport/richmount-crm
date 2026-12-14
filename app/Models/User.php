@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -86,11 +87,54 @@ class User extends Authenticatable
     }
 
     /**
+     * Roles that can hold petty cash balances and participate in internal cash transfers.
+     *
+     * @var array<int, string>
+     */
+    public const PETTY_CASH_ROLES = ['engineer', 'estimation', 'accountant'];
+
+    /**
      * Check if user is Accountant.
      */
     public function isAccountant(): bool
     {
         return $this->role_name === 'accountant' || $this->hasRole('accountant');
+    }
+
+    /**
+     * Whether this user can hold a personal petty cash balance and send/receive cash transfers.
+     */
+    public function canHoldPettyCash(): bool
+    {
+        return $this->isEngineer() || $this->isEstimation() || $this->isAccountant();
+    }
+
+    /**
+     * Pending incoming internal transfers unaccepted by this user for over 24 hours.
+     *
+     * @return Collection<int, Transfer>
+     */
+    public function overduePendingTransfers(): Collection
+    {
+        if ($this->isSuperAdmin()) {
+            return collect();
+        }
+
+        return Transfer::overduePendingApprovalFor($this)
+            ->oldest('created_at')
+            ->get();
+    }
+
+    /**
+     * Whether other CRM actions are locked due to an overdue (>24h) incoming transfer approval.
+     */
+    public function hasOverduePendingTransfer(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return false;
+        }
+
+        return Transfer::overduePendingApprovalFor($this)->exists();
     }
 
     /**

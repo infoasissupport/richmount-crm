@@ -8,6 +8,8 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Notifications\ExpenseRejectedNotification;
+use App\Notifications\ExpenseSubmittedNotification;
 use App\Services\ExpenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -140,8 +142,14 @@ class ExpenseTest extends TestCase
         $response = $this->get('/expenses');
 
         $response->assertOk();
+        $response->assertSee('const selfId = "";', false);
         $response->assertViewHas('transferRecipients', function ($recipients) use ($engineer) {
-            $expected = User::where('role_name', 'engineer')->where('branch_id', $engineer->branch_id)->pluck('id')->sort()->values();
+            $expected = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+                ->where('is_active', true)
+                ->where('branch_id', $engineer->branch_id)
+                ->pluck('id')
+                ->sort()
+                ->values();
 
             return $recipients->pluck('id')->sort()->values()->all() === $expected->all();
         });
@@ -676,5 +684,368 @@ TXT;
         $this->assertStringContainsString('P.O. Box 12345', (string) $data['vendor_address']);
         $this->assertNull($data['lpo_number']);
         $this->assertStringContainsString('Cement Bags 50kg', (string) $data['description']);
+    }
+
+    public function test_accountants_are_notified_when_engineer_submits_expense_via_web_or_api(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $accountant->notifications()->delete();
+
+        // 1. Web submission
+        $this->actingAs($engineer)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Test Notification Hardware',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 113.00,
+            'description' => 'Site consumables',
+        ])->assertRedirect();
+
+        $webExpense = Expense::where('vendor_name', 'Test Notification Hardware')->firstOrFail();
+
+        $notification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame(ExpenseSubmittedNotification::class, $notification->type);
+        $this->assertSame('expense', $notification->data['type']);
+        $this->assertSame($webExpense->id, $notification->data['expense_id']);
+        $this->assertSame("New Expense Submitted: {$webExpense->expense_number}", $notification->data['title']);
+        $this->assertSame('/expenses#pendingExpensesTable', $notification->data['link']);
+
+        // Notification appears in the accountant's notifications API feed & topbar
+        $this->actingAs($accountant)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->assertJsonFragment([
+                'type' => 'expense',
+                'title' => "New Expense Submitted: {$webExpense->expense_number}",
+                'link' => '/expenses#pendingExpensesTable',
+            ]);
+
+        // 2. Mobile API submission
+        $accountant->notifications()->delete();
+
+        $this->actingAs($engineer, 'sanctum')->postJson('/api/v1/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Mobile App Hardware',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 50.00,
+            'description' => 'Mobile receipt',
+        ])->assertCreated();
+
+        $apiExpense = Expense::where('vendor_name', 'Mobile App Hardware')->firstOrFail();
+        $apiNotification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($apiNotification);
+        $this->assertSame($apiExpense->id, $apiNotification->data['expense_id']);
+    }
+
+    public function test_engineer_is_notified_when_accountant_rejects_expense(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $this->actingAs($engineer)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Rejected Receipt Vendor',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 200.00,
+            'description' => 'Unclear bill',
+        ])->assertRedirect();
+
+        $expense = Expense::where('vendor_name', 'Rejected Receipt Vendor')->firstOrFail();
+        $engineer->notifications()->delete();
+
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Missing tax invoice copy',
+        ])->assertRedirect();
+
+        $this->assertSame('rejected', $expense->fresh()->status);
+
+        $notification = $engineer->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame(ExpenseRejectedNotification::class, $notification->type);
+        $this->assertSame('expense', $notification->data['type']);
+        $this->assertSame($expense->id, $notification->data['expense_id']);
+        $this->assertSame("Expense Rejected: {$expense->expense_number}", $notification->data['title']);
+        $this->assertStringContainsString('Missing tax invoice copy', $notification->data['text']);
+        $this->assertSame('/expenses?tab=rejected#expensesTable', $notification->data['link']);
+
+        $this->actingAs($engineer)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->assertJsonFragment([
+                'type' => 'expense',
+                'title' => "Expense Rejected: {$expense->expense_number}",
+                'link' => '/expenses?tab=rejected#expensesTable',
+            ]);
+    }
+
+    public function test_engineer_can_edit_and_resubmit_rejected_expense_via_web_and_api(): void
+    {
+        $engineers = User::where('role_name', 'engineer')->take(2)->get();
+        $owner = $engineers[0];
+        $otherEngineer = $engineers[1];
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $expense = $this->makePendingExpense($owner);
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Wrong invoice total',
+        ])->assertRedirect();
+
+        $expense->refresh();
+        $this->assertSame('rejected', $expense->status);
+
+        // Rejected expense shows Edit & Resubmit on engineer's rejected tab, not to another engineer
+        $this->actingAs($owner)
+            ->get('/expenses?tab=rejected')
+            ->assertOk()
+            ->assertSee("aria-label=\"Edit &amp; Resubmit {$expense->expense_number}\"", false)
+            ->assertSee('Wrong invoice total');
+
+        $this->actingAs($otherEngineer)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Tamper',
+                'subtotal' => 99,
+                'date' => now()->toDateString(),
+            ])
+            ->assertForbidden();
+
+        // Owner edits & resubmits via web -> returns to pending, clears rejection/approver fields, notifies accountant
+        $accountant->notifications()->delete();
+
+        $this->actingAs($owner)
+            ->from('/expenses?tab=rejected')
+            ->put("/expenses/{$expense->id}", [
+                'project_id' => $project->id,
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Corrected Hardware Store',
+                'subtotal' => 250.00,
+                'date' => now()->toDateString(),
+                'description' => 'Updated invoice copy',
+            ])
+            ->assertRedirect('/expenses?tab=rejected')
+            ->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertSame('pending', $expense->status);
+        $this->assertNull($expense->rejection_reason);
+        $this->assertNull($expense->approved_by_id);
+        $this->assertNull($expense->approved_at);
+        $this->assertSame('Corrected Hardware Store', $expense->vendor_name);
+        $this->assertEquals(262.50, (float) $expense->grand_total);
+
+        $notification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame("Expense Resubmitted: {$expense->expense_number}", $notification->data['title']);
+
+        // Reject again and verify mobile API returns can_edit=true and supports resubmission
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Missing LPO number',
+        ])->assertRedirect();
+
+        $listJson = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/v1/expenses?tab=rejected')
+            ->assertOk()
+            ->json('data.data');
+        $row = collect($listJson)->firstWhere('id', $expense->id);
+        $this->assertNotNull($row);
+        $this->assertTrue($row['can_edit']);
+        $this->assertSame('rejected', $row['edit_payload']['status']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/v1/expenses/{$expense->id}", [
+                '_method' => 'PUT',
+                'project_id' => $project->id,
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Corrected Hardware Store',
+                'lpo_number' => 'LPO-900',
+                'subtotal' => 250.00,
+                'date' => now()->toDateString(),
+            ])
+            ->assertOk()
+            ->assertJsonPath('expense.status', 'pending')
+            ->assertJsonPath('expense.lpo_number', 'LPO-900');
+    }
+
+    public function test_estimation_user_has_petty_cash_expenses_and_internal_transfers(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->where('branch_id', $estimator->branch_id)->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $estimator->update(['cash_balance' => 0]);
+
+        // Even with all_branches = true, Estimation sees only their own cash & expenses/transfers
+        $otherExpense = $this->makePendingExpense($engineer);
+
+        $this->actingAs($estimator)->get('/expenses')
+            ->assertOk()
+            ->assertSee('My Cash in Hand')
+            ->assertSee('Add Expense')
+            ->assertSee('New Transfer')
+            ->assertDontSee($otherExpense->expense_number);
+
+        $this->actingAs($estimator)->get(route('expenses.ledger', $engineer))->assertForbidden();
+
+        // Accountant allocates AED 1,000 to Estimation from Main Float; Estimation confirms receipt
+        $this->actingAs($accountant)->post('/transfers', [
+            'from_user_id' => '',
+            'to_user_id' => $estimator->id,
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'notes' => 'Estimation office float',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $allocation = Transfer::where('notes', 'Estimation office float')->firstOrFail();
+        $this->assertTrue($allocation->isCashAllocation());
+
+        $this->actingAs($estimator)->post(route('finance.transfers.approve', $allocation))->assertRedirect();
+        $this->assertEquals(1000.00, (float) $estimator->fresh()->cash_balance);
+
+        // Estimation records a cash expense (AED 100 + 5 VAT = 105) -> Accountant approves -> balance 895
+        $this->actingAs($estimator)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $estimator->branch_id,
+            'vendor_name' => 'Plotter Print Shop',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'subtotal' => 100.00,
+            'description' => 'Drawing prints',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $estExpense = Expense::where('vendor_name', 'Plotter Print Shop')->firstOrFail();
+        $this->actingAs($accountant)->post(route('finance.expenses.approve', $estExpense))->assertRedirect();
+        $this->assertEquals(895.00, (float) $estimator->fresh()->cash_balance);
+
+        // Estimation transfers AED 200 to Engineer -> Engineer accepts -> Accountant verifies
+        $engBalanceBefore = (float) $engineer->fresh()->cash_balance;
+
+        $this->actingAs($estimator)->post('/transfers', [
+            'from_user_id' => $estimator->id,
+            'to_user_id' => $engineer->id,
+            'amount' => 200,
+            'payment_method' => 'cash',
+            'notes' => 'Estimation to engineer handover',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $peerTransfer = Transfer::where('notes', 'Estimation to engineer handover')->firstOrFail();
+        $this->assertTrue($peerTransfer->isEngineerToEngineer());
+
+        $this->actingAs($engineer)->post(route('finance.transfers.approve', $peerTransfer))->assertRedirect();
+        $this->assertSame(Transfer::STATUS_RECEIVER_APPROVED, $peerTransfer->fresh()->status);
+
+        $this->actingAs($accountant)->post(route('finance.transfers.verify', $peerTransfer), [
+            'amount' => 200,
+            'confirm' => '1',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals(695.00, (float) $estimator->fresh()->cash_balance);
+        $this->assertEquals($engBalanceBefore + 200, (float) $engineer->fresh()->cash_balance);
+
+        // Mobile API returns Estimation's own cash_in_hand and recipients including Engineer & Accountant
+        $this->actingAs($estimator, 'sanctum')
+            ->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('kpis.cash_in_hand', 695);
+    }
+
+    public function test_accountant_has_personal_petty_cash_expense_creation_and_internal_transfers(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $accountant->update(['cash_balance' => 0]);
+        $estimatorBalanceBefore = (float) $estimator->fresh()->cash_balance;
+
+        // Accountant sees Add Expense, My Petty Cash sender option, and staff rows in Cash in Hand & Reports
+        $this->actingAs($accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('Add Expense')
+            ->assertSee("My Petty Cash ({$accountant->name})")
+            ->assertSee($estimator->name)
+            ->assertSee($accountant->name);
+
+        $this->actingAs($accountant)->get('/reports?type=cash')
+            ->assertOk()
+            ->assertSee($estimator->name)
+            ->assertSee($accountant->name);
+
+        // Super Admin allocates AED 1,500 from Main Float to Accountant; Accountant confirms receipt
+        $this->actingAs($superAdmin)->post('/transfers', [
+            'from_user_id' => '',
+            'to_user_id' => $accountant->id,
+            'amount' => 1500,
+            'payment_method' => 'cash',
+            'notes' => 'Accountant petty cash float',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $allocation = Transfer::where('notes', 'Accountant petty cash float')->firstOrFail();
+        $this->actingAs($accountant)->post(route('finance.transfers.approve', $allocation))->assertRedirect();
+        $this->assertEquals(1500.00, (float) $accountant->fresh()->cash_balance);
+
+        // Accountant records a cash expense -> approved -> balance debits
+        $this->actingAs($accountant)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $accountant->branch_id,
+            'vendor_name' => 'Office Courier LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'other',
+            'subtotal' => 100.00,
+            'description' => 'Document courier',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $accExpense = Expense::where('vendor_name', 'Office Courier LLC')->firstOrFail();
+        $this->actingAs($superAdmin)->post(route('finance.expenses.approve', $accExpense))->assertRedirect();
+        $this->assertEquals(1395.00, (float) $accountant->fresh()->cash_balance);
+
+        // Accountant transfers AED 300 from My Petty Cash to Estimation -> Estimation accepts -> Admin verifies
+        $this->actingAs($accountant)->post('/transfers', [
+            'from_user_id' => $accountant->id,
+            'to_user_id' => $estimator->id,
+            'amount' => 300,
+            'payment_method' => 'cash',
+            'notes' => 'Accountant to estimation handover',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $accTransfer = Transfer::where('notes', 'Accountant to estimation handover')->firstOrFail();
+        $this->assertTrue($accTransfer->isEngineerToEngineer());
+
+        $this->actingAs($estimator)->post(route('finance.transfers.approve', $accTransfer))->assertRedirect();
+        $this->actingAs($superAdmin)->post(route('finance.transfers.verify', $accTransfer), [
+            'amount' => 300,
+            'confirm' => '1',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals(1095.00, (float) $accountant->fresh()->cash_balance);
+        $this->assertEquals($estimatorBalanceBefore + 300, (float) $estimator->fresh()->cash_balance);
+
+        // Mobile API meta includes Estimation & Accountant in transfer_recipients
+        $recipients = collect($this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->json('transfer_recipients'));
+        $this->assertTrue($recipients->contains('id', $estimator->id));
+        $this->assertTrue($recipients->contains('id', $accountant->id));
     }
 }

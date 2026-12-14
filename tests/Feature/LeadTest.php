@@ -412,4 +412,81 @@ class LeadTest extends TestCase
 
         $this->assertSame('0.00', number_format((float) $lead->fresh()->estimated_value, 2, '.', ''));
     }
+
+    public function test_closed_leads_are_not_editable_by_estimation_user(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = \App\Models\Branch::firstOrFail();
+        $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
+
+        $openLead = Lead::create([
+            'lead_number' => 'LD-2026-9901',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Active Prospect LLC',
+            'subject' => 'Active Project',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'draft',
+            'status' => 'Opened',
+            'estimated_value' => 1000,
+        ]);
+
+        $closedLead = Lead::create([
+            'lead_number' => 'LD-2026-9902',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Closed Prospect LLC',
+            'subject' => 'Closed Project',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'sent',
+            'status' => 'Closed',
+            'estimated_value' => 2000,
+        ]);
+
+        $this->actingAs($estimator);
+
+        // Dashboard & Leads index show Edit Lead button on open lead, hide it on closed lead
+        foreach (['/', '/leads'] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertSee($openLead->lead_number)
+                ->assertSee("aria-label=\"Edit {$openLead->company_name}\"", false)
+                ->assertSee($closedLead->lead_number)
+                ->assertDontSee("aria-label=\"Edit {$closedLead->company_name}\"", false);
+        }
+
+        // Lead detail page hides Edit Lead button & modal on closed lead
+        $this->get(route('leads.show', $openLead))
+            ->assertOk()
+            ->assertSee('onclick="openEditLeadModal(editLeadData)"', false);
+
+        $this->get(route('leads.show', $closedLead))
+            ->assertOk()
+            ->assertDontSee('onclick="openEditLeadModal(editLeadData)"', false)
+            ->assertDontSee('id="leadForm"', false);
+
+        // Estimation gets 403 when updating the closed lead (web + API), succeeds on open lead
+        $this->put(route('leads.update', $closedLead), [
+            'company_name' => 'Closed Prospect LLC',
+            'subject' => 'Tampered Subject',
+            'branch_id' => $branch->id,
+        ])->assertForbidden();
+
+        $this->actingAs($estimator, 'sanctum')
+            ->putJson("/api/v1/leads/{$closedLead->id}", [
+                'company_name' => 'Closed Prospect LLC',
+                'subject' => 'Tampered Subject',
+                'branch_id' => $branch->id,
+            ])->assertForbidden();
+
+        $this->assertSame('Closed Project', $closedLead->fresh()->subject);
+
+        $this->actingAs($estimator)->put(route('leads.update', $openLead), [
+            'company_name' => 'Active Prospect LLC',
+            'subject' => 'Updated Active Project',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $this->assertSame('Updated Active Project', $openLead->fresh()->subject);
+    }
 }

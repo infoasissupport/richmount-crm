@@ -23,6 +23,7 @@
             <input type="hidden" name="_method" id="expMethod" value="PUT" disabled>
             <input type="hidden" id="expOcrData" name="ocr_data" value="">
             <div class="modal-body">
+                <div id="expRejectBanner" hidden style="background: rgba(220, 38, 38, 0.08); border: 1px solid rgba(220, 38, 38, 0.25); color: #991B1B; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 12.5px; font-weight: 600;"></div>
                 <div class="form-grid">
                     <div class="field">
                         <label class="label req" for="expCat">Expense Type</label>
@@ -299,12 +300,24 @@
     function setExpenseFormMode(expense) {
         const form = document.getElementById('expenseForm');
         const isEdit = !!expense;
+        const isResubmit = isEdit && expense.status === 'rejected';
 
         form.action = isEdit ? expense.update_url : form.dataset.storeUrl;
         document.getElementById('expMethod').disabled = !isEdit;
-        document.getElementById('expenseModalTitle').textContent = isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense';
+        document.getElementById('expenseModalTitle').textContent = isResubmit
+            ? 'Edit & Resubmit ' + expense.expense_number
+            : (isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense');
         document.getElementById('expenseModalSubtitle').hidden = isEdit;
-        document.getElementById('expSubmitLabel').textContent = isEdit ? 'Save Changes' : 'Submit for Approval';
+        document.getElementById('expSubmitLabel').textContent = isResubmit
+            ? 'Resubmit for Approval'
+            : (isEdit ? 'Save Changes' : 'Submit for Approval');
+
+        const rejectBanner = document.getElementById('expRejectBanner');
+        if (rejectBanner) {
+            const hasReason = isResubmit && !!expense.rejection_reason;
+            rejectBanner.hidden = !hasReason;
+            rejectBanner.textContent = hasReason ? 'Rejected: ' + expense.rejection_reason : '';
+        }
 
         const receiptNote = document.getElementById('expReceiptCurrent');
         receiptNote.hidden = !(isEdit && expense.receipt_url);

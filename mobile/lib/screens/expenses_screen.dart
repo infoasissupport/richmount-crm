@@ -12,17 +12,19 @@ class ExpensesScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.openScanOnMount = false,
+    this.initialSection = 'expenses',
   });
 
   final AuthState auth;
   final bool openScanOnMount;
+  final String initialSection;
 
   @override
   State<ExpensesScreen> createState() => _ExpensesScreenState();
 }
 
 class _ExpensesScreenState extends State<ExpensesScreen> {
-  String _section = 'expenses'; // expenses | transfers | ledger
+  late String _section; // expenses | transfers | ledger
   String _tab = 'all';
   String _search = '';
   bool _loading = true;
@@ -39,8 +41,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   @override
   void initState() {
     super.initState();
+    _section = widget.initialSection;
     _load().then((_) {
-      if (widget.openScanOnMount && mounted && widget.auth.can('expenses.create')) {
+      if (widget.openScanOnMount &&
+          mounted &&
+          widget.auth.can('expenses.create') &&
+          !widget.auth.isTransferLocked) {
         _openExpenseForm(scanImmediately: true);
       }
     });
@@ -95,7 +101,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           _loading = false;
         });
       }
-      widget.auth.refreshMe().catchError((_) {});
+      await widget.auth.refreshMe().catchError((_) {});
+      if (mounted && widget.auth.isTransferLocked && _section != 'transfers') {
+        setState(() => _section = 'transfers');
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -123,20 +132,36 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _openNewTransferForm() async {
-    final recipients = (_meta['transfer_recipients'] as List? ?? [])
+    final isAccountantOrAdmin = widget.auth.role == 'accountant' || widget.auth.role == 'super_admin';
+    final rawRecipients = (_meta['transfer_recipients'] as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final recipients = isAccountantOrAdmin
+        ? rawRecipients.where((r) => asInt(r['id']) != widget.auth.userId).toList()
+        : rawRecipients;
     if (recipients.isEmpty) {
       showAppSnack(context, 'No transfer recipients available.', isError: true);
       return;
     }
 
+    int? fromUserId;
     int? toUserId = asInt(recipients.first['id']);
     final amountCtrl = TextEditingController();
     final dateCtrl = TextEditingController(text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     final notesCtrl = TextEditingController();
     String method = 'cash';
+
+    String recipientLabel(Map<String, dynamic> r) {
+      final roleName = (r['role_name'] ?? '').toString();
+      final roleSuffix = switch (roleName) {
+        'estimation' => ' (Estimation)',
+        'accountant' => ' (Accountant)',
+        'engineer' => ' (Engineer)',
+        _ => '',
+      };
+      return '${r['name']}$roleSuffix';
+    }
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -152,13 +177,29 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             children: [
               const Text('New Internal Transfer', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
+              if (isAccountantOrAdmin) ...[
+                DropdownButtonFormField<int?>(
+                  initialValue: fromUserId,
+                  decoration: const InputDecoration(labelText: 'Transfer From'),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('Main Float / Company')),
+                    if (widget.auth.role == 'accountant')
+                      DropdownMenuItem<int?>(
+                        value: widget.auth.userId,
+                        child: Text('My Petty Cash (${widget.auth.name})'),
+                      ),
+                  ],
+                  onChanged: (v) => setModalState(() => fromUserId = v),
+                ),
+                const SizedBox(height: 10),
+              ],
               DropdownButtonFormField<int>(
                 initialValue: toUserId,
-                decoration: const InputDecoration(labelText: 'To Engineer *'),
+                decoration: const InputDecoration(labelText: 'Transfer To *'),
                 items: recipients
                     .map((r) => DropdownMenuItem<int>(
                           value: asInt(r['id']),
-                          child: Text(r['name'].toString()),
+                          child: Text(recipientLabel(r)),
                         ))
                     .toList(),
                 onChanged: (v) => setModalState(() => toUserId = v),
@@ -206,6 +247,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (ok != true) return;
     try {
       final res = await ApiClient.instance.postJson('/transfers', body: {
+        'from_user_id': ?fromUserId,
         'to_user_id': toUserId,
         'amount': double.tryParse(amountCtrl.text) ?? 0,
         'payment_method': method,
@@ -314,7 +356,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             const SizedBox(height: 4),
             Text(exp['description'].toString(), style: const TextStyle(fontSize: 13.5)),
           ],
-          if (exp['can_edit'] == true) ...[
+          if (exp['can_edit'] == true && !widget.auth.isTransferLocked) ...[
             const SizedBox(height: 16),
             ElevatedButton.icon(
               onPressed: () {
@@ -322,7 +364,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 _openExpenseForm(existing: Map<String, dynamic>.from(exp['edit_payload'] as Map));
               },
               icon: const Icon(Icons.edit_outlined, size: 17),
-              label: const Text('Edit Pending Expense'),
+              label: Text(exp['status'] == 'rejected' ? 'Edit & Resubmit' : 'Edit Pending Expense'),
             ),
           ],
         ],
@@ -470,6 +512,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       });
       if (mounted) {
         showAppSnack(context, res['message']?.toString() ?? 'Transfer confirmed.');
+        await widget.auth.refreshMe().catchError((_) {});
         _load();
       }
     } catch (e) {
@@ -501,6 +544,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       });
       if (mounted) {
         showAppSnack(context, res['message']?.toString() ?? 'Transfer rejected.');
+        await widget.auth.refreshMe().catchError((_) {});
         _load();
       }
     } catch (e) {
@@ -524,17 +568,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final locked = widget.auth.isTransferLocked;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Expenses & Petty Cash'),
         actions: [
-          if (widget.auth.can('transfers.create'))
+          if (widget.auth.can('transfers.create') && !locked)
             IconButton(
               icon: const Icon(Icons.swap_horiz_rounded),
               tooltip: 'New Transfer',
               onPressed: _openNewTransferForm,
             ),
-          if (widget.auth.can('expenses.create'))
+          if (widget.auth.can('expenses.create') && !locked)
             IconButton(
               icon: const Icon(Icons.document_scanner_outlined),
               tooltip: 'Add / Scan Expense',
@@ -548,6 +593,30 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (locked) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_clock_outlined, color: Color(0xFFDC2626), size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.auth.transferLockMessage ??
+                            'Other actions are locked until overdue pending internal transfer(s) are approved or rejected.',
+                        style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Row(
               children: [
                 Expanded(
@@ -630,7 +699,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           ],
         ),
       ),
-      floatingActionButton: widget.auth.can('expenses.create')
+      floatingActionButton: (widget.auth.can('expenses.create') && !locked)
           ? FloatingActionButton.extended(
               backgroundColor: RmColors.crimson,
               foregroundColor: Colors.white,
@@ -744,13 +813,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RmColors.navy),
                             ),
                             const Spacer(),
-                            if (exp['can_edit'] == true)
+                            if (exp['can_edit'] == true && !widget.auth.isTransferLocked)
                               OutlinedButton.icon(
                                 onPressed: () => _openExpenseForm(
                                   existing: Map<String, dynamic>.from(exp['edit_payload'] as Map),
                                 ),
                                 icon: const Icon(Icons.edit_outlined, size: 15),
-                                label: const Text('Edit'),
+                                label: Text(exp['status'] == 'rejected' ? 'Resubmit' : 'Edit'),
                               ),
                             const SizedBox(width: 8),
                             ElevatedButton.icon(
@@ -774,7 +843,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.auth.can('transfers.create')) ...[
+        if (widget.auth.can('transfers.create') && !widget.auth.isTransferLocked) ...[
           OutlinedButton.icon(
             onPressed: _openNewTransferForm,
             icon: const Icon(Icons.add, size: 18),

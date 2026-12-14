@@ -9,36 +9,58 @@
 @endsection
 
 @section('content')
+@php
+    $overduePendingTransfers = auth()->user()->overduePendingTransfers();
+    $isTransferLocked = $overduePendingTransfers->isNotEmpty();
+@endphp
 <section class="page-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Expenses</h1>
     </div>
     <div class="page-actions">
-        @can('transfers.create')
+        @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
         <button class="btn btn-ghost" type="button" onclick="openTransferModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
             New Transfer
         </button>
-        @endcan
+        @endif
 
-        @can('expenses.create')
+        @if(auth()->user()->can('expenses.create') && ! $isTransferLocked)
         <button class="btn btn-primary" type="button" onclick="openExpenseModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
             Add Expense<span class="lbl-extra"> / Scan Receipt</span>
         </button>
-        @endcan
+        @endif
     </div>
 </section>
 
 <div class="dash-scroll">
+    @if($isTransferLocked)
+        <div id="transferLockBanner" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; display: flex; align-items: flex-start; gap: 12px;">
+            <svg class="ic" style="flex: none; margin-top: 2px; color: #DC2626;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+            <div style="font-size: 13px; line-height: 1.45;">
+                <strong style="display: block; font-size: 13.5px; margin-bottom: 2px;">Account Actions Locked (24-Hour Transfer Approval Overdue)</strong>
+                You have {{ $overduePendingTransfers->count() }} pending internal {{ Str::plural('transfer', $overduePendingTransfers->count()) }}
+                (<b>{{ $overduePendingTransfers->pluck('transfer_number')->implode(', ') }}</b>) awaiting your confirmation for more than 24 hours.
+                Other actions are locked until you approve or reject {{ Str::plural('it', $overduePendingTransfers->count()) }} in
+                <a href="#transfersTable" style="color: #991B1B; text-decoration: underline; font-weight: 700;">Internal Transfers</a> below.
+            </div>
+        </div>
+    @endif
     {{-- Key Figures --}}
     <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
         <div class="kpi static">
             <span class="kpi-value">AED {{ number_format($kpis['cash_in_hand'], 2) }}</span>
-            {{-- a project engineer only sees their own float here (their cash details moved off the dashboard) --}}
-            <span class="kpi-label">{{ auth()->user()->isEngineer() ? 'My Cash in Hand' : 'Cash in Hand' }}</span>
-            <span class="kpi-note">{{ auth()->user()->isEngineer() ? 'Your current petty cash float' : 'Across all engineers' }}</span>
+            {{-- engineers and estimation users see their own float; accounts/admins see all staff plus their own balance --}}
+            <span class="kpi-label">{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand' : 'My Cash in Hand' }}</span>
+            <span class="kpi-note">
+                @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
+                    Across all staff{{ auth()->user()->canHoldPettyCash() ? ' · Yours: AED ' . number_format((float) auth()->user()->cash_balance, 2) : '' }}
+                @else
+                    Your current petty cash float
+                @endif
+            </span>
         </div>
 
         <div class="kpi static">
@@ -90,7 +112,7 @@
                         </select>
                     </span>
                 </form>
-                @if(auth()->user()->can('transfers.create') && ! auth()->user()->isAccountant())
+                @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
                 <button class="btn btn-primary btn-sm" type="button" onclick="openTransferModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                     New Transfer
@@ -116,7 +138,7 @@
                         <th>Transfer No</th>
                         <th>Date</th>
                         <th>Sender</th>
-                        <th>Receiver Engineer</th>
+                        <th>Receiver</th>
                         <th>Method</th>
                         <th class="num">Amount (AED)</th>
                         <th>Status</th>
@@ -176,24 +198,25 @@
         {{ $transfers->links() }}
     </section>
 
-    {{-- Cash in Hand by Engineer (full width) --}}
+    {{-- Cash in Hand by Staff (full width) --}}
     <div>
-        {{-- Cash in Hand by Engineer --}}
+        {{-- Cash in Hand --}}
         <section class="card" id="cashTable">
             <header class="card-head recent-head">
-                <h2>Cash in Hand by Engineer</h2>
+                <h2>{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand by Staff' : 'My Cash in Hand' }}</h2>
+                @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
                     <div class="head-actions">
                         <form method="GET" action="{{ route('expenses.index') }}#cashTable" class="recent-filters">
                             <label class="search-input recent-search">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                                <input type="search" name="cash_search" placeholder="Search by engineer or Zoho account..." aria-label="Search engineers" value="{{ request('cash_search') }}" onchange="this.form.submit()">
+                                <input type="search" name="cash_search" placeholder="Search by staff or Zoho account..." aria-label="Search cash holders" value="{{ request('cash_search') }}" onchange="this.form.submit()">
                             </label>
 
                             {{-- engineers only see their own row: the search, but no branch filter --}}
                             @unless(auth()->user()->isEngineer())
                             <span class="select-wrap mini with-icon">
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
-                                <select name="cash_branch" aria-label="Filter engineers by branch" onchange="this.form.submit()">
+                                <select name="cash_branch" aria-label="Filter staff by branch" onchange="this.form.submit()">
                                     <option value="">All Branches</option>
                                     @foreach($branches as $branch)
                                         <option value="{{ $branch->id }}" @selected((string) request('cash_branch') === (string) $branch->id)>{{ $branch->name }}</option>
@@ -203,13 +226,14 @@
                             @endunless
                         </form>
                     </div>
+                @endif
             </header>
 
             <div class="table-wrap">
                 <table class="table" id="cashList">
                     <thead>
                         <tr>
-                            <th>Engineer</th>
+                            <th>Staff</th>
                             <th>Branch</th>
                             <th>Zoho Petty Cash</th>
                             <th class="num">Balance (AED)</th>
@@ -219,8 +243,13 @@
                     <tbody>
                         @forelse($engineerBalances as $eng)
                             <tr>
-                                <td class="c-name"><b>{{ $eng->name }}</b></td>
-                                <td class="c-branch"><span class="pill pill-gray">{{ $eng->branch->short_name }}</span></td>
+                                <td class="c-name">
+                                    <b>{{ $eng->name }}</b>
+                                    @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
+                                        <small style="display: block; color: var(--muted); font-size: 11px;">{{ $eng->role_label }}</small>
+                                    @endif
+                                </td>
+                                <td class="c-branch"><span class="pill pill-gray">{{ $eng->branch?->short_name ?? '—' }}</span></td>
                                 <td class="c-zoho" data-label="Zoho"><small>{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small></td>
                                 <td class="num c-bal"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
                                 <td class="ta-c c-act">
@@ -232,7 +261,7 @@
                         @empty
                             <tr>
                                 <td colspan="5" class="empty">
-                                    {{ request('cash_search') || request('cash_branch') ? 'No engineers match your search.' : 'No engineers found.' }}
+                                    {{ request('cash_search') || request('cash_branch') ? 'No staff match your search.' : 'No cash holders found.' }}
                                 </td>
                             </tr>
                         @endforelse
@@ -259,12 +288,12 @@
 <div class="modal-wrap" id="transferModal" style="display: none;">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="transferModalTitle">
         @php
-            // Accounts and Admins allocate cash from the Main Float / Company; engineers transfer their own cash.
-            $isCashAllocationForm = ! auth()->user()->isEngineer();
+            // Accounts and Admins allocate cash from Main Float / Company; Accountants may also send from their own petty cash.
+            $isCashAllocationForm = auth()->user()->isAccountant() || auth()->user()->isSuperAdmin();
         @endphp
         <div class="modal-head">
             <div>
-                <h3 id="transferModalTitle">{{ $isCashAllocationForm ? 'Engineer Cash Allocation' : 'Engineer Cash Transfer' }}</h3>
+                <h3 id="transferModalTitle">{{ $isCashAllocationForm ? 'Engineer Cash Allocation' : 'Petty Cash Transfer' }}</h3>
             </div>
             <button class="icon-btn" type="button" onclick="closeTransferModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -277,15 +306,18 @@
                 @if($isCashAllocationForm)
                     <div class="info-box" style="margin-bottom: 12px;">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>
-                        <span>The engineer must confirm receipt before the cash is added to their petty cash balance.</span>
+                        <span>The recipient must confirm receipt before the cash is added to their petty cash balance.</span>
                     </div>
                 @endif
                 <div class="form-grid">
                     <div class="field">
-                        <label class="label req" for="trFromUser">{{ $isCashAllocationForm ? 'Transfer From' : 'Transfer From (Sender Engineer)' }}</label>
+                        <label class="label req" for="trFromUser">{{ $isCashAllocationForm ? 'Transfer From' : 'Transfer From (Sender)' }}</label>
                         <select class="select" id="trFromUser" name="from_user_id" onchange="onTransferSenderChange()" @unless($isCashAllocationForm) required @endunless>
                             @if($isCashAllocationForm)
                                 <option value="" selected>Main Float / Company</option>
+                                @if(auth()->user()->isAccountant())
+                                    <option value="{{ auth()->id() }}" @selected(old('from_user_id') == auth()->id())>My Petty Cash ({{ auth()->user()->name }})</option>
+                                @endif
                             @else
                                 @foreach($engineers as $eng)
                                     <option value="{{ $eng->id }}" @selected(old('from_user_id', auth()->id()) == $eng->id)>{{ $eng->name }}</option>
@@ -295,11 +327,11 @@
                     </div>
 
                     <div class="field">
-                        <label class="label req" for="trToUser">{{ $isCashAllocationForm ? 'Transfer To' : 'Transfer To (Receiver Engineer)' }}</label>
+                        <label class="label req" for="trToUser">{{ $isCashAllocationForm ? 'Transfer To' : 'Transfer To (Receiver)' }}</label>
                         <select class="select" id="trToUser" name="to_user_id" required>
-                            <option value="" disabled @selected(! old('to_user_id'))>Select Engineer</option>
+                            <option value="" disabled @selected(! old('to_user_id'))>Select Recipient</option>
                             @foreach($transferRecipients as $eng)
-                                <option value="{{ $eng->id }}" @selected(old('to_user_id') == $eng->id)>{{ $eng->name }}</option>
+                                <option value="{{ $eng->id }}" @selected(old('to_user_id') == $eng->id)>{{ $eng->name }} ({{ $eng->role_label }})</option>
                             @endforeach
                         </select>
                     </div>
@@ -329,7 +361,7 @@
                 <button class="btn btn-ghost" type="button" onclick="closeTransferModal()">Cancel</button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                    {{ $isCashAllocationForm ? 'Send to Engineer' : 'Submit Transfer' }}
+                    {{ $isCashAllocationForm ? 'Send Cash' : 'Submit Transfer' }}
                 </button>
             </div>
         </form>
@@ -388,16 +420,18 @@
     document.addEventListener('DOMContentLoaded', openTransferModal);
     @endif
 
-    // Stop the sender being picked as their own receiver.
+    // Stop the sender (or the user allocating from Main Float) being picked as their own receiver.
     function onTransferSenderChange() {
         const sender = document.getElementById('trFromUser');
         const receiver = document.getElementById('trToUser');
+        const selfId = @json((auth()->user()->isAccountant() || auth()->user()->isSuperAdmin()) ? (string) auth()->id() : '');
+        const blockedId = sender.value || selfId;
 
         Array.from(receiver.options).forEach(function (option) {
             if (!option.value) return;
-            option.hidden = option.disabled = option.value === sender.value;
+            option.hidden = option.disabled = !!(blockedId && option.value === blockedId);
         });
-        if (receiver.value && receiver.value === sender.value) {
+        if (receiver.value && blockedId && receiver.value === blockedId) {
             receiver.value = '';
         }
     }

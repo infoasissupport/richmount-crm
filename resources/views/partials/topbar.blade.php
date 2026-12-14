@@ -137,6 +137,7 @@
                                 'lead' => 'users',
                                 'quote' => 'file-text',
                                 'transfer' => 'refresh',
+                                'expense' => 'nav-expenses',
                                 default => 'bell',
                             };
                         @endphp

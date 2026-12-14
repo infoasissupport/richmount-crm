@@ -54,14 +54,7 @@ class ReportController extends Controller
         $data = match ($reportType) {
             'profitability' => $this->reportService->projectProfitability($filters),
             'vat' => $this->reportService->vatSummary(),
-            'cash' => User::where('role_name', 'engineer')
-                ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $q) => $q
-                    ->where('name', 'like', '%'.trim($filters['search']).'%')
-                    ->orWhere('email', 'like', '%'.trim($filters['search']).'%')))
-                ->when(filled($filters['branch_id']), fn (Builder $query) => $query->where('branch_id', $filters['branch_id']))
-                ->orderBy('name')
-                ->get()
-                ->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
+            'cash' => User::whereIn('role_name', User::PETTY_CASH_ROLES)->get()->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
             default => $this->reportService->projectProfitability($filters),
         };
 

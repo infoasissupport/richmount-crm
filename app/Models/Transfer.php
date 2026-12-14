@@ -53,15 +53,19 @@ class Transfer extends Model
 
     public function scopeAccessibleBy(Builder $query, User $user): Builder
     {
-        if ($user->isSuperAdmin() || $user->isAccountant() || $user->all_branches) {
+        if ($user->isSuperAdmin() || $user->isAccountant()) {
             return $query;
         }
 
-        if ($user->isEngineer()) {
+        if ($user->isEngineer() || $user->isEstimation()) {
             return $query->where(function ($q) use ($user) {
                 $q->where('to_user_id', $user->id)
                     ->orWhere('from_user_id', $user->id);
             });
+        }
+
+        if ($user->all_branches) {
+            return $query;
         }
 
         return $query->where('branch_id', $user->branch_id);
@@ -77,30 +81,42 @@ class Transfer extends Model
     }
 
     /**
-     * Transfers between two different engineers: the receiving engineer approves these, not Accounts.
+     * Pending incoming transfers (cash allocations or peer transfers) awaiting this user's
+     * approval/rejection for more than 24 hours.
+     */
+    public function scopeOverduePendingApprovalFor(Builder $query, User $user): Builder
+    {
+        return $query->where('to_user_id', $user->id)
+            ->where('status', 'pending')
+            ->where(fn (Builder $q) => $q->whereNull('from_user_id')->orWhere('from_user_id', '!=', $user->id))
+            ->where('created_at', '<=', now()->subHours(24));
+    }
+
+    /**
+     * Transfers between two different petty-cash holders: the receiver approves first, then Accounts verifies.
      */
     public function scopeEngineerToEngineer(Builder $query): Builder
     {
         return $query->whereNotNull('from_user_id')
             ->whereColumn('from_user_id', '!=', 'to_user_id')
-            ->whereHas('fromUser', fn (Builder $q) => $q->where('role_name', 'engineer'))
-            ->whereHas('toUser', fn (Builder $q) => $q->where('role_name', 'engineer'));
+            ->whereHas('fromUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES))
+            ->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES));
     }
 
     /**
-     * Cash allocations: Accounts sends cash from the Main Float / Company to an engineer, who must
+     * Cash allocations: Accounts sends cash from the Main Float / Company to a petty-cash holder, who must
      * confirm receipt. Older allocations record the Accountant as the sender instead of no sender.
      */
     public function scopeCashAllocation(Builder $query): Builder
     {
-        return $query->whereHas('toUser', fn (Builder $q) => $q->where('role_name', 'engineer'))
+        return $query->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES))
             ->where(fn (Builder $q) => $q->whereNull('from_user_id')
-                ->orWhereHas('fromUser', fn (Builder $q) => $q->where('role_name', '!=', 'engineer')));
+                ->orWhereHas('fromUser', fn (Builder $q) => $q->whereNotIn('role_name', User::PETTY_CASH_ROLES)));
     }
 
     /**
-     * Transfers Accounts approves: an engineer's own top-up request. Engineer-to-engineer transfers
-     * go to the receiver first, and cash allocations are confirmed by the receiving engineer.
+     * Transfers Accounts approves: a staff member's own top-up request. Peer transfers
+     * go to the receiver first, and cash allocations are confirmed by the receiver.
      */
     public function scopeApprovedByAccounts(Builder $query): Builder
     {
@@ -112,17 +128,17 @@ class Transfer extends Model
     {
         return $this->from_user_id !== null
             && $this->from_user_id !== $this->to_user_id
-            && $this->fromUser?->isEngineer()
-            && $this->toUser?->isEngineer();
+            && (bool) $this->fromUser?->canHoldPettyCash()
+            && (bool) $this->toUser?->canHoldPettyCash();
     }
 
     /**
-     * Cash sent by Accounts from the Main Float / Company to an engineer, who confirms receipt.
+     * Cash sent by Accounts from the Main Float / Company to a petty-cash holder, who confirms receipt.
      */
     public function isCashAllocation(): bool
     {
-        return (bool) $this->toUser?->isEngineer()
-            && ($this->from_user_id === null || ! $this->fromUser?->isEngineer());
+        return (bool) $this->toUser?->canHoldPettyCash()
+            && ($this->from_user_id === null || ! $this->fromUser?->canHoldPettyCash());
     }
 
     public static function nextTransferNumber(): string
@@ -187,8 +203,12 @@ class Transfer extends Model
      */
     public function detailsPayload(User $viewer): array
     {
-        $canVerify = $viewer->can('verify', $this);
-        $canAdjust = $viewer->can('adjust', $this);
+        $isViewerLocked = $viewer->hasOverduePendingTransfer();
+        $isOwnIncomingPending = $this->status === 'pending'
+            && (int) $this->to_user_id === (int) $viewer->id
+            && ($this->from_user_id === null || (int) $this->from_user_id !== (int) $viewer->id);
+        $canVerify = ! $isViewerLocked && $viewer->can('verify', $this);
+        $canAdjust = ! $isViewerLocked && $viewer->can('adjust', $this);
         $showBalances = $canVerify || $canAdjust;
         $isAllocation = $this->isCashAllocation();
 
@@ -198,7 +218,7 @@ class Transfer extends Model
             'date' => $this->date->format('d M Y'),
             'from' => $isAllocation ? 'Main Float / Company' : ($this->fromUser?->name ?? 'Main Float / Company'),
             'fromBranch' => $isAllocation ? null : $this->fromUser?->branch?->name,
-            'fromIsEngineer' => (bool) $this->fromUser?->isEngineer(),
+            'fromIsEngineer' => (bool) $this->fromUser?->canHoldPettyCash(),
             'isAllocation' => $isAllocation,
             'initiatedBy' => $this->createdBy?->name ?? ($isAllocation ? $this->fromUser?->name : null),
             'submittedAt' => $this->created_at?->format('d M Y, h:i A'),
@@ -241,11 +261,11 @@ class Transfer extends Model
                 'description' => $log->description,
             ])->values()->all(),
             'can' => [
-                'approve' => $viewer->can('approve', $this),
-                'reject' => $viewer->can('reject', $this),
+                'approve' => (! $isViewerLocked || $isOwnIncomingPending) && $viewer->can('approve', $this),
+                'reject' => (! $isViewerLocked || $isOwnIncomingPending) && $viewer->can('reject', $this),
                 'verify' => $canVerify,
                 'adjust' => $canAdjust,
-                'edit' => $viewer->can('update', $this),
+                'edit' => ! $isViewerLocked && $viewer->can('update', $this),
             ],
             'urls' => [
                 'approve' => route('finance.transfers.approve', $this),

@@ -42,6 +42,16 @@ class AuthState extends ChangeNotifier {
     return const [];
   }
 
+  bool get isTransferLocked => _user?['transfer_lock']?['locked'] == true;
+  String? get transferLockMessage => _user?['transfer_lock']?['message']?.toString();
+  List<String> get overdueTransferNumbers {
+    final raw = _user?['transfer_lock']?['transfer_numbers'];
+    if (raw is List) {
+      return raw.map((e) => e.toString()).toList();
+    }
+    return const [];
+  }
+
   bool can(String permission) => permissions.contains(permission) || role == 'super_admin';
 
   Future<void> bootstrap() async {

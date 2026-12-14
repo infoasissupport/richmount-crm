@@ -38,7 +38,7 @@
                         'branch_id', 'assigned_engineer_id', 'source', 'estimated_value', 'notes', 'stage'])
                         + ['lead_date' => $lead->lead_date?->format('Y-m-d')];
                 @endphp
-                <tr class="lead-row @can('leads.edit') clickable @endcan" @can('leads.edit') data-edit-lead='@json($editLead)' @endcan>
+                <tr class="lead-row @can('update', $lead) clickable @endcan" @can('update', $lead) data-edit-lead='@json($editLead)' @endcan>
                     <td class="rl-no">{{ $loop->iteration + ($leads->currentPage() - 1) * $leads->perPage() }}</td>
                     <td class="rl-leadno">{{ $lead->lead_number }}</td>
                     <td class="strong rl-name" title="{{ $leadName }}">
@@ -100,7 +100,7 @@
                                 </svg>
                                 <span class="act-label">View</span>
                             </a>
-                            @can('leads.edit')
+                            @can('update', $lead)
                             <button type="button" class="act edit" title="Edit Lead" aria-label="Edit {{ $leadName }}" data-edit-lead='@json($editLead)'>
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
                                     <use href="#i-edit"/>
@@ -125,7 +125,7 @@
                                     'statusTone' => $lead->statusTone(),
                                     'stage' => $lead->stage,
                                     'url' => route('leads.show', $lead),
-                                    'edit' => auth()->user()->can('leads.edit') ? $editLead : null,
+                                    'edit' => auth()->user()->can('update', $lead) ? $editLead : null,
                                     'createQuoteUrl' => auth()->user()->can('quotes.create')
                                         ? ($q && $q->status === 'draft'
                                             ? route('quotations.builder', ['id' => $q->id])

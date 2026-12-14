@@ -935,7 +935,7 @@ TXT;
         $this->actingAs($accountant)->post(route('finance.expenses.approve', $estExpense))->assertRedirect();
         $this->assertEquals(895.00, (float) $estimator->fresh()->cash_balance);
 
-        // Estimation transfers AED 200 to Engineer -> Engineer accepts -> Accountant verifies
+        // Estimation transfers AED 200 to Engineer -> Engineer accepts -> balances update immediately without Accountant verification
         $engBalanceBefore = (float) $engineer->fresh()->cash_balance;
 
         $this->actingAs($estimator)->post('/transfers', [
@@ -950,12 +950,7 @@ TXT;
         $this->assertTrue($peerTransfer->isEngineerToEngineer());
 
         $this->actingAs($engineer)->post(route('finance.transfers.approve', $peerTransfer))->assertRedirect();
-        $this->assertSame(Transfer::STATUS_RECEIVER_APPROVED, $peerTransfer->fresh()->status);
-
-        $this->actingAs($accountant)->post(route('finance.transfers.verify', $peerTransfer), [
-            'amount' => 200,
-            'confirm' => '1',
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('approved', $peerTransfer->fresh()->status);
 
         $this->assertEquals(695.00, (float) $estimator->fresh()->cash_balance);
         $this->assertEquals($engBalanceBefore + 200, (float) $engineer->fresh()->cash_balance);
@@ -1019,7 +1014,7 @@ TXT;
         $this->actingAs($superAdmin)->post(route('finance.expenses.approve', $accExpense))->assertRedirect();
         $this->assertEquals(1395.00, (float) $accountant->fresh()->cash_balance);
 
-        // Accountant transfers AED 300 from My Petty Cash to Estimation -> Estimation accepts -> Admin verifies
+        // Accountant transfers AED 300 from My Petty Cash to Estimation -> Estimation accepts -> balances update immediately
         $this->actingAs($accountant)->post('/transfers', [
             'from_user_id' => $accountant->id,
             'to_user_id' => $estimator->id,
@@ -1032,10 +1027,7 @@ TXT;
         $this->assertTrue($accTransfer->isEngineerToEngineer());
 
         $this->actingAs($estimator)->post(route('finance.transfers.approve', $accTransfer))->assertRedirect();
-        $this->actingAs($superAdmin)->post(route('finance.transfers.verify', $accTransfer), [
-            'amount' => 300,
-            'confirm' => '1',
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('approved', $accTransfer->fresh()->status);
 
         $this->assertEquals(1095.00, (float) $accountant->fresh()->cash_balance);
         $this->assertEquals($estimatorBalanceBefore + 300, (float) $estimator->fresh()->cash_balance);

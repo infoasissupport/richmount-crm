@@ -1226,6 +1226,7 @@ body.fp-lock { overflow: hidden; }
 .kv dt { color: var(--muted); background: #FAFAFB; }
 .kv dd { text-transform: capitalize; color: var(--text); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .kv dd.no-caps { text-transform: none; } /* emails, codes: show as typed */
+.kv dd.no-caps { text-transform: none; } /* emails, codes: show as typed */
 .kv dt:nth-last-child(2), .kv dd:last-child { border-bottom: 0; }
 .dr-section { margin-top: 18px; }
 .dr-section h5 { font-size: 13px; margin: 0 0 8px; color: var(--text-2); }

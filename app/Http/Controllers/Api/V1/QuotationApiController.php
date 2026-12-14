@@ -23,7 +23,8 @@ class QuotationApiController extends Controller
     {
         $this->authorize('viewAny', Quotation::class);
 
-        $baseQuery = Quotation::accessibleBy($request->user());
+        $baseQuery = Quotation::accessibleBy($request->user())
+            ->withoutEngineerDraftsFor($request->user());
         $period = $request->get('period', 'all');
 
         $quotations = (clone $baseQuery)

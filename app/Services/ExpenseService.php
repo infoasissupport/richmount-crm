@@ -6,6 +6,7 @@ use App\Jobs\SyncExpenseToZohoJob;
 use App\Models\Expense;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Notifications\ExpenseRejectedNotification;
 use App\Notifications\ExpenseSubmittedNotification;
 use App\Support\ExpenseCategory;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -452,7 +453,7 @@ class ExpenseService
      */
     public function rejectExpense(Expense $expense, string $reason, User $approver): Expense
     {
-        return DB::transaction(function () use ($expense, $reason, $approver) {
+        $expense = DB::transaction(function () use ($expense, $reason, $approver) {
             $expense->update([
                 'status' => 'rejected',
                 'rejection_reason' => $reason,
@@ -464,6 +465,13 @@ class ExpenseService
 
             return $expense;
         });
+
+        $expense->loadMissing(['user', 'project']);
+        if ($expense->user && $expense->user->id !== $approver->id) {
+            $expense->user->notify(new ExpenseRejectedNotification($expense, $approver, $reason));
+        }
+
+        return $expense;
     }
 
     /**

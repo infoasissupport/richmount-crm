@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Notifications\ExpenseRejectedNotification;
 use App\Notifications\ExpenseSubmittedNotification;
 use App\Services\ExpenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -737,5 +738,50 @@ TXT;
         $apiNotification = $accountant->notifications()->latest('created_at')->first();
         $this->assertNotNull($apiNotification);
         $this->assertSame($apiExpense->id, $apiNotification->data['expense_id']);
+    }
+
+    public function test_engineer_is_notified_when_accountant_rejects_expense(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $this->actingAs($engineer)->post('/expenses', [
+            'project_id' => $project->id,
+            'branch_id' => $engineer->branch_id,
+            'vendor_name' => 'Rejected Receipt Vendor',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'subtotal' => 200.00,
+            'description' => 'Unclear bill',
+        ])->assertRedirect();
+
+        $expense = Expense::where('vendor_name', 'Rejected Receipt Vendor')->firstOrFail();
+        $engineer->notifications()->delete();
+
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Missing tax invoice copy',
+        ])->assertRedirect();
+
+        $this->assertSame('rejected', $expense->fresh()->status);
+
+        $notification = $engineer->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame(ExpenseRejectedNotification::class, $notification->type);
+        $this->assertSame('expense', $notification->data['type']);
+        $this->assertSame($expense->id, $notification->data['expense_id']);
+        $this->assertSame("Expense Rejected: {$expense->expense_number}", $notification->data['title']);
+        $this->assertStringContainsString('Missing tax invoice copy', $notification->data['text']);
+        $this->assertSame('/expenses?tab=rejected#expensesTable', $notification->data['link']);
+
+        $this->actingAs($engineer)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->assertJsonFragment([
+                'type' => 'expense',
+                'title' => "Expense Rejected: {$expense->expense_number}",
+                'link' => '/expenses?tab=rejected#expensesTable',
+            ]);
     }
 }

@@ -145,47 +145,46 @@
 @include('transfers.partials.modals')
 
 {{-- Edit Transfer Modal (Accountant Privilege) --}}
-<div class="modal-backdrop" id="editTransferModal" style="display:none;" onclick="if(event.target === this) closeEditTransferModal()">
-    <div class="modal modal-md">
-        <header class="modal-head">
-            <h2>Edit Transfer (Accountant Adjust)</h2>
-            <button class="btn btn-ghost icon-only" type="button" onclick="closeEditTransferModal()">
-                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+<div class="modal-wrap" id="editTransferModal" style="display: none;" onclick="if(event.target === this) closeEditTransferModal()">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editTransferTitle">
+        <div class="modal-head">
+            <div>
+                <h3 id="editTransferTitle">Edit Transfer</h3>
+                <p>Adjust the amount, payment method or notes before finalizing.</p>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeEditTransferModal()" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
-        </header>
+        </div>
 
         <form id="editTransferForm" method="POST" action="">
             @csrf
             @method('PUT')
             <div class="modal-body">
-                <p class="lock-note" style="margin-bottom: 14px; font-size: 11.5px; color: var(--muted);">
-                    As Accountant, you may adjust the approved disbursement amount, payment method, or notes before finalizing.
-                </p>
-
-                <div class="form-row">
-                    <label class="form-label required" for="editTransferAmount">Amount (AED)</label>
-                    <input class="input" type="number" step="0.01" min="0.01" id="editTransferAmount" name="amount" required>
-                </div>
-
-                <div class="form-row">
-                    <label class="form-label required" for="editTransferMethod">Payment Method</label>
-                    <select class="input" id="editTransferMethod" name="payment_method" required>
-                        <option value="cash">Cash</option>
-                        <option value="bank_transfer">Bank Transfer</option>
-                        <option value="cheque">Cheque</option>
-                    </select>
-                </div>
-
-                <div class="form-row">
-                    <label class="form-label" for="editTransferNotes">Notes</label>
-                    <textarea class="textarea" id="editTransferNotes" name="notes" rows="2"></textarea>
+                <div class="form-grid">
+                    <div class="field">
+                        <label class="label req" for="editTransferAmount">Amount (AED)</label>
+                        <input class="input" type="number" step="0.01" min="0.01" id="editTransferAmount" name="amount" required>
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="editTransferMethod">Payment Method</label>
+                        <select class="select" id="editTransferMethod" name="payment_method" required>
+                            <option value="cash">Cash</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                            <option value="cheque">Cheque</option>
+                        </select>
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="editTransferNotes">Notes</label>
+                        <textarea class="textarea" id="editTransferNotes" name="notes" rows="2"></textarea>
+                    </div>
                 </div>
             </div>
 
-            <footer class="modal-foot">
+            <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeEditTransferModal()">Cancel</button>
                 <button class="btn btn-primary" type="submit">Save Changes</button>
-            </footer>
+            </div>
         </form>
     </div>
 </div>
@@ -197,7 +196,7 @@
         document.getElementById('editTransferAmount').value = transfer.amount;
         document.getElementById('editTransferMethod').value = transfer.payment_method;
         document.getElementById('editTransferNotes').value = transfer.notes || '';
-        document.getElementById('editTransferModal').style.display = 'flex';
+        document.getElementById('editTransferModal').style.display = 'grid';
     }
 
     function closeEditTransferModal() {

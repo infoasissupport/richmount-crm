@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/style.css') }}?v={{ @filemtime(public_path('css/style.css')) }}">
 </head>
 <body>
 <div class="login login-split" id="login">
@@ -114,7 +114,7 @@
     </div>
 </div>
 
-<script src="{{ asset('js/icons.js') }}"></script>
+<script src="{{ asset('js/icons.js') }}?v={{ @filemtime(public_path('js/icons.js')) }}"></script>
 <script>
     document.querySelectorAll('[data-password-toggle]').forEach((toggle) => {
         const password = document.getElementById(toggle.dataset.passwordToggle);

@@ -85,9 +85,36 @@
             </div>
         </section>
 
-        <section class="card">
-            <header class="card-head">
+        <section class="card" id="profitAnalysis">
+            <header class="card-head recent-head">
                 <h2>Project Job-Costing & Profit Margin Analysis</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ route('reports.index') }}#profitAnalysis" class="recent-filters table-filters">
+                        <input type="hidden" name="type" value="profitability">
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="search" placeholder="Search by project no, title, client..." aria-label="Search projects" value="{{ $filters['search'] }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                            <select name="branch_id" aria-label="Filter by branch" onchange="this.form.submit()">
+                                <option value="">All Branches</option>
+                                @foreach($branchOptions as $branchOption)
+                                    <option value="{{ $branchOption->id }}" @selected((string) $filters['branch_id'] === (string) $branchOption->id)>{{ $branchOption->name }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                            <select name="status" aria-label="Filter by status" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                @foreach(\App\Models\Project::STATUS_LABELS as $statusKey => $statusLabel)
+                                    <option value="{{ $statusKey }}" @selected($filters['status'] === $statusKey)>{{ $statusLabel }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </form>
+                </div>
             </header>
 
             <div class="table-wrap recent-wrap">
@@ -211,6 +238,29 @@
 
     @elseif($reportType === 'cash')
         {{-- Report 3: Engineer Cash in Hand Ledgers --}}
+        <section class="card" id="cashLedgers">
+            <header class="card-head recent-head">
+                <h2>Engineer Cash Ledgers ({{ $data->count() }})</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ route('reports.index') }}#cashLedgers" class="recent-filters table-filters">
+                        <input type="hidden" name="type" value="cash">
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="search" placeholder="Search by engineer name or email..." aria-label="Search engineers" value="{{ $filters['search'] }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                            <select name="branch_id" aria-label="Filter by branch" onchange="this.form.submit()">
+                                <option value="">All Branches</option>
+                                @foreach($branchOptions as $branchOption)
+                                    <option value="{{ $branchOption->id }}" @selected((string) $filters['branch_id'] === (string) $branchOption->id)>{{ $branchOption->name }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </form>
+                </div>
+            </header>
+        </section>
         <div class="ledger-list">
             @forelse($data as $engLedger)
                 <section class="card">
@@ -279,7 +329,7 @@
                 </section>
             @empty
                 <section class="card">
-                    <div class="rep-empty">No engineers found in system.</div>
+                    <div class="rep-empty">{{ filled($filters['search']) || filled($filters['branch_id']) ? 'No engineers match your search.' : 'No engineers found in system.' }}</div>
                 </section>
             @endforelse
         </div>

@@ -3059,6 +3059,9 @@ textarea:focus, textarea:focus-visible,
 
   /* awaiting: stage | since, reference | value, client, subject, branch | action */
   #awaitList tr { grid-template-areas: "stage since" "ref val" "client client" "subject subject" "branch act"; }
+  /* engineers: no value, client PO or actions, so the card ends with the engineer */
+  #projectList.hide-value tr { grid-template-areas: "no status" "name name" "client branch" "eng eng"; }
+  #awaitList.hide-value tr { grid-template-areas: "stage since" "ref ref" "client client" "subject subject" "branch act"; }
   #awaitList td.aw-stage { grid-area: stage; }
   #awaitList td.aw-since { grid-area: since; justify-self: end; font-size: 11.5px; color: var(--muted); }
   #awaitList td.aw-ref { grid-area: ref; font-size: 13px; }
@@ -3355,3 +3358,89 @@ textarea:focus, textarea:focus-visible,
 /* Expense form: vendor fields filled from the vendor list are read-only */
 .input.is-locked, .textarea.is-locked { background: #F4F5F7; color: var(--text-2); cursor: not-allowed; }
 .input.is-locked:focus, .textarea.is-locked:focus { box-shadow: none; border-color: var(--line); }
+
+/* Dashboard quotation tables (Awarded & Won): the "AED" prefix only shows on the cards below */
+#recentQuotesTable .rq-cur { display: none; }
+/* tablet and phone: each quotation becomes a card, like Recent Leads:
+   quote no | status, client | total, project, engineer | date */
+@media (max-width: 1199px) {
+  .rq-wrap { border: 0; overflow: visible; max-height: none; }
+  #recentQuotesTable, #recentQuotesTable tbody { display: block; }
+  #recentQuotesTable thead { display: none; }
+  #recentQuotesTable tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 357px), 1fr)); gap: 10px; }
+  #recentQuotesTable tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center;
+    grid-template-areas: "quote status" "client total" "project project";
+    padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  #recentQuotesTable tr:hover { background: #fff; border-color: var(--primary-line); }
+  #recentQuotesTable tr:hover td { background: transparent; }
+  #recentQuotesTable td { display: block; padding: 0; border: 0; max-width: none; font-size: 12.5px; min-width: 0; }
+  #recentQuotesTable td::before { content: none; }
+  #recentQuotesTable .cell-text { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #recentQuotesTable .rq-no { display: none; }
+  #recentQuotesTable .rq-quote { grid-area: quote; font-size: 14px; }
+  #recentQuotesTable .rq-status { grid-area: status; justify-self: end; }
+  #recentQuotesTable .rq-client { grid-area: client; }
+  #recentQuotesTable .rq-total { grid-area: total; justify-self: end; text-align: right; font-size: 14px; }
+  #recentQuotesTable .rq-cur { display: inline; color: var(--muted); font-size: 11px; font-weight: 600; }
+  #recentQuotesTable .rq-project { grid-area: project; padding: 8px 10px; border-radius: 8px; background: #FAFAFB; }
+  #recentQuotesTable .rq-project .cell-text { display: block; }
+  /* engineer spans the card under one unbroken divider; the date sits over its right end */
+  #recentQuotesTable .rq-eng { grid-row: 4; grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+  #recentQuotesTable .rq-date { padding-top: 10px; }
+  #recentQuotesTable .rq-eng .avatar.sm { width: 26px; height: 26px; font-size: 10.5px; }
+  #recentQuotesTable .rq-eng .cell-who { gap: 8px; }
+  #recentQuotesTable .rq-eng .cell-text small { display: none; }
+  #recentQuotesTable .rq-date { grid-row: 4; grid-column: 2; justify-self: end; text-align: right; color: var(--text-2); }
+  #recentQuotesTable td.empty { grid-column: 1 / -1; text-align: center; }
+  #recentQuotesTable tr:has(td.empty) { display: block; }
+}
+
+/* ---------- View Expense popup: header strip, detail boxes, amounts row, approval line ---------- */
+.xv-hero {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+  padding: 16px 18px; margin-bottom: 14px; border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary-soft), #fff 70%); border: 1px solid var(--primary-line, var(--line));
+}
+.xv-hero-main, .xv-hero-total { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.xv-hero-total { align-items: flex-end; text-align: right; flex: none; }
+.xv-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.xv-type { font-size: 18px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.xv-amount { font-size: 22px; font-weight: 800; color: var(--primary); white-space: nowrap; }
+.xv-meta { font-size: 12.5px; color: var(--text-2); }
+.xv-box { margin-bottom: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.xv-box-title { margin: 0 0 12px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.xv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.xv-item dt { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.xv-item dd { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
+.xv-item.wide { grid-column: 1 / -1; }
+.xv-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.xv-amount-cell { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; background: #FAFAFB; }
+.xv-amount-cell + .xv-amount-cell { border-left: 1px solid var(--line); }
+.xv-amount-cell span { font-size: 12px; color: var(--muted); }
+.xv-amount-cell b { font-size: 14.5px; color: var(--text); white-space: nowrap; }
+.xv-amount-cell.grand { background: var(--primary-soft); }
+.xv-amount-cell.grand b { color: var(--primary); font-size: 16px; }
+.xv-approval { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--green-soft); color: var(--green); font-size: 13px; font-weight: 600; }
+.xv-approval .ic { flex: none; }
+@media (max-width: 640px) {
+  .xv-hero { flex-direction: column; }
+  .xv-hero-total { align-items: flex-start; text-align: left; }
+  .xv-grid { grid-template-columns: 1fr; }
+  .xv-amounts { grid-template-columns: 1fr; }
+  .xv-amount-cell + .xv-amount-cell { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Reject Expense popup: confirm-popup look with a left-aligned reason box */
+.reject-modal form { width: 100%; }
+.reject-modal .field { text-align: left; margin-bottom: 18px; }
+.reject-modal .textarea { width: 100%; min-height: 84px; }
+
+/* report tables: search and filters keep a set width on desktop instead of stretching across the header */
+@media (min-width: 1200px) {
+  .table-filters .recent-search { flex: 0 1 300px; min-width: 0; }
+  .table-filters .select-wrap.mini { flex: 0 0 200px; }
+  .table-filters .select-wrap.mini select { width: 100%; }
+}

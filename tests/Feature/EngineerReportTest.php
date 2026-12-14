@@ -162,4 +162,63 @@ class EngineerReportTest extends TestCase
         $this->get(route('reports.export', ['type' => 'profitability']))->assertForbidden();
         $this->get(route('reports.pdf'))->assertForbidden();
     }
+
+    public function test_my_work_tables_filter_by_search_and_status(): void
+    {
+        foreach (['Alpha Towers' => 'New', 'Beta Mall' => 'Contacted'] as $company => $status) {
+            Lead::create([
+                'lead_number' => Lead::nextLeadNumber(),
+                'lead_date' => now()->toDateString(),
+                'company_name' => $company,
+                'subject' => $company.' fit-out',
+                'branch_id' => $this->branch->id,
+                'assigned_engineer_id' => $this->engineer->id,
+                'source' => 'Website',
+                'status' => $status,
+                'stage' => 'new',
+            ]);
+        }
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-FIND-ME');
+        $this->transfer($this->engineer, $this->otherEngineer, Transfer::STATUS_RECEIVER_APPROVED, 'TRF-VERIFYING');
+        $this->expense($this->engineer, 'EXP-REJ-PURCHASE', 'rejected');
+        $this->expense($this->engineer, 'EXP-REJ-FUEL', 'rejected')->update(['category' => 'fuel']);
+
+        $this->actingAs($this->engineer)->get(route('reports.index', [
+            'quote_search' => 'Alpha',
+            'transfer_status' => Transfer::STATUS_RECEIVER_APPROVED,
+            'rejected_category' => 'fuel',
+        ]))
+            ->assertOk()
+            ->assertSee('Alpha Towers fit-out')
+            ->assertDontSee('Beta Mall fit-out')
+            ->assertSee('TRF-VERIFYING')
+            ->assertDontSee('TRF-FIND-ME')
+            ->assertSee('EXP-REJ-FUEL')
+            ->assertDontSee('EXP-REJ-PURCHASE');
+
+        $this->get(route('reports.index', ['quote_status' => 'Contacted', 'transfer_search' => 'FIND-ME', 'rejected_search' => 'REJ-PURCHASE']))
+            ->assertOk()
+            ->assertSee('Beta Mall fit-out')
+            ->assertDontSee('Alpha Towers fit-out')
+            ->assertSee('TRF-FIND-ME')
+            ->assertDontSee('TRF-VERIFYING')
+            ->assertSee('EXP-REJ-PURCHASE')
+            ->assertDontSee('EXP-REJ-FUEL');
+    }
+
+    public function test_recorded_bills_filter_by_search_and_status(): void
+    {
+        $this->expense($this->engineer, 'EXP-BILL-APPROVED', 'approved');
+        $this->expense($this->engineer, 'EXP-BILL-PENDING', 'pending');
+
+        $this->actingAs($this->engineer)->get(route('reports.index', ['type' => 'spend', 'bill_status' => 'pending']))
+            ->assertOk()
+            ->assertSee('EXP-BILL-PENDING')
+            ->assertDontSee('EXP-BILL-APPROVED');
+
+        $this->get(route('reports.index', ['type' => 'spend', 'bill_search' => 'BILL-APPROVED']))
+            ->assertOk()
+            ->assertSee('EXP-BILL-APPROVED')
+            ->assertDontSee('EXP-BILL-PENDING');
+    }
 }

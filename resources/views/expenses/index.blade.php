@@ -182,7 +182,6 @@
         <section class="card" id="cashTable">
             <header class="card-head recent-head">
                 <h2>Cash in Hand by Engineer</h2>
-                @unless(auth()->user()->isEngineer())
                     <div class="head-actions">
                         <form method="GET" action="{{ route('expenses.index') }}#cashTable" class="recent-filters">
                             <label class="search-input recent-search">
@@ -190,6 +189,8 @@
                                 <input type="search" name="cash_search" placeholder="Search by engineer or Zoho account..." aria-label="Search engineers" value="{{ request('cash_search') }}" onchange="this.form.submit()">
                             </label>
 
+                            {{-- engineers only see their own row: the search, but no branch filter --}}
+                            @unless(auth()->user()->isEngineer())
                             <span class="select-wrap mini with-icon">
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
                                 <select name="cash_branch" aria-label="Filter engineers by branch" onchange="this.form.submit()">
@@ -199,9 +200,9 @@
                                     @endforeach
                                 </select>
                             </span>
+                            @endunless
                         </form>
                     </div>
-                @endunless
             </header>
 
             <div class="table-wrap">

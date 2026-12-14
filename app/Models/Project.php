@@ -14,6 +14,21 @@ class Project extends Model
 {
     use HasFactory, SoftDeletes;
 
+    /**
+     * Project status => label, in workflow order.
+     *
+     * @var array<string, string>
+     */
+    public const STATUS_LABELS = [
+        'popending' => 'PO Pending',
+        'open' => 'Open',
+        'inprogress' => 'In Progress',
+        'onhold' => 'On Hold',
+        'completed' => 'Work Completed',
+        'invoicepending' => 'Invoice Pending',
+        'closed' => 'Closed',
+    ];
+
     protected $fillable = [
         'project_number',
         'name',
@@ -64,7 +79,7 @@ class Project extends Model
         if ($user->isEngineer()) {
             return $query->where(function ($q) use ($user) {
                 $q->where('engineer_id', $user->id)
-                  ->orWhere('branch_id', $user->branch_id);
+                    ->orWhere('branch_id', $user->branch_id);
             });
         }
 
@@ -90,12 +105,12 @@ class Project extends Model
             $seq = 1;
         }
 
-        return $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 
     public function hasClientPo(): bool
     {
-        return !empty($this->client_po_number);
+        return ! empty($this->client_po_number);
     }
 
     public function canRecordExpenses(): bool
@@ -199,15 +214,6 @@ class Project extends Model
 
     public function statusLabel(): string
     {
-        return match ($this->status) {
-            'popending' => 'PO Pending',
-            'open' => 'Open',
-            'inprogress' => 'In Progress',
-            'onhold' => 'On Hold',
-            'completed' => 'Work Completed',
-            'invoicepending' => 'Invoice Pending',
-            'closed' => 'Closed',
-            default => ucfirst($this->status),
-        };
+        return self::STATUS_LABELS[$this->status] ?? ucfirst((string) $this->status);
     }
 }

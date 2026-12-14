@@ -57,7 +57,7 @@
             <tbody>
                 @forelse($expenses as $exp)
                     @php
-                        $canEditExpense = auth()->user()->can('update', $exp);
+                        $canEditExpense = auth()->user()->can('update', $exp) && ! ($isTransferLocked ?? false);
                         $receiptUrl = $exp->receipt_file ? asset('storage/' . $exp->receipt_file) : null;
                     @endphp
                     <tr class="clickable" title="Click to {{ $canEditExpense ? 'edit' : 'view' }} {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' @if($canEditExpense) data-expense='@json($exp->editPayload())' @endif>

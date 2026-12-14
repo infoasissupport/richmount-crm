@@ -81,6 +81,18 @@ class Transfer extends Model
     }
 
     /**
+     * Pending incoming transfers (cash allocations or peer transfers) awaiting this user's
+     * approval/rejection for more than 24 hours.
+     */
+    public function scopeOverduePendingApprovalFor(Builder $query, User $user): Builder
+    {
+        return $query->where('to_user_id', $user->id)
+            ->where('status', 'pending')
+            ->where(fn (Builder $q) => $q->whereNull('from_user_id')->orWhere('from_user_id', '!=', $user->id))
+            ->where('created_at', '<=', now()->subHours(24));
+    }
+
+    /**
      * Transfers between two different petty-cash holders: the receiver approves first, then Accounts verifies.
      */
     public function scopeEngineerToEngineer(Builder $query): Builder
@@ -191,8 +203,12 @@ class Transfer extends Model
      */
     public function detailsPayload(User $viewer): array
     {
-        $canVerify = $viewer->can('verify', $this);
-        $canAdjust = $viewer->can('adjust', $this);
+        $isViewerLocked = $viewer->hasOverduePendingTransfer();
+        $isOwnIncomingPending = $this->status === 'pending'
+            && (int) $this->to_user_id === (int) $viewer->id
+            && ($this->from_user_id === null || (int) $this->from_user_id !== (int) $viewer->id);
+        $canVerify = ! $isViewerLocked && $viewer->can('verify', $this);
+        $canAdjust = ! $isViewerLocked && $viewer->can('adjust', $this);
         $showBalances = $canVerify || $canAdjust;
         $isAllocation = $this->isCashAllocation();
 
@@ -245,11 +261,11 @@ class Transfer extends Model
                 'description' => $log->description,
             ])->values()->all(),
             'can' => [
-                'approve' => $viewer->can('approve', $this),
-                'reject' => $viewer->can('reject', $this),
+                'approve' => (! $isViewerLocked || $isOwnIncomingPending) && $viewer->can('approve', $this),
+                'reject' => (! $isViewerLocked || $isOwnIncomingPending) && $viewer->can('reject', $this),
                 'verify' => $canVerify,
                 'adjust' => $canAdjust,
-                'edit' => $viewer->can('update', $this),
+                'edit' => ! $isViewerLocked && $viewer->can('update', $this),
             ],
             'urls' => [
                 'approve' => route('finance.transfers.approve', $this),

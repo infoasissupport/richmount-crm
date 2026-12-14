@@ -55,9 +55,10 @@ class ExpenseApiController extends Controller
             ->with('branch')
             ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
-        $expenses->getCollection()->transform(function (Expense $expense) use ($user) {
+        $isTransferLocked = $user->hasOverduePendingTransfer();
+        $expenses->getCollection()->transform(function (Expense $expense) use ($user, $isTransferLocked) {
             $arr = $expense->toArray();
-            $arr['can_edit'] = $user->can('update', $expense);
+            $arr['can_edit'] = ! $isTransferLocked && $user->can('update', $expense);
             $arr['view_payload'] = $expense->viewPayload();
             $arr['edit_payload'] = $expense->editPayload();
 

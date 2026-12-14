@@ -9,29 +9,45 @@
 @endsection
 
 @section('content')
+@php
+    $overduePendingTransfers = auth()->user()->overduePendingTransfers();
+    $isTransferLocked = $overduePendingTransfers->isNotEmpty();
+@endphp
 <section class="page-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Expenses</h1>
     </div>
     <div class="page-actions">
-        @can('transfers.create')
+        @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
         <button class="btn btn-ghost" type="button" onclick="openTransferModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
             New Transfer
         </button>
-        @endcan
+        @endif
 
-        @can('expenses.create')
+        @if(auth()->user()->can('expenses.create') && ! $isTransferLocked)
         <button class="btn btn-primary" type="button" onclick="openExpenseModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
             Add Expense<span class="lbl-extra"> / Scan Receipt</span>
         </button>
-        @endcan
+        @endif
     </div>
 </section>
 
 <div class="dash-scroll">
+    @if($isTransferLocked)
+        <div id="transferLockBanner" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; display: flex; align-items: flex-start; gap: 12px;">
+            <svg class="ic" style="flex: none; margin-top: 2px; color: #DC2626;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+            <div style="font-size: 13px; line-height: 1.45;">
+                <strong style="display: block; font-size: 13.5px; margin-bottom: 2px;">Account Actions Locked (24-Hour Transfer Approval Overdue)</strong>
+                You have {{ $overduePendingTransfers->count() }} pending internal {{ Str::plural('transfer', $overduePendingTransfers->count()) }}
+                (<b>{{ $overduePendingTransfers->pluck('transfer_number')->implode(', ') }}</b>) awaiting your confirmation for more than 24 hours.
+                Other actions are locked until you approve or reject {{ Str::plural('it', $overduePendingTransfers->count()) }} in
+                <a href="#transfersTable" style="color: #991B1B; text-decoration: underline; font-weight: 700;">Internal Transfers</a> below.
+            </div>
+        </div>
+    @endif
     {{-- Key Figures --}}
     <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
         <div class="kpi static">
@@ -96,12 +112,12 @@
                         </select>
                     </span>
                 </form>
-                @can('transfers.create')
+                @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
                 <button class="btn btn-primary btn-sm" type="button" onclick="openTransferModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                     New Transfer
                 </button>
-                @endcan
+                @endif
             </div>
         </header>
 

@@ -170,10 +170,12 @@
                                        aria-label="View {{ $q->quote_number }}" data-quote-preview='@json($quotePreview)'>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     </a>
+                                    @if(auth()->user()->can('update', $q) || auth()->user()->can('reopen', $q))
                                     <a class="act edit" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Edit Quotation" aria-label="Edit {{ $q->quote_number }}"
                                        data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}" data-quote-number="{{ $q->quote_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                     </a>
+                                    @endif
                                     <button type="button" class="act" data-row-menu title="More" aria-label="More actions for {{ $q->quote_number }}" aria-haspopup="menu" aria-expanded="false">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
                                     </button>

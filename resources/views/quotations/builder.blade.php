@@ -73,7 +73,7 @@
                 </button>
                 @endcan
             @elseif($quote->status === 'approved')
-                @can('quotes.edit')
+                @can('reopen', $quote)
                 <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
@@ -86,7 +86,7 @@
                 </button>
                 @endcan
             @elseif($quote->status === 'sent')
-                @can('quotes.edit')
+                @can('reopen', $quote)
                 <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
@@ -1090,7 +1090,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 </div>
 @endif
 
-@if($quote && in_array($quote->status, ['approved', 'sent']))
+@if($quote && auth()->user()->can('reopen', $quote))
 {{-- Reopen / Edit Quotation Modal matching prototype --}}
 <div class="modal-wrap" id="reopenModal" style="display: none;" onclick="if(event.target === this) closeReopenModal()">
     <div class="modal modal-md reopen-modal" role="dialog" aria-modal="true" aria-labelledby="reopenModalTitle">

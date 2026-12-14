@@ -142,6 +142,7 @@ class ExpenseTest extends TestCase
         $response = $this->get('/expenses');
 
         $response->assertOk();
+        $response->assertSee('const selfId = "";', false);
         $response->assertViewHas('transferRecipients', function ($recipients) use ($engineer) {
             $expected = User::whereIn('role_name', User::PETTY_CASH_ROLES)
                 ->where('is_active', true)

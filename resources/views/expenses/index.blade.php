@@ -405,7 +405,7 @@
     function onTransferSenderChange() {
         const sender = document.getElementById('trFromUser');
         const receiver = document.getElementById('trToUser');
-        const selfId = {{ auth()->user()->isAccountant() || auth()->user()->isSuperAdmin() ? json_encode((string) auth()->id()) : '""' }};
+        const selfId = @json((auth()->user()->isAccountant() || auth()->user()->isSuperAdmin()) ? (string) auth()->id() : '');
         const blockedId = sender.value || selfId;
 
         Array.from(receiver.options).forEach(function (option) {

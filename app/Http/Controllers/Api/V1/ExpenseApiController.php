@@ -180,11 +180,15 @@ class ExpenseApiController extends Controller
             unset($data['ocr_data']);
         }
 
+        $wasRejected = $expense->status === 'rejected';
         $updated = $this->expenseService->updateExpense($expense, $data, $request->user());
+        $message = $wasRejected
+            ? "Expense {$updated->expense_number} resubmitted for approval."
+            : "Expense {$updated->expense_number} updated.";
 
         return response()->json([
             'success' => true,
-            'message' => "Expense {$updated->expense_number} updated.",
+            'message' => $message,
             'expense' => $updated->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items']),
         ]);
     }

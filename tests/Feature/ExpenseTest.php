@@ -784,4 +784,96 @@ TXT;
                 'link' => '/expenses?tab=rejected#expensesTable',
             ]);
     }
+
+    public function test_engineer_can_edit_and_resubmit_rejected_expense_via_web_and_api(): void
+    {
+        $engineers = User::where('role_name', 'engineer')->take(2)->get();
+        $owner = $engineers[0];
+        $otherEngineer = $engineers[1];
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::firstOrFail();
+
+        $expense = $this->makePendingExpense($owner);
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Wrong invoice total',
+        ])->assertRedirect();
+
+        $expense->refresh();
+        $this->assertSame('rejected', $expense->status);
+
+        // Rejected expense shows Edit & Resubmit on engineer's rejected tab, not to another engineer
+        $this->actingAs($owner)
+            ->get('/expenses?tab=rejected')
+            ->assertOk()
+            ->assertSee("aria-label=\"Edit &amp; Resubmit {$expense->expense_number}\"", false)
+            ->assertSee('Wrong invoice total');
+
+        $this->actingAs($otherEngineer)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Tamper',
+                'subtotal' => 99,
+                'date' => now()->toDateString(),
+            ])
+            ->assertForbidden();
+
+        // Owner edits & resubmits via web -> returns to pending, clears rejection/approver fields, notifies accountant
+        $accountant->notifications()->delete();
+
+        $this->actingAs($owner)
+            ->from('/expenses?tab=rejected')
+            ->put("/expenses/{$expense->id}", [
+                'project_id' => $project->id,
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Corrected Hardware Store',
+                'subtotal' => 250.00,
+                'date' => now()->toDateString(),
+                'description' => 'Updated invoice copy',
+            ])
+            ->assertRedirect('/expenses?tab=rejected')
+            ->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertSame('pending', $expense->status);
+        $this->assertNull($expense->rejection_reason);
+        $this->assertNull($expense->approved_by_id);
+        $this->assertNull($expense->approved_at);
+        $this->assertSame('Corrected Hardware Store', $expense->vendor_name);
+        $this->assertEquals(262.50, (float) $expense->grand_total);
+
+        $notification = $accountant->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame("Expense Resubmitted: {$expense->expense_number}", $notification->data['title']);
+
+        // Reject again and verify mobile API returns can_edit=true and supports resubmission
+        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), [
+            'reason' => 'Missing LPO number',
+        ])->assertRedirect();
+
+        $listJson = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/v1/expenses?tab=rejected')
+            ->assertOk()
+            ->json('data.data');
+        $row = collect($listJson)->firstWhere('id', $expense->id);
+        $this->assertNotNull($row);
+        $this->assertTrue($row['can_edit']);
+        $this->assertSame('rejected', $row['edit_payload']['status']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/v1/expenses/{$expense->id}", [
+                '_method' => 'PUT',
+                'project_id' => $project->id,
+                'category' => 'asset_purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Corrected Hardware Store',
+                'lpo_number' => 'LPO-900',
+                'subtotal' => 250.00,
+                'date' => now()->toDateString(),
+            ])
+            ->assertOk()
+            ->assertJsonPath('expense.status', 'pending')
+            ->assertJsonPath('expense.lpo_number', 'LPO-900');
+    }
 }

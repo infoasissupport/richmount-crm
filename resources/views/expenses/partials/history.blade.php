@@ -112,7 +112,7 @@
                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                 </button>
                                 @if($canEditExpense)
-                                    <button type="button" class="act edit" title="Edit Expense" aria-label="Edit {{ $exp->expense_number }}" data-edit-expense>
+                                    <button type="button" class="act edit" title="{{ $exp->status === 'rejected' ? 'Edit & Resubmit' : 'Edit Expense' }}" aria-label="{{ $exp->status === 'rejected' ? 'Edit & Resubmit' : 'Edit' }} {{ $exp->expense_number }}" data-edit-expense>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                     </button>
                                 @endif

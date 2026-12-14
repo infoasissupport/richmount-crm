@@ -260,17 +260,21 @@ class ExpenseController extends Controller
             unset($data['ocr_data']);
         }
 
+        $wasRejected = $expense->status === 'rejected';
         $expense = $this->expenseService->updateExpense($expense, $data, $request->user());
+        $message = $wasRejected
+            ? "Expense {$expense->expense_number} resubmitted for approval."
+            : "Expense {$expense->expense_number} updated.";
 
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => "Expense {$expense->expense_number} updated.",
+                'message' => $message,
                 'expense' => $expense,
             ]);
         }
 
-        return redirect()->back()->with('toast_success', "Expense {$expense->expense_number} updated.");
+        return redirect()->back()->with('toast_success', $message);
     }
 
     /**

@@ -1,0 +1,2 @@
+{{-- Burgundy company address band for dompdf documents, printed right after the last content of the document --}}
+<div style="margin-top: 18px; padding: 6px 10px; background: #9b1b3a; color: #fff; border-radius: 13px; text-align: center; font-family: Helvetica, Arial, sans-serif; font-size: 12px; line-height: 14px; page-break-inside: avoid;">Office No. 05, Al Wasl Building, Street 47, Ras Al Khor 2. Dubai UAE</div>

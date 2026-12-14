@@ -992,7 +992,7 @@ body.fp-lock { overflow: hidden; }
 .project-expense-method { width: 100%; max-width: 355px; }
 .project-expense-method label { flex: 1; }
 .project-expense-method label span { width: 100%; justify-content: center; }
-.vehicle-edit-row { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)) auto auto; align-items: center; gap: 8px; }
+.vehicle-edit-row { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)) auto auto; align-items: center; gap: 8px; }
 
 @media (max-width: 768px) {
   .vehicle-edit-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1225,6 +1225,7 @@ body.fp-lock { overflow: hidden; }
 .kv dt, .kv dd { margin: 0; padding: 9px 12px; font-size: 13px; border-bottom: 1px solid var(--line-soft); }
 .kv dt { color: var(--muted); background: #FAFAFB; }
 .kv dd { text-transform: capitalize; color: var(--text); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.kv dd.no-caps { text-transform: none; } /* emails, codes: show as typed */
 .kv dd.no-caps { text-transform: none; } /* emails, codes: show as typed */
 .kv dt:nth-last-child(2), .kv dd:last-child { border-bottom: 0; }
 .dr-section { margin-top: 18px; }
@@ -1627,6 +1628,12 @@ body.compact .content { gap: 12px; }
   #recentTable td.rl-eng .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
   #recentTable td.rl-eng .cell-text small { display: none; }
   #recentTable td.rl-src { grid-area: src; justify-self: end; }
+  /* recorded by sits on the line under the name, where the company used to be */
+  #recentTable td.rl-recorded { grid-area: company; margin-top: -4px; padding-left: 42px; font-size: 12px; color: var(--text-2); }
+  #recentTable td.rl-recorded .avatar { display: none; }
+  #recentTable td.rl-recorded .cell-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #recentTable td.rl-recorded .cell-text::before { content: "Recorded by "; color: var(--muted); }
+  #recentTable td.rl-recorded .cell-text small { display: none; }
   /* date | compact labelled actions */
   /* the action buttons span the full row (laid over the date's row) so their width doesn't widen
      the right column and squeeze the name / company on the rows above */
@@ -2805,6 +2812,17 @@ textarea:focus, textarea:focus-visible,
 /* ---------- Finance: Expense Bills as cards (finance/index) ---------- */
 .bill-files { display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap; }
 .bill-head .bill-tabs { margin-left: auto; }
+.bill-head .bill-search { display: flex; gap: 8px; flex: 1 1 340px; max-width: 460px; margin-left: auto; }
+.bill-head .bill-search .recent-search { flex: 1 1 180px; min-width: 0; }
+.bill-head .bill-search .select-wrap { flex: none; }
+.bill-head .select-wrap.mini select { height: 38px; font-size: 13px; font-weight: 500; color: var(--text); border-radius: 8px; background-color: #fff; min-width: 140px; padding-left: 36px; }
+.bill-head .select-wrap.with-icon > .ic { width: 16px; height: 16px; stroke-width: 2; color: var(--text-2); }
+.bill-head .bill-search .recent-search { max-width: none; }
+.bill-head { flex-wrap: wrap; }
+/* tabs always on their own row under the title, search and status filter */
+.bill-head > h2, .bill-head .bill-search { order: 1; }
+.bill-head::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
+.bill-head .bill-search + .bill-tabs { order: 3; margin-left: 0; }
 .bill-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .bill-card {
   --bill-c: var(--amber);
@@ -2846,6 +2864,7 @@ textarea:focus, textarea:focus-visible,
 
 @media (max-width: 768px) {
   .bill-head { flex-direction: column; align-items: stretch; }
+  .bill-head .bill-search { max-width: none; margin-left: 0; flex-basis: auto; }
 }
 /* compact bill and transfer cards (desktop and phones): amount on one line, details two per row, files and action share the last row */
 .bill-card { flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 10px 12px; }
@@ -3171,6 +3190,19 @@ textarea:focus, textarea:focus-visible,
   #projInvoices .inv-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .proj-tl-body strong { font-size: 12px; }
 }
+
+/* Mandatory fields: a red star after the label — labels marked .req, and any field whose input, select or textarea is required */
+.label.req::after,
+.field-label.req::after,
+:is(.field, .f-field):has(:is(input, select, textarea):required) > :is(.label, .field-label, .f-label)::after {
+  content: " *";
+  color: var(--red);
+  font-weight: 700;
+}
+
+/* Expense form "Add New Vehicle": number, ownership and Add on one row */
+.vehicle-quick-add .field-inline input { flex: 1 1 0; min-width: 0; }
+.vehicle-quick-add .field-inline select { flex: 0 0 148px; min-width: 0; height: 38px; padding: 0 26px 0 10px; }
 
 /* Quotation builder header: at 1200px and below, Preview PDF / Clone / Save Draft move into a right-hand drawer */
 .q-head-secondary { display: contents; }

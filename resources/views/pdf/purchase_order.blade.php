@@ -4,8 +4,9 @@
     <meta charset="utf-8">
     <title>{{ $po->po_number }} - Purchase Order</title>
     <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; color: #121418; line-height: 1.4; margin: 0; padding: 15px; }
-        .header-table { width: 100%; border-bottom: 3px solid #941C3C; padding-bottom: 12px; margin-bottom: 15px; }
+        @page { margin: 34px 40px 50px 40px; }
+        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; color: #121418; line-height: 1.4; margin: 0; }
+        .header-table { width: 100%; margin: 12px 0 15px; }
         .logo-box { width: 55%; vertical-align: top; }
         .logo-box strong { font-size: 16px; color: #121418; display: block; margin-top: 4px; }
         .logo-box small { color: #666; font-size: 10px; }
@@ -29,7 +30,6 @@
 
         .section-title { font-size: 11px; text-transform: uppercase; color: #941C3C; font-weight: bold; margin-top: 15px; margin-bottom: 4px; border-bottom: 1px solid #eee; padding-bottom: 2px; }
         .section-text { font-size: 10.5px; color: #444; white-space: pre-line; margin: 0 0 10px 0; }
-        .footer { font-size: 9px; color: #888; text-align: center; margin-top: 25px; border-top: 1px solid #eee; padding-top: 8px; }
 
         .sign-table { width: 100%; margin-top: 30px; border-collapse: collapse; }
         .sign-table td { width: 50%; vertical-align: bottom; font-size: 11px; padding: 0 20px; }
@@ -37,12 +37,12 @@
     </style>
 </head>
 <body>
+    @include('pdf.partials.letterhead')
+
     <table class="header-table">
         <tr>
             <td class="logo-box">
-                <strong>RICH MOUNT CONTRACTING LLC</strong>
-                <small>{{ $branch->name }} &bull; TRN: {{ $branch->trn_number ?? '100 234 567 800 001' }}</small><br>
-                <small>{{ $branch->address ?? 'Dubai, United Arab Emirates' }} &bull; {{ $branch->phone }}</small>
+                <small>{{ $branch->name }}@if($branch->trn_number) &bull; TRN: {{ $branch->trn_number }}@endif</small>
             </td>
             <td class="title-box">
                 <h1>PURCHASE ORDER</h1>
@@ -141,8 +141,7 @@
         </tr>
     </table>
 
-    <div class="footer">
-        Generated electronically by Rich Mount ERP on {{ now()->format('d M Y, h:i A') }} &bull; Page 1 of 1
-    </div>
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

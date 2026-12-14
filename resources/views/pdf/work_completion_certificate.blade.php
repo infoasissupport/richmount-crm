@@ -9,7 +9,6 @@
      * or Before (left) / After (right) pairs when photo_layout = before_after.
      */
     $docNumber = $wcc->certificate_number . ' [' . $project->project_number . ']';
-    $logo = public_path('images/rich-mount-logo.png');
     $jobTypes = $wcc->job_types ?? [];
     $box = fn (bool $on) => $on ? '☒' : '☐';
 
@@ -37,24 +36,23 @@
     <meta charset="utf-8">
     <title>{{ $wcc->certificate_number }} - Work Completion Report</title>
     <style>
-        @page { margin: 150px 42px 60px 42px; }
+        @page { margin: 232px 42px 60px 42px; }
         body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
         .box-glyph { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; }
 
         /* repeated on every page */
-        #page-head { position: fixed; top: -128px; left: 0; right: 0; height: 120px; }
-        #page-head .doc-meta td { font-size: 9px; color: #444; padding: 1px 14px 1px 0; }
-        #page-head .logo { position: absolute; top: -6px; right: 0; width: 130px; text-align: center; }
-        #page-head .logo img { width: 112px; }
-        #page-head h1 { position: absolute; top: 72px; left: 0; right: 0; margin: 0; text-align: center; color: #C00000; font-size: 22px; font-weight: bold; letter-spacing: .3px; }
+        #page-head { position: fixed; top: -214px; left: 0; right: 0; height: 206px; }
+        #page-head .doc-meta { position: absolute; top: 160px; left: 0; }
+        #page-head .doc-meta td { font-size: 8.5px; color: #444; padding: 0 10px 0 0; }
+        #page-head h1 { position: absolute; top: 166px; left: 0; right: 0; margin: 0; text-align: center; color: #C00000; font-size: 20px; font-weight: bold; letter-spacing: .3px; }
 
         table.grid { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
         table.grid.fixed { table-layout: fixed; }
         table.inner { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        table.grid table.inner td { border: 0; border-right: 1px solid #111; padding: 6px 8px; }
+        table.grid table.inner td { border: 0; border-right: 1px solid #111; padding: 4px 8px; }
         table.grid table.inner td.last { border-right: 0; }
         table.grid table.inner tr.top td { border-bottom: 1px solid #111; }
-        table.grid td, table.grid th { border: 1px solid #111; padding: 6px 8px; vertical-align: middle; }
+        table.grid td, table.grid th { border: 1px solid #111; padding: 4px 8px; vertical-align: middle; }
         table.grid th, table.grid td.lbl { background: #0B2259; color: #fff; font-weight: normal; text-align: left; }
 
         table.grid td.c { text-align: center; }
@@ -69,7 +67,7 @@
 
         table.photos { width: 100%; border-collapse: collapse; }
         table.photos th { background: #0B2259; color: #fff; font-weight: normal; padding: 6px; border: 1px solid #111; text-align: center; }
-        table.photos td { width: 50%; height: 262px; page-break-inside: avoid; border: 1px solid #111; text-align: center; vertical-align: middle; padding: 6px; }
+        table.photos td { width: 50%; height: 248px; page-break-inside: avoid; border: 1px solid #111; text-align: center; vertical-align: middle; padding: 6px; }
         table.photos td.cap { height: auto; padding: 4px 8px; text-align: left; font-size: 9.5px; background: #F2F4F8; }
         table.photos .empty { color: #999; font-size: 9.5px; }
         .page-break { page-break-before: always; }
@@ -77,14 +75,12 @@
 </head>
 <body>
     <div id="page-head">
+        @include('pdf.partials.letterhead')
         <table class="doc-meta">
             <tr><td>Document No.:</td><td>{{ $docNumber }}</td></tr>
             <tr><td>Version No.:</td><td>{{ WCC::FORM_VERSION }}</td></tr>
             <tr><td>Effective Date:</td><td>{{ WCC::FORM_EFFECTIVE }}</td></tr>
         </table>
-        <div class="logo">
-            @if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@else<b>RICH MOUNT</b>@endif
-        </div>
         <h1>WORK COMPLETION REPORT</h1>
     </div>
 
@@ -159,10 +155,10 @@
     <table class="grid">
         <tr><th class="sn" style="width: 4%;">Sn.</th><th>Description of Scope as Per Contract/Po</th></tr>
         @foreach($wcc->scopeLines() as $i => $line)
-            <tr><td class="sn">{{ $i + 1 }}.</td><td style="height: 34px;">{{ strtoupper($line) }}</td></tr>
+            <tr><td class="sn">{{ $i + 1 }}.</td><td style="height: 28px;">{{ strtoupper($line) }}</td></tr>
         @endforeach
         <tr><th class="sn">Sn.</th><th>Inspector’s Comments</th></tr>
-        <tr><td class="sn"></td><td style="height: 54px; vertical-align: top;">{!! nl2br(e($wcc->inspector_comments)) !!}</td></tr>
+        <tr><td class="sn"></td><td style="height: 46px; vertical-align: top;">{!! nl2br(e($wcc->inspector_comments)) !!}</td></tr>
     </table>
 
     {{-- Signatories --}}
@@ -201,8 +197,8 @@
                 @endif
                 <tr>
                     @foreach($cells as $cellIndex => $photo)
-                        @php $img = $fit($photo, 320, $isPairs ? 222 : 250); @endphp
-                        <td @if($isPairs) style="height: 232px;" @endif>
+                        @php $img = $fit($photo, 320, $isPairs ? 210 : 236); @endphp
+                        <td @if($isPairs) style="height: 220px;" @endif>
                             @if($img)
                                 <img src="{{ $img['src'] }}" width="{{ $img['w'] }}" height="{{ $img['h'] }}" alt="">
                             @elseif($isPairs)
@@ -214,5 +210,7 @@
             @endforeach
         </table>
     @endforeach
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

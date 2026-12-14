@@ -333,27 +333,8 @@
                     </datalist>
                 </section>
 
-                {{-- Quotation Type: decides the PDF layout; all entered data is kept when switching --}}
-                <section class="card">
-                    <header class="card-head">
-                        <h2>
-                            Quotation Type
-                        </h2>
-                    </header>
-                    <div class="qtype-seg" role="radiogroup" aria-label="Quotation type">
-                        @foreach([
-                            'simple' => ['Simple Quotation', 'One or a few items, each photo shown in a REFERENCE row.', 'file-text'],
-                            'multiple' => ['Multiple Items Quotation', 'Several items, each with its own description and photos.', 'clipboard'],
-                            'section' => ['Section-Based Detailed', 'Items grouped under headings (PRELIMINARIES, SCOPE OF WORK…), with subtotals.', 'menu'],
-                        ] as $typeKey => [$typeLabel, $typeHint, $typeIcon])
-                            <label class="qtype-opt">
-                                <input type="radio" name="quote_type" value="{{ $typeKey }}" @checked($currentType === $typeKey) onchange="onQuoteTypeChange()">
-                                <span class="qt-ic"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $typeIcon }}"/></svg></span>
-                                <span><b>{{ $typeLabel }}</b><small>{{ $typeHint }}</small></span>
-                            </label>
-                        @endforeach
-                    </div>
-                </section>
+                {{-- Quotation type (PDF layout): kept from the quotation, or the branch's format for a new one; no longer chosen here --}}
+                <input type="hidden" name="quote_type" id="quoteType" value="{{ $currentType }}">
 
                 {{-- Line Items Card --}}
                 <section class="card q-items-card">
@@ -1063,7 +1044,7 @@
 
                 {{-- Send to --}}
                 <label class="field" style="margin-bottom: 14px;">
-                    <span class="field-label">Send to <span style="color: var(--primary);">*</span></span>
+                    <span class="field-label req">Send to</span>
                     <input type="email" name="recipient" id="sendToInput" required value="{{ $lead->email ?? '' }}" placeholder="name@company.com">
                 </label>
 
@@ -1131,9 +1112,8 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             <div class="modal-body reopen-modal-body">
                 <div class="reopen-modal-fields">
                     <label class="field reopen-field">
-                        <span class="field-label">
-                        Reason for edit &amp; changes required <span style="color: var(--primary);">*</span>
-                        </span>
+                        <span class="field-label req">
+                        Reason for edit &amp; changes required</span>
                         <textarea name="reason" rows="4" required maxlength="500" placeholder="Note"></textarea>
                     </label>
 
@@ -1158,7 +1138,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                     </div>
 
                     <label class="field reopen-field">
-                        <span class="field-label">Assign to <span style="color: var(--primary);">*</span></span>
+                        <span class="field-label req">Assign to</span>
                         <span class="select-wrap">
                             <select name="engineer_id">
                                 <option value="">Myself ({{ auth()->user()->name }}) &mdash; edit directly</option>
@@ -1240,11 +1220,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         </div>
         <div class="modal-body" style="flex: none; padding: 12px 16px; border-bottom: 1px solid var(--line);">
             <div class="preview-tabs">
-                <div class="seg" role="radiogroup" aria-label="Quotation layout">
-                    @foreach(\App\Models\Quotation::TYPES as $typeKey => $typeLabel)
-                        <label><input type="radio" name="previewType" value="{{ $typeKey }}" @checked($currentType === $typeKey) onchange="onPreviewTypeChange(this.value)"><span>{{ $typeLabel }}</span></label>
-                    @endforeach
-                </div>
                 <div class="seg" role="radiogroup" aria-label="Output mode">
                     <label><input type="radio" name="previewMode" value="tax" onchange="refreshPdfPreview()"><span>Total + Tax</span></label>
                     <label><input type="radio" name="previewMode" value="notax" onchange="refreshPdfPreview()"><span>Without Tax</span></label>
@@ -1316,8 +1291,8 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     }
 
     function currentQuoteType() {
-        var checked = document.querySelector('input[name="quote_type"]:checked');
-        return checked ? checked.value : 'section';
+        var field = document.getElementById('quoteType');
+        return field ? field.value : 'section';
     }
 
     // Re-index all item fields in DOM order and number the items (1, 2, 3...). In a section-based quotation
@@ -1531,16 +1506,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         document.getElementById('taxRate').value = isNaN(percent) ? 0 : Math.min(100, Math.max(0, percent)) / 100;
     }
 
-    // switching the type only changes the layout: every field, row and section is kept
-    function onQuoteTypeChange() {
-        var type = currentQuoteType();
-        var label = document.getElementById('projectTitleLabel');
-        if (label) label.textContent = type === 'simple' ? 'Subject' : 'Project Name';
-        reindexAndRenumber();
-        calcTotals();
-        var previewType = document.querySelector('input[name="previewType"][value="' + type + '"]');
-        if (previewType) previewType.checked = true;
-    }
     document.addEventListener('DOMContentLoaded', calcTotals);
 
     /* Header actions drawer (1200px and below): slides in from the right; any action in it closes it */
@@ -2634,8 +2599,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         } else {
             data.set('lead_id', '{{ $lead->id }}');
         }
-        var type = document.querySelector('input[name="previewType"]:checked');
-        if (type) data.set('quote_type', type.value);
         var mode = document.querySelector('input[name="previewMode"]:checked');
         data.set('preview_output', mode ? mode.value : document.getElementById('outputType').value);
         if (download) data.set('download', '1');
@@ -2683,9 +2646,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     function openQuotePreviewModal() {
         var m = document.getElementById('quotePreviewModal');
         if (!m) return Promise.resolve();
-        // the preview starts from the quotation's own type and output mode
-        var type = document.querySelector('input[name="previewType"][value="' + currentQuoteType() + '"]');
-        if (type) type.checked = true;
+        // the preview starts from the quotation's own output mode
         var mode = document.querySelector('input[name="previewMode"][value="' + document.getElementById('outputType').value + '"]');
         if (mode) mode.checked = true;
         m.style.display = 'grid';
@@ -2695,16 +2656,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     function closeQuotePreviewModal() {
         var m = document.getElementById('quotePreviewModal');
         if (m) m.style.display = 'none';
-    }
-
-    // a layout tab in the preview also switches the quotation's own type (nothing entered is lost)
-    function onPreviewTypeChange(type) {
-        var main = document.querySelector('input[name="quote_type"][value="' + type + '"]');
-        if (main && !main.checked) {
-            main.checked = true;
-            main.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        refreshPdfPreview();
     }
 
     function downloadPdf() {

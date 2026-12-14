@@ -426,7 +426,7 @@
 
                 {{-- Send to --}}
                 <label class="field" style="margin-bottom: 14px;">
-                    <span class="field-label">Send to <span style="color: var(--primary);">*</span></span>
+                    <span class="field-label req">Send to</span>
                     <input type="email" name="recipient" id="smSendToInput" required placeholder="name@company.com">
                 </label>
 

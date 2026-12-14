@@ -4,12 +4,10 @@
     <meta charset="utf-8">
     <title>{{ $quote->quote_number }} - Abu Dhabi</title>
     <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11.5px; color: #1a1a1a; line-height: 1.45; margin: 0; padding: 20px; }
-        .top-banner { background: #080A0B; color: #fff; padding: 12px 16px; margin-bottom: 20px; border-radius: 4px; }
-        .top-banner h1 { margin: 0; font-size: 18px; letter-spacing: 0.5px; }
-        .top-banner span { font-size: 11px; color: #ccc; }
+        @page { margin: 34px 40px 50px 40px; }
+        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11.5px; color: #1a1a1a; line-height: 1.45; margin: 0; }
 
-        .company-header { width: 100%; margin-bottom: 20px; }
+        .company-header { width: 100%; margin: 12px 0 20px; }
         .company-header td { vertical-align: top; }
         .co-left strong { font-size: 15px; color: #941C3C; display: block; }
         .co-right { text-align: right; }
@@ -29,31 +27,17 @@
 
         .notes-heading { font-size: 12px; font-weight: bold; color: #080A0B; margin-top: 15px; margin-bottom: 4px; }
         .notes-body { font-size: 10.5px; color: #333; margin: 0 0 10px 0; }
-        .footer { font-size: 9px; color: #777; text-align: center; margin-top: 30px; border-top: 1px solid #ccc; padding-top: 6px; }
     </style>
 </head>
 <body>
-    <div class="top-banner">
-        <table style="width: 100%;">
-            <tr>
-                <td>
-                    <h1>RICH MOUNT CONTRACTING &bull; ABU DHABI</h1>
-                    <span>Format 2: Technical &amp; Infrastructure Engineering</span>
-                </td>
-                <td style="text-align: right; color: #fff;">
-                    <strong>{{ $quote->quote_number }}</strong><br>
-                    <span>Date: {{ $quote->quote_date->format('d/m/Y') }}</span>
-                </td>
-            </tr>
-        </table>
-    </div>
+    @include('pdf.partials.letterhead')
 
     <table class="company-header">
         <tr>
             <td class="co-left" style="width: 60%;">
-                <strong>{{ $branch->name }}</strong>
-                <span>{{ $branch->address }}</span><br>
-                <span>TRN: {{ $branch->trn_number }} &bull; Phone: {{ $branch->phone }}</span>
+                <strong>{{ $quote->quote_number }}</strong>
+                <span>Date: {{ $quote->quote_date->format('d/m/Y') }}</span><br>
+                <span>{{ $branch->name }}@if($branch->trn_number) &bull; TRN: {{ $branch->trn_number }}@endif</span>
             </td>
             <td class="co-right" style="width: 40%;">
                 <span style="display:inline-block; padding: 4px 10px; background: #941C3C; color: #fff; font-weight: bold; font-size: 11px; border-radius: 2px;">
@@ -166,8 +150,7 @@
         <p class="notes-body">{!! nl2br(e($quote->terms_conditions)) !!}</p>
     @endif
 
-    <div class="footer">
-        Rich Mount Contracting LLC (Abu Dhabi Branch) &bull; Format 2
-    </div>
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

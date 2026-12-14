@@ -37,7 +37,7 @@
 
                     {{-- Row 2: Client Name with Add Client --}}
                     <div class="field span-2">
-                        <label class="field-label" for="leadCompanyInput">Client Name <span style="color: var(--primary);">*</span></label>
+                        <label class="field-label req" for="leadCompanyInput">Client Name</label>
                         <div class="input-action">
                             <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Client Name" list="clientList" autocomplete="off">
                             <button type="button" class="btn btn-soft" id="addClientBtn" onclick="openAddClientPrompt()">
@@ -54,7 +54,7 @@
 
                     {{-- Row 3: RFQ / PR Number & Project Subject --}}
                     <label class="field">
-                        <span class="field-label">RFQ / PR Number <span style="color: var(--primary);">*</span></span>
+                        <span class="field-label req">RFQ / PR Number</span>
                         <input name="rfq_number" id="leadRfqInput" maxlength="50" placeholder="RFQ / PR Number">
                     </label>
 
@@ -87,7 +87,7 @@
 
                     {{-- Row 6: Source & Branch (Branch is hidden when editing, so Assigned Engineer moves up beside Source) --}}
                     <label class="field">
-                        <span class="field-label">Source <span style="color: var(--primary);">*</span></span>
+                        <span class="field-label req">Source</span>
                         <span class="select-wrap">
                             <select name="source" id="leadSourceSelect" required>
                                 <option value="Gmail">Gmail</option>
@@ -102,7 +102,7 @@
                     </label>
 
                     <label class="field" id="leadBranchField">
-                        <span class="field-label">Branch <span style="color: var(--primary);">*</span></span>
+                        <span class="field-label req">Branch</span>
                         <span class="select-wrap">
                             <select name="branch_id" id="leadBranchSelect" required onchange="filterEngineersByBranch(this.value)">
                                 @foreach($branches as $b)
@@ -114,7 +114,7 @@
 
                     {{-- Row 7: Assigned Engineer --}}
                     <label class="field">
-                        <span class="field-label">Assigned Engineer <span style="color: var(--primary);">*</span></span>
+                        <span class="field-label req">Assigned Engineer</span>
                         <span class="select-wrap">
                             <select name="assigned_engineer_id" id="leadEngineerSelect" required>
                                 <option value="">Select Engineer</option>

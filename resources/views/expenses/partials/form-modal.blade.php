@@ -74,7 +74,7 @@
                         <select class="select" id="expVehicle" name="vehicle_id" disabled>
                             <option value="">Select Vehicle</option>
                             @foreach($vehicles as $vehicle)
-                                <option value="{{ $vehicle->id }}">{{ $vehicle->registration_number }}</option>
+                                <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
                             @endforeach
                             @if(auth()->user()->can('expenses.create') || auth()->user()->can('expenses.approve'))
                                 <option value="__add_new_vehicle__">+ Add New Vehicle...</option>
@@ -85,6 +85,12 @@
                                 <label class="label" for="expNewVehicleRegistration">New Vehicle Number</label>
                                 <div class="field-inline">
                                     <input class="input" id="expNewVehicleRegistration" type="text" maxlength="32" placeholder="e.g. DXB A 12345" onkeydown="if(event.key === 'Enter'){event.preventDefault(); addVehicleFromExpense();}">
+                                    <select class="select" id="expNewVehicleOwnership" aria-label="Vehicle ownership">
+                                        <option value="">Ownership</option>
+                                        @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
+                                            <option value="{{ $ownershipKey }}">{{ $ownershipKey === 'company' ? 'Company' : 'Non-Company' }}</option>
+                                        @endforeach
+                                    </select>
                                     <button class="btn btn-soft btn-sm" id="addExpenseVehicleButton" type="button" onclick="addVehicleFromExpense()">
                                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                                         Add
@@ -110,7 +116,7 @@
                     </div>
 
                     <div class="field span-2" id="expCompanyCardField" hidden>
-                        <label class="label" for="expCompanyCard">Select Company Card</label>
+                        <label class="label req" for="expCompanyCard">Select Company Card</label>
                         <select class="select" id="expCompanyCard" name="company_card_id" disabled>
                             <option value="">Select saved card</option>
                             @foreach($companyCards as $card)
@@ -481,11 +487,12 @@
 
         parkingForField.hidden = !isParking;
 
-        // parking on a vehicle: no project; parking on a project: a real project, not General Overhead
-        projectField.hidden = parkingOnVehicle;
-        projectSelect.disabled = parkingOnVehicle;
+        // fuel and parking on a vehicle: no project; parking on a project: a real project, not General Overhead
+        const withoutProject = category === 'fuel' || parkingOnVehicle;
+        projectField.hidden = withoutProject;
+        projectSelect.disabled = withoutProject;
         projectSelect.required = isParking && !parkingOnVehicle;
-        if (parkingOnVehicle) {
+        if (withoutProject && projectSelect.querySelector('option[value=""]')) {
             projectSelect.value = '';
         }
 
@@ -505,6 +512,7 @@
 
         companyCardField.hidden = !isCard;
         companyCardSelect.disabled = !isCard;
+        companyCardSelect.required = isCard;
 
         if (!isCard) {
             companyCardSelect.value = '';
@@ -552,6 +560,13 @@
             return;
         }
 
+        const ownershipSelect = document.getElementById('expNewVehicleOwnership');
+        if (!ownershipSelect.value) {
+            newVehicleMessage.textContent = 'Choose Company Vehicle or Non-Company Vehicle.';
+            ownershipSelect.focus();
+            return;
+        }
+
         addExpenseVehicleButton.disabled = true;
         newVehicleMessage.textContent = '';
 
@@ -564,7 +579,7 @@
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                     'X-Requested-With': 'XMLHttpRequest',
                 },
-                body: JSON.stringify({ registration_number: registrationNumber }),
+                body: JSON.stringify({ registration_number: registrationNumber, ownership: ownershipSelect.value }),
             });
             const result = await response.json();
 
@@ -576,11 +591,12 @@
 
             const option = document.createElement('option');
             option.value = result.vehicle.id;
-            option.textContent = result.vehicle.registration_number;
+            option.textContent = result.vehicle.display_label;
             vehicleSelect.add(option, vehicleSelect.options[vehicleSelect.options.length - 1]);
             vehicleSelect.value = String(result.vehicle.id);
             newVehicleField.hidden = true;
             newVehicleInput.value = '';
+            ownershipSelect.value = '';
         } catch (error) {
             newVehicleMessage.textContent = 'Could not add this vehicle. Please try again.';
         } finally {

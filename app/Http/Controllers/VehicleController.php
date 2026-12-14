@@ -28,6 +28,7 @@ class VehicleController extends Controller
     {
         $validated = $request->validated();
         $validated['name'] = ($validated['name'] ?? '') ?: $validated['registration_number'];
+        $validated['ownership'] = ($validated['ownership'] ?? null) ?: 'company';
         $vehicle = Vehicle::create($validated + [
             'is_active' => $request->boolean('is_active', true),
         ]);

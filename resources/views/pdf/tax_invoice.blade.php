@@ -4,7 +4,6 @@
      * Layout follows the company's Zoho-style invoice: letterhead, invoice meta,
      * Bill To, line items with per-line VAT, totals + bank details, tax summary.
      */
-    $logo = public_path('images/rich-mount-logo.png');
     $vatRate = (float) $invoice->vat_rate;
     $vatPercent = $vatRate * 100;
     $money = fn ($value) => number_format((float) $value, 2);
@@ -25,17 +24,14 @@
         table { border-collapse: collapse; width: 100%; }
         td, th { vertical-align: top; }
 
-        #page-foot { position: fixed; bottom: -32px; left: 0; right: 0; text-align: center; font-size: 8.5px; color: #777; }
-
         .sheet { border: 1px solid #a9a9a9; }
         .section { border-bottom: 1px solid #a9a9a9; }
 
         .head td { padding: 12px 10px; }
-        .head .logo { width: 30%; text-align: center; }
-        .head .logo img { width: 150px; }
-        .head .company { width: 38%; font-size: 9.5px; color: #333; }
+        .letterhead { margin-bottom: 10px; }
+        .head .company { width: 60%; font-size: 9.5px; color: #333; vertical-align: middle; }
         .head .company strong { display: block; font-size: 13px; color: #111; line-height: 1.15; margin-bottom: 3px; }
-        .head .title { width: 32%; text-align: right; vertical-align: middle; }
+        .head .title { width: 40%; text-align: right; vertical-align: middle; }
         .head .title h1 { margin: 0 0 14px; font-size: 24px; font-weight: normal; color: #111; letter-spacing: 0.3px; }
         .head .title span { font-size: 9.5px; color: #555; }
 
@@ -75,19 +71,16 @@
         .tax-summary th:last-child, .tax-summary td:last-child { border-right: none; }
         .tax-summary .num { text-align: right; }
         .tax-summary .total td { font-weight: bold; border-bottom: 1px solid #a9a9a9; }
-        .filler { height: 300px; }
+        .filler { height: 100px; }
     </style>
 </head>
 <body>
-    <div id="page-foot">THIS IS A COMPUTER-GENERATED DOCUMENT AND BEARS NO SIGNATURE</div>
+    <div class="letterhead">@include('pdf.partials.letterhead')</div>
 
     <div class="sheet">
-        {{-- Letterhead --}}
+        {{-- Company details and title --}}
         <table class="head section">
             <tr>
-                <td class="logo">
-                    @if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@else<strong>RICH MOUNT</strong>@endif
-                </td>
                 <td class="company">
                     <strong>RICH MOUNT CONTRACTING &amp; INTERIORS L.L.C</strong>
                     AL WASL BUILDING, OFFICE NO. 05,<br>
@@ -237,5 +230,7 @@
         </table>
         <div class="filler"></div>
     </div>
+
+    @include('pdf.partials.address-band')
 </body>
 </html>

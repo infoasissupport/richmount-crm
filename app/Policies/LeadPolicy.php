@@ -55,7 +55,11 @@ class LeadPolicy
             return true;
         }
 
-        if ($user->isEstimation() || $user->isEngineer()) {
+        if ($user->isEstimation()) {
+            return ! $lead->isClosed() && $user->canAccessBranch($lead->branch_id);
+        }
+
+        if ($user->isEngineer()) {
             return $user->canAccessBranch($lead->branch_id);
         }
 

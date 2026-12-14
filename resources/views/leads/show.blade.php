@@ -18,7 +18,7 @@
         <p class="sub">{{ $lead->lead_number }} &bull; {{ $lead->subject }} &bull; {{ $lead->branch->name }}</p>
     </div>
     <div class="page-actions">
-        @can('leads.edit')
+        @can('update', $lead)
         <button class="btn btn-ghost" type="button" onclick="openEditLeadModal(editLeadData)">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
             Edit Lead
@@ -265,7 +265,7 @@
 </div>
 
 {{-- Edit Lead: the same popup as Lead Management and the dashboard --}}
-@can('leads.edit')
+@can('update', $lead)
     @include('leads.partials.form-modal', ['returnTo' => route('leads.show', $lead)])
 @endcan
 

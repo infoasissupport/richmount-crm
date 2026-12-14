@@ -322,7 +322,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 _openExpenseForm(existing: Map<String, dynamic>.from(exp['edit_payload'] as Map));
               },
               icon: const Icon(Icons.edit_outlined, size: 17),
-              label: const Text('Edit Pending Expense'),
+              label: Text(exp['status'] == 'rejected' ? 'Edit & Resubmit' : 'Edit Pending Expense'),
             ),
           ],
         ],
@@ -750,7 +750,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                   existing: Map<String, dynamic>.from(exp['edit_payload'] as Map),
                                 ),
                                 icon: const Icon(Icons.edit_outlined, size: 15),
-                                label: const Text('Edit'),
+                                label: Text(exp['status'] == 'rejected' ? 'Resubmit' : 'Edit'),
                               ),
                             const SizedBox(width: 8),
                             ElevatedButton.icon(

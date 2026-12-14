@@ -185,6 +185,8 @@ class Expense extends Model
         return [
             'id' => $this->id,
             'expense_number' => $this->expense_number,
+            'status' => $this->status,
+            'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,
             'update_url' => route('expenses.update', $this),
             'category' => $this->category,
             'wages_party' => $this->wages_party,

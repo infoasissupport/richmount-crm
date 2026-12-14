@@ -13,7 +13,8 @@ class ExpenseSubmittedNotification extends Notification
 
     public function __construct(
         public Expense $expense,
-        public User $author
+        public User $author,
+        public bool $resubmitted = false
     ) {}
 
     /**
@@ -33,14 +34,23 @@ class ExpenseSubmittedNotification extends Notification
         $target = $this->expense->vendor_name
             ?: ($this->expense->project?->project_number ?: 'Expense');
 
+        $title = $this->resubmitted
+            ? "Expense Resubmitted: {$this->expense->expense_number}"
+            : "New Expense Submitted: {$this->expense->expense_number}";
+
+        $text = $this->resubmitted
+            ? "Expense {$this->expense->expense_number} ({$target}, AED {$amount}) was updated and resubmitted by {$this->author->name} for approval."
+            : "Expense {$this->expense->expense_number} ({$target}, AED {$amount}) submitted by {$this->author->name} for approval.";
+
         return [
             'type' => 'expense',
             'expense_id' => $this->expense->id,
             'expense_number' => $this->expense->expense_number,
-            'title' => "New Expense Submitted: {$this->expense->expense_number}",
-            'text' => "Expense {$this->expense->expense_number} ({$target}, AED {$amount}) submitted by {$this->author->name} for approval.",
+            'title' => $title,
+            'text' => $text,
             'link' => route('expenses.index', [], false).'#pendingExpensesTable',
             'submitted_by' => $this->author->name,
+            'resubmitted' => $this->resubmitted,
             'created_at' => now()->toIso8601String(),
         ];
     }

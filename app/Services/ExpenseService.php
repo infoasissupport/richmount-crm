@@ -276,7 +276,7 @@ class ExpenseService
     /**
      * Notify active accountant users when a pending expense is submitted for approval.
      */
-    protected function notifyAccountantsOnSubmission(Expense $expense, User $author): void
+    protected function notifyAccountantsOnSubmission(Expense $expense, User $author, bool $resubmitted = false): void
     {
         $expense->loadMissing('project');
 
@@ -288,7 +288,7 @@ class ExpenseService
             ->where('id', '!=', $author->id)
             ->get()
             ->unique('id')
-            ->each(fn (User $accountant) => $accountant->notify(new ExpenseSubmittedNotification($expense, $author)));
+            ->each(fn (User $accountant) => $accountant->notify(new ExpenseSubmittedNotification($expense, $author, $resubmitted)));
     }
 
     /**
@@ -354,11 +354,14 @@ class ExpenseService
     }
 
     /**
-     * Update a pending expense. Totals are recalculated from the new subtotal.
+     * Update a pending or rejected expense (resubmitting rejected ones back to pending).
+     * Totals are recalculated from the new subtotal.
      */
     public function updateExpense(Expense $expense, array $data, User $editor): Expense
     {
-        $expense = DB::transaction(function () use ($expense, $data, $editor) {
+        $wasRejected = $expense->status === 'rejected';
+
+        $expense = DB::transaction(function () use ($expense, $data, $editor, $wasRejected) {
             $vatRate = (float) ($data['vat_rate'] ?? $expense->vat_rate ?? 0.05);
             $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
 
@@ -391,19 +394,35 @@ class ExpenseService
                 'receipt_file' => $data['receipt_file'] ?? $expense->receipt_file,
                 'ocr_data' => $data['ocr_data'] ?? $expense->ocr_data,
                 'description' => $data['description'] ?? null,
+                ...($wasRejected ? [
+                    'status' => 'pending',
+                    'rejection_reason' => null,
+                    'approved_by_id' => null,
+                    'approved_at' => null,
+                    'verified_by_id' => null,
+                    'verified_at' => null,
+                ] : []),
             ]);
 
             // the form always sends the full set of lines, so replace them
             $expense->items()->delete();
             $expense->items()->createMany($lines);
 
-            AuditService::log('updated', $expense, "Edited expense {$expense->expense_number} (AED {$expense->grand_total}) by {$editor->name}");
+            $auditText = $wasRejected
+                ? "Updated and resubmitted expense {$expense->expense_number} (AED {$expense->grand_total}) by {$editor->name}"
+                : "Edited expense {$expense->expense_number} (AED {$expense->grand_total}) by {$editor->name}";
+
+            AuditService::log('updated', $expense, $auditText);
 
             return $expense;
         });
 
         if (! empty($expense->vendor_name)) {
             ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id);
+        }
+
+        if ($wasRejected && $expense->status === 'pending') {
+            $this->notifyAccountantsOnSubmission($expense, $editor, resubmitted: true);
         }
 
         return $expense;

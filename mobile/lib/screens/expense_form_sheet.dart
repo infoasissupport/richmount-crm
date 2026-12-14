@@ -120,6 +120,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
   Map<String, dynamic>? _ocrMetadata;
 
   bool get _isEdit => widget.existingExpense != null;
+  bool get _isRejectedEdit => _isEdit && widget.existingExpense?['status'] == 'rejected';
 
   @override
   void initState() {
@@ -587,7 +588,9 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _isEdit ? 'Edit Expense ${widget.existingExpense!['expense_number']}' : 'Add Expense / Scan Receipt',
+                        _isRejectedEdit
+                            ? 'Edit & Resubmit ${widget.existingExpense!['expense_number']}'
+                            : (_isEdit ? 'Edit Expense ${widget.existingExpense!['expense_number']}' : 'Add Expense / Scan Receipt'),
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                       ),
                       const Text(
@@ -611,6 +614,29 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(16, 14, 16, MediaQuery.of(context).viewInsets.bottom + 24),
                 children: [
+                  if (_isRejectedEdit && (widget.existingExpense?['rejection_reason'] ?? '').toString().isNotEmpty) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFCA5A5)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Rejected: ${widget.existingExpense!['rejection_reason']}',
+                              style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   // Receipt Upload + Scan Card
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -1045,7 +1071,9 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : Text(_isEdit ? 'Save Changes' : 'Submit for Approval'),
+                          : Text(_isRejectedEdit
+                              ? 'Resubmit for Approval'
+                              : (_isEdit ? 'Save Changes' : 'Submit for Approval')),
                     ),
                   ),
                 ],

@@ -7,17 +7,15 @@ use App\Models\Transfer;
 use App\Models\User;
 use App\Notifications\TransferApprovalRequestedNotification;
 use App\Notifications\TransferDecidedNotification;
-use App\Notifications\TransferVerificationRequestedNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Internal petty cash transfers.
  *
- * Company / main-float transfers: pending → approved by Accounts.
- * Engineer-to-engineer transfers: pending → approved by the receiving engineer (receiver_approved)
- * → verified, optionally corrected, and finally approved by the Accountant. Balances move only
- * on final approval, by the final amount; `original_amount` keeps what the sender submitted.
+ * Company / main-float transfers: pending → approved when the receiving user confirms receipt.
+ * Peer internal transfers: pending → approved directly when the receiving user (or Accounts) approves;
+ * both balances update immediately without waiting for Accountant verification.
  */
 class TransferService
 {
@@ -87,20 +85,16 @@ class TransferService
     }
 
     /**
-     * Approval of a pending transfer. The receiving engineer's approval moves an engineer-to-engineer
-     * transfer to Accountant verification without touching balances. Approval by Accounts (or an Admin)
-     * is final: the sender must hold the cash, and the cash moves.
+     * Approval of a pending transfer. When the receiving user (or Accounts/Admin) approves,
+     * it moves directly to approved: the sender must hold the cash, and both balances update.
      */
     public function approveTransfer(Transfer $transfer, User $approver, ?string $remarks = null): Transfer
     {
         $isPeerTransfer = $transfer->isEngineerToEngineer();
         $isCashAllocation = $transfer->isCashAllocation();
+        $isReceiverApproving = (int) $approver->id === (int) $transfer->to_user_id;
 
-        if ($isPeerTransfer && $transfer->to_user_id === $approver->id) {
-            return $this->receiverApprove($transfer, $approver, $remarks);
-        }
-
-        $transfer = DB::transaction(function () use ($transfer, $approver, $remarks, $isPeerTransfer, $isCashAllocation) {
+        $transfer = DB::transaction(function () use ($transfer, $approver, $remarks, $isPeerTransfer, $isCashAllocation, $isReceiverApproving) {
             $previousStatus = $this->lockAndEnsureStatus($transfer, ['pending']);
 
             if ($isPeerTransfer) {
@@ -112,8 +106,8 @@ class TransferService
                 'approved_by_id' => $approver->id,
                 'approved_at' => now(),
                 'rejection_reason' => null,
-            ], $isCashAllocation ? [
-                // When the engineer confirmed the cash was received
+            ], ($isCashAllocation || $isReceiverApproving) ? [
+                // Record when the recipient confirmed receipt/approval
                 'receiver_approved_by_id' => $approver->id,
                 'receiver_approved_at' => now(),
             ] : []));
@@ -122,7 +116,9 @@ class TransferService
 
             $this->logDecision('approved', $transfer, $approver, $previousStatus, $remarks, $isCashAllocation
                 ? "Confirmed receipt of AED {$transfer->amount} ({$transfer->transfer_number}); added to petty cash balance"
-                : "Approved transfer {$transfer->transfer_number} of AED {$transfer->amount}");
+                : ($isReceiverApproving
+                    ? "Receiver approved transfer {$transfer->transfer_number} of AED {$transfer->amount}; cash balances updated"
+                    : "Approved transfer {$transfer->transfer_number} of AED {$transfer->amount}"));
 
             return $transfer;
         });
@@ -136,36 +132,13 @@ class TransferService
 
         if ($isPeerTransfer) {
             $transfer->load('approvedBy');
-            $transfer->fromUser?->notify(new TransferDecidedNotification($transfer));
-            $transfer->toUser?->notify(new TransferDecidedNotification($transfer));
+            if ((int) $transfer->from_user_id !== (int) $approver->id) {
+                $transfer->fromUser?->notify(new TransferDecidedNotification($transfer));
+            }
+            if ((int) $transfer->to_user_id !== (int) $approver->id) {
+                $transfer->toUser?->notify(new TransferDecidedNotification($transfer));
+            }
         }
-
-        return $transfer;
-    }
-
-    /**
-     * Receiving engineer accepts the transfer; it now waits for Accountant verification.
-     */
-    private function receiverApprove(Transfer $transfer, User $receiver, ?string $remarks): Transfer
-    {
-        $transfer = DB::transaction(function () use ($transfer, $receiver, $remarks) {
-            $previousStatus = $this->lockAndEnsureStatus($transfer, ['pending']);
-
-            $transfer->update([
-                'status' => Transfer::STATUS_RECEIVER_APPROVED,
-                'receiver_approved_by_id' => $receiver->id,
-                'receiver_approved_at' => now(),
-            ]);
-
-            $this->logDecision('approved', $transfer, $receiver, $previousStatus, $remarks, "Receiver approved transfer {$transfer->transfer_number} of AED {$transfer->amount}; sent for Accountant verification");
-
-            return $transfer;
-        });
-
-        $transfer->fromUser?->notify(new TransferDecidedNotification($transfer));
-
-        User::where('role_name', 'accountant')->get()
-            ->each(fn (User $accountant) => $accountant->notify(new TransferVerificationRequestedNotification($transfer)));
 
         return $transfer;
     }

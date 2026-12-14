@@ -52,6 +52,18 @@ class EngineerTransferApprovalTest extends TestCase
         return $transfer->fresh();
     }
 
+    private function sendAwaitingVerification(float $amount = 600): Transfer
+    {
+        $transfer = $this->sendTransfer($amount);
+        $transfer->update([
+            'status' => Transfer::STATUS_RECEIVER_APPROVED,
+            'receiver_approved_by_id' => $this->receiver->id,
+            'receiver_approved_at' => now(),
+        ]);
+
+        return $transfer->fresh();
+    }
+
     /**
      * @return array{0: float, 1: float}
      */
@@ -135,30 +147,32 @@ class EngineerTransferApprovalTest extends TestCase
                 && $engineers->every(fn ($engineer) => $engineer->branch_id === $this->sender->branch_id));
     }
 
-    public function test_receiver_approval_moves_transfer_to_accountant_without_touching_balances(): void
+    public function test_receiver_approval_completes_transfer_immediately_without_accountant_verification(): void
     {
         Notification::fake();
         $transfer = $this->sendTransfer(600);
-        $before = $this->balances();
+        [$senderBefore, $receiverBefore] = $this->balances();
 
         $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $transfer))->assertRedirect();
 
         $transfer->refresh();
-        $this->assertEquals(Transfer::STATUS_RECEIVER_APPROVED, $transfer->status);
+        $this->assertEquals('approved', $transfer->status);
         $this->assertEquals($this->receiver->id, $transfer->receiver_approved_by_id);
+        $this->assertEquals($this->receiver->id, $transfer->approved_by_id);
         $this->assertNotNull($transfer->receiver_approved_at);
-        $this->assertEquals($before, $this->balances());
-        Notification::assertSentTo($this->accountant, TransferVerificationRequestedNotification::class);
+        $this->assertNotNull($transfer->approved_at);
+        $this->assertEquals([$senderBefore - 600, $receiverBefore + 600], $this->balances());
+        Notification::assertNotSentTo($this->accountant, TransferVerificationRequestedNotification::class);
         Notification::assertSentTo($this->sender, TransferDecidedNotification::class);
 
         $this->actingAs($this->accountant)->get('/finance')
             ->assertOk()
-            ->assertViewHas('pendingTransfers', fn ($transfers) => $transfers->contains('id', $transfer->id));
+            ->assertViewHas('pendingTransfers', fn ($transfers) => ! $transfers->contains('id', $transfer->id));
     }
 
     public function test_accountant_final_approval_moves_the_submitted_amount(): void
     {
-        $transfer = $this->sendAndAccept(600);
+        $transfer = $this->sendAwaitingVerification(600);
         [$senderBefore, $receiverBefore] = $this->balances();
 
         $this->actingAs($this->accountant)->post(route('finance.transfers.verify', $transfer), [
@@ -177,7 +191,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     public function test_accountant_correction_keeps_original_and_moves_corrected_amount(): void
     {
-        $transfer = $this->sendAndAccept(5000);
+        $transfer = $this->sendAwaitingVerification(5000);
         [$senderBefore, $receiverBefore] = $this->balances();
 
         $this->actingAs($this->accountant)->post(route('finance.transfers.verify', $transfer), [
@@ -199,7 +213,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     public function test_changing_the_amount_requires_a_correction_reason_and_confirmation(): void
     {
-        $transfer = $this->sendAndAccept(5000);
+        $transfer = $this->sendAwaitingVerification(5000);
         $before = $this->balances();
 
         $this->actingAs($this->accountant)
@@ -213,14 +227,12 @@ class EngineerTransferApprovalTest extends TestCase
     public function test_final_approval_is_blocked_when_sender_lacks_cash(): void
     {
         $this->sender->update(['cash_balance' => 300]);
-        $transfer = $this->sendAndAccept(600);
+        $transfer = $this->sendTransfer(600);
 
-        $this->actingAs($this->accountant)->post(route('finance.transfers.verify', $transfer), [
-            'amount' => 600,
-            'confirm' => '1',
-        ])->assertSessionHasErrors('amount');
+        $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $transfer))
+            ->assertSessionHasErrors('amount');
 
-        $this->assertEquals(Transfer::STATUS_RECEIVER_APPROVED, $transfer->fresh()->status);
+        $this->assertEquals('pending', $transfer->fresh()->status);
         $this->assertEquals(300, (float) $this->sender->fresh()->cash_balance);
     }
 
@@ -244,7 +256,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     public function test_accountant_can_reject_during_verification_without_touching_balances(): void
     {
-        $transfer = $this->sendAndAccept(600);
+        $transfer = $this->sendAwaitingVerification(600);
         $before = $this->balances();
 
         $this->actingAs($this->accountant)
@@ -273,7 +285,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     public function test_engineers_cannot_verify_and_approved_transfers_are_locked(): void
     {
-        $transfer = $this->sendAndAccept(600);
+        $transfer = $this->sendAwaitingVerification(600);
 
         foreach ([$this->sender, $this->receiver] as $engineer) {
             $this->actingAs($engineer)
@@ -293,12 +305,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     private function approvedTransfer(float $amount): Transfer
     {
-        $transfer = $this->sendAndAccept($amount);
-        $this->actingAs($this->accountant)
-            ->post(route('finance.transfers.verify', $transfer), ['amount' => $amount, 'confirm' => '1'])
-            ->assertSessionHasNoErrors();
-
-        return $transfer->fresh();
+        return $this->sendAndAccept($amount);
     }
 
     public function test_accountant_can_reduce_an_approved_transfer_and_only_the_difference_moves(): void
@@ -361,7 +368,7 @@ class EngineerTransferApprovalTest extends TestCase
 
     public function test_only_approved_transfers_can_be_adjusted(): void
     {
-        $transfer = $this->sendAndAccept(600);
+        $transfer = $this->sendTransfer(600);
 
         $this->actingAs($this->accountant)->post(route('finance.transfers.adjust', $transfer), [
             'amount' => 500,
@@ -433,8 +440,9 @@ class EngineerTransferApprovalTest extends TestCase
         $transfer = $this->sendAndAccept();
 
         $accountantActions = $transfer->detailsPayload($this->accountant)['can'];
-        $this->assertTrue($accountantActions['verify']);
-        $this->assertTrue($accountantActions['reject']);
+        $this->assertTrue($accountantActions['adjust']);
+        $this->assertFalse($accountantActions['verify']);
+        $this->assertFalse($accountantActions['reject']);
         $this->assertNotContains(true, $transfer->detailsPayload($this->receiver)['can']);
     }
 
@@ -448,12 +456,13 @@ class EngineerTransferApprovalTest extends TestCase
             ->assertSee('View &amp; Action', false)
             ->assertDontSee('action="'.route('finance.transfers.approve', $transfer).'"', false);
 
-        $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $transfer))->assertRedirect();
+        $legacy = $this->sendAwaitingVerification();
 
         $this->actingAs($this->accountant)->get('/finance')
             ->assertOk()
             ->assertSee('onTransferRowClick(event, this)', false)
             ->assertSee('id="trDetailsModal"', false)
+            ->assertSee($legacy->transfer_number)
             ->assertDontSee('openVerifyTransferModal(', false)
             ->assertDontSee('openRejectTransferModal(', false);
     }
@@ -473,7 +482,7 @@ class EngineerTransferApprovalTest extends TestCase
         $this->assertSame($this->receiver->name, $approval['by']);
         $this->assertSame($this->receiver->role_label, $approval['role']);
         $this->assertSame('Pending', $approval['from']);
-        $this->assertSame('Pending Accountant Verification', $approval['to']);
+        $this->assertSame('Approved', $approval['to']);
         $this->assertSame('Cash received on site.', $approval['remarks']);
         $this->assertNotNull($approval['at']);
     }
@@ -616,11 +625,10 @@ class EngineerTransferApprovalTest extends TestCase
         $overdueForAccountant->forceFill(['created_at' => now()->subHours(25)])->saveQuietly();
 
         $otherPending = $this->sendTransfer(100);
-        $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $otherPending))->assertRedirect();
 
-        // Accountant is locked out of verifying another transfer or approving bills until TRF-ACC-25H is resolved
+        // Accountant is locked out of approving another transfer until TRF-ACC-25H is resolved
         $this->actingAs($this->accountant)
-            ->post(route('finance.transfers.verify', $otherPending), ['amount' => 100, 'confirm' => '1'])
+            ->post(route('finance.transfers.approve', $otherPending))
             ->assertStatus(423);
 
         // Rejecting their own overdue transfer unlocks their account
@@ -629,7 +637,7 @@ class EngineerTransferApprovalTest extends TestCase
             ->assertRedirect();
 
         $this->actingAs($this->accountant)
-            ->post(route('finance.transfers.verify', $otherPending), ['amount' => 100, 'confirm' => '1'])
+            ->post(route('finance.transfers.approve', $otherPending))
             ->assertRedirect();
     }
 }

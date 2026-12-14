@@ -51,8 +51,9 @@ class TransferDecidedNotification extends Notification
                 ($transfer->receiverApprovedBy?->name ?? 'The receiver')." accepted your transfer of AED {$amount}. It is now awaiting Accountant verification.",
             ],
             'approved' => [
-                "Transfer Final Approved: {$number}",
-                "Accountant {$transfer->approvedBy?->name} gave final approval for AED {$amount}"
+                "Transfer Approved: {$number}",
+                trim(($transfer->approvedBy?->role_label ? "{$transfer->approvedBy->role_label} " : '').($transfer->approvedBy?->name ?? 'Approver'))
+                    ." approved transfer of AED {$amount}"
                     .($transfer->wasCorrected() ? ' (corrected from AED '.number_format((float) $transfer->original_amount, 2).": {$transfer->correction_reason})" : '')
                     .'. Cash balances have been updated.',
             ],

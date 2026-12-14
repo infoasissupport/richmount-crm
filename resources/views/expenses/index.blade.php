@@ -126,7 +126,7 @@
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
                 <span>
                     <b>{{ $transfersAwaitingMyApproval->count() }} {{ Str::plural('transfer', $transfersAwaitingMyApproval->count()) }} awaiting your approval</b>
-                    (AED {{ number_format($transfersAwaitingMyApproval->sum('amount'), 2) }}). Approve to send it to the Accountant for final verification, or reject to cancel it.
+                    (AED {{ number_format($transfersAwaitingMyApproval->sum('amount'), 2) }}). Approve to confirm receipt and update cash balances, or reject to cancel it.
                 </span>
             </div>
         @endif

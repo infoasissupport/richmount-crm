@@ -345,7 +345,7 @@
             $id('traNote').textContent = current.isAllocation
                 ? 'Confirm you have received ' + aed(current.amount) + ' from Main Float / Company? It will be added to your petty cash balance.'
                 : current.isPeer && current.viewerIsReceiver
-                ? 'Approve the transfer from ' + current.from + ' to ' + current.to + '? It will go to the Accountant for verification; cash balances update only after final approval.'
+                ? 'Confirm approval of ' + aed(current.amount) + ' from ' + current.from + ' to ' + current.to + '? Cash balances will update immediately.'
                 : current.isPeer
                 ? 'Give final approval? ' + aed(current.amount) + ' will move from ' + current.from + ' to ' + current.to + ' now, without waiting for the receiver.'
                 :'Approve this transfer? ' + aed(current.amount) + ' will be added to ' + current.to + "'s cash.";

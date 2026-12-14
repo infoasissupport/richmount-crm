@@ -26,6 +26,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\VehicleController;
 use App\Http\Controllers\WorkCompletionCertificateController;
 use App\Http\Controllers\ZohoController;
+use App\Http\Middleware\EnforcePendingTransferLock;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -44,7 +45,7 @@ Route::middleware('guest')->group(function () {
 });
 
 // Authenticated Application Routes
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::post('/switch-user', [LoginController::class, 'switchUser'])->name('auth.switch-user');
 

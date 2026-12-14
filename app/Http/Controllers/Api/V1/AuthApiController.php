@@ -107,6 +107,8 @@ class AuthApiController extends Controller
      */
     protected function serializeUser(User $user): array
     {
+        $overdue = $user->overduePendingTransfers();
+
         return [
             'id' => $user->id,
             'name' => $user->name,
@@ -124,6 +126,14 @@ class AuthApiController extends Controller
             'all_branches' => (bool) $user->all_branches,
             'cash_balance' => (float) $user->cash_balance,
             'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+            'transfer_lock' => [
+                'locked' => $overdue->isNotEmpty(),
+                'count' => $overdue->count(),
+                'transfer_numbers' => $overdue->pluck('transfer_number')->values()->all(),
+                'message' => $overdue->isNotEmpty()
+                    ? 'Other actions are locked because pending internal transfer (' . $overdue->pluck('transfer_number')->implode(', ') . ') was not accepted within 24 hours. Approve or reject it in Expenses -> Transfers to unlock.'
+                    : null,
+            ],
         ];
     }
 

@@ -33,7 +33,7 @@
             <ul class="bill-cards">
                 @forelse($pendingExpenses as $exp)
                     @php
-                        $canEditExpense = auth()->user()->can('update', $exp);
+                        $canEditExpense = auth()->user()->can('update', $exp) && ! ($isTransferLocked ?? false);
                         $editPayload = $canEditExpense ? $exp->editPayload() : null;
                     @endphp
                     <li class="bill-card is-pending {{ $canEditExpense ? 'clickable' : '' }}" @if($canEditExpense) title="Click to edit {{ $exp->expense_number }}" data-expense='@json($editPayload)' onclick="onPendingExpenseRowClick(event, this)" @endif>
@@ -79,7 +79,7 @@
                         </div>
 
                         <div class="bill-actions">
-                            @can('expenses.approve')
+                            @if(auth()->user()->can('expenses.approve') && ! ($isTransferLocked ?? false))
                                 <button class="btn btn-danger btn-sm" type="button" onclick="openRejectExpenseModal({{ json_encode($exp) }})">
                                     Reject
                                 </button>
@@ -100,9 +100,11 @@
                                         Confirm &amp; Verify
                                     </button>
                                 </form>
+                            @elseif($isTransferLocked ?? false)
+                                <span class="bill-muted">Locked until pending transfer resolved</span>
                             @else
                                 <span class="bill-muted">Awaiting Accountant</span>
-                            @endcan
+                            @endif
                         </div>
                     </li>
                 @empty
@@ -168,7 +170,7 @@
                         </div>
 
                         {{-- the late physical bill has arrived: approve it, the card moves to Approved (Bills Received) --}}
-                        @can('verify', $exp)
+                        @if(auth()->user()->can('verify', $exp) && ! ($isTransferLocked ?? false))
                             <div class="bill-actions">
                                 @if($exp->status === 'approved')
                                     <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" data-confirm="The physical bill for {{ $exp->expense_number }} has been received and checked. The expense will move to Approved (Bills Received)." data-confirm-title="Approve expense?" data-confirm-ok="Approve" data-confirm-tone="success">
@@ -188,7 +190,7 @@
                                     </form>
                                 @endif
                             </div>
-                        @endcan
+                        @endif
 
                     </li>
                 @empty

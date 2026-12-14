@@ -29,7 +29,7 @@
         </a>
     @endif
 
-    @can('attachPhysicalBill', $exp)
+    @if(auth()->user()->can('attachPhysicalBill', $exp) && ! ($isTransferLocked ?? false))
         <form action="{{ route('finance.expenses.physical-bill', $exp) }}" method="POST" enctype="multipart/form-data" style="display: inline;">
             @csrf
             <label class="btn btn-ghost btn-sm" title="{{ $exp->physical_bill_file ? 'Replace the attached physical bill' : 'Attach physical bill (PDF or image)' }}" style="cursor: pointer;">
@@ -38,5 +38,5 @@
                 <input type="file" name="physical_bill" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden data-plain onchange="if (this.files.length) this.form.submit()">
             </label>
         </form>
-    @endcan
+    @endif
 </div>

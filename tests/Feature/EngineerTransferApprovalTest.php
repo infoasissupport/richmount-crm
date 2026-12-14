@@ -489,4 +489,147 @@ class EngineerTransferApprovalTest extends TestCase
 
         $this->assertDatabaseMissing('transfers', ['from_user_id' => $this->sender->id, 'to_user_id' => $this->receiver->id]);
     }
+
+    public function test_unaccepted_transfer_under_24_hours_does_not_lock_other_actions(): void
+    {
+        $transfer = $this->sendTransfer();
+        $transfer->forceFill(['created_at' => now()->subHours(23)])->saveQuietly();
+
+        $this->actingAs($this->receiver)->get('/')->assertOk();
+        $this->actingAs($this->receiver, 'sanctum')
+            ->getJson('/api/v1/user/me')
+            ->assertOk()
+            ->assertJsonPath('user.transfer_lock.locked', false);
+    }
+
+    public function test_overdue_pending_transfer_locks_other_actions_until_accepted_or_rejected(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+
+        $transfer = Transfer::create([
+            'transfer_number' => 'TRF-LOCK-24H',
+            'from_user_id' => $this->sender->id,
+            'to_user_id' => $estimator->id,
+            'branch_id' => $this->sender->branch_id,
+            'created_by_id' => $this->sender->id,
+            'amount' => 300,
+            'original_amount' => 300,
+            'payment_method' => 'cash',
+            'date' => now()->subDays(2)->toDateString(),
+            'status' => 'pending',
+        ]);
+        $transfer->forceFill(['created_at' => now()->subHours(25)])->saveQuietly();
+
+        // A self top-up request older than 24h does NOT lock the requester (it awaits Accounts, not them)
+        $topup = Transfer::create([
+            'transfer_number' => 'TRF-TOPUP-25H',
+            'from_user_id' => $this->receiver->id,
+            'to_user_id' => $this->receiver->id,
+            'branch_id' => $this->receiver->branch_id,
+            'created_by_id' => $this->receiver->id,
+            'amount' => 500,
+            'original_amount' => 500,
+            'payment_method' => 'cash',
+            'date' => now()->subDays(2)->toDateString(),
+            'status' => 'pending',
+        ]);
+        $topup->forceFill(['created_at' => now()->subHours(25)])->saveQuietly();
+        $this->actingAs($this->receiver)->get('/')->assertOk();
+
+        // Locked estimation user: web GETs redirect to /expenses#transfersTable; /expenses renders lock banner without New Transfer/Add Expense
+        $this->actingAs($estimator)->get('/')->assertRedirect(route('expenses.index').'#transfersTable');
+        $this->actingAs($estimator)->get('/leads')->assertRedirect(route('expenses.index').'#transfersTable');
+
+        $this->actingAs($estimator)->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="transferLockBanner"', false)
+            ->assertSee('TRF-LOCK-24H')
+            ->assertDontSee('onclick="openTransferModal()"', false)
+            ->assertDontSee('onclick="openExpenseModal()"', false);
+
+        // Mutations (web & API) return 423 Locked while overdue transfer is pending
+        $this->actingAs($estimator)->post('/expenses', [
+            'branch_id' => $estimator->branch_id,
+            'vendor_name' => 'Blocked Vendor',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'subtotal' => 50,
+        ])->assertStatus(423);
+
+        $this->actingAs($estimator)->post('/transfers', [
+            'from_user_id' => $estimator->id,
+            'to_user_id' => $this->receiver->id,
+            'amount' => 50,
+            'payment_method' => 'cash',
+        ])->assertStatus(423);
+
+        $this->actingAs($estimator, 'sanctum')
+            ->getJson('/api/v1/user/me')
+            ->assertOk()
+            ->assertJsonPath('user.transfer_lock.locked', true)
+            ->assertJsonPath('user.transfer_lock.transfer_numbers.0', 'TRF-LOCK-24H');
+
+        $this->actingAs($estimator, 'sanctum')
+            ->postJson('/api/v1/expenses', [
+                'branch_id' => $estimator->branch_id,
+                'vendor_name' => 'Blocked Mobile Vendor',
+                'date' => now()->toDateString(),
+                'type' => 'cash',
+                'category' => 'purchase',
+                'subtotal' => 50,
+            ])
+            ->assertStatus(423)
+            ->assertJsonPath('locked', true);
+
+        // Resolving the overdue transfer unlocks all actions immediately
+        $this->actingAs($estimator, 'sanctum')
+            ->postJson("/api/v1/transfers/{$transfer->id}/approve")
+            ->assertOk();
+
+        $this->actingAs($estimator)->get('/')->assertOk();
+        $this->actingAs($estimator)->get('/expenses')
+            ->assertOk()
+            ->assertDontSee('id="transferLockBanner"', false)
+            ->assertSee('onclick="openExpenseModal()"', false);
+
+        $this->actingAs($estimator, 'sanctum')
+            ->getJson('/api/v1/user/me')
+            ->assertOk()
+            ->assertJsonPath('user.transfer_lock.locked', false);
+    }
+
+    public function test_accountant_with_overdue_incoming_transfer_cannot_approve_other_items_until_resolved(): void
+    {
+        $overdueForAccountant = Transfer::create([
+            'transfer_number' => 'TRF-ACC-25H',
+            'from_user_id' => $this->sender->id,
+            'to_user_id' => $this->accountant->id,
+            'branch_id' => $this->sender->branch_id,
+            'created_by_id' => $this->sender->id,
+            'amount' => 250,
+            'original_amount' => 250,
+            'payment_method' => 'cash',
+            'date' => now()->subDays(2)->toDateString(),
+            'status' => 'pending',
+        ]);
+        $overdueForAccountant->forceFill(['created_at' => now()->subHours(25)])->saveQuietly();
+
+        $otherPending = $this->sendTransfer(100);
+        $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $otherPending))->assertRedirect();
+
+        // Accountant is locked out of verifying another transfer or approving bills until TRF-ACC-25H is resolved
+        $this->actingAs($this->accountant)
+            ->post(route('finance.transfers.verify', $otherPending), ['amount' => 100, 'confirm' => '1'])
+            ->assertStatus(423);
+
+        // Rejecting their own overdue transfer unlocks their account
+        $this->actingAs($this->accountant)
+            ->post(route('finance.transfers.reject', $overdueForAccountant), ['reason' => 'Not handed over'])
+            ->assertRedirect();
+
+        $this->actingAs($this->accountant)
+            ->post(route('finance.transfers.verify', $otherPending), ['amount' => 100, 'confirm' => '1'])
+            ->assertRedirect();
+    }
 }

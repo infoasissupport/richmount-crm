@@ -36,12 +36,12 @@ class ExpenseApiController extends Controller
 
         $expenses = (clone $baseQuery)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
-            ->when($tab === 'cash', fn($q) => $q->where('type', 'cash'))
-            ->when($tab === 'card', fn($q) => $q->where('type', 'card'))
-            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn($q) => $q->where('status', $tab))
+            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
+            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn ($q) => $q->where('status', $tab))
             ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
-                $q->where(fn($sq) => $sq->where('expense_number', 'like', $term)
+                $term = '%'.$request->search.'%';
+                $q->where(fn ($sq) => $sq->where('expense_number', 'like', $term)
                     ->orWhere('vendor_name', 'like', $term)
                     ->orWhere('bill_number', 'like', $term)
                     ->orWhere('description', 'like', $term));
@@ -51,7 +51,7 @@ class ExpenseApiController extends Controller
             ->paginate((int) $request->get('per_page', 20));
 
         $engineers = User::where('role_name', 'engineer')
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn($q) => $q->where('id', $user->id))
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch')
             ->get(['id', 'name', 'branch_id', 'cash_balance']);
 
@@ -89,12 +89,12 @@ class ExpenseApiController extends Controller
 
         $vehicles = Vehicle::active()
             ->orderBy('registration_number')
-            ->get(['id', 'name', 'registration_number']);
+            ->get(['id', 'name', 'registration_number', 'ownership']);
 
         $cards = CompanyCard::active()
             ->orderBy('card_name')
             ->get()
-            ->map(fn(CompanyCard $c) => [
+            ->map(fn (CompanyCard $c) => [
                 'id' => $c->id,
                 'card_name' => $c->card_name,
                 'last_four' => $c->last_four,
@@ -103,7 +103,7 @@ class ExpenseApiController extends Controller
 
         $recipients = User::where('role_name', 'engineer')
             ->where('is_active', true)
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn($q) => $q->where('branch_id', $user->branch_id))
+            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')
             ->get(['id', 'name', 'branch_id', 'cash_balance']);
 
@@ -219,6 +219,7 @@ class ExpenseApiController extends Controller
     {
         $validated = $request->validated();
         $validated['name'] = ($validated['name'] ?? '') ?: $validated['registration_number'];
+        $validated['ownership'] = ($validated['ownership'] ?? null) ?: 'company';
         $vehicle = Vehicle::create($validated + [
             'is_active' => $request->boolean('is_active', true),
         ]);
@@ -248,7 +249,7 @@ class ExpenseApiController extends Controller
             'is_active' => true,
         ]);
 
-        AuditService::log('created', $card, 'Added company card ' . $card->displayLabel() . '.', null, $card->toArray());
+        AuditService::log('created', $card, 'Added company card '.$card->displayLabel().'.', null, $card->toArray());
 
         return response()->json([
             'success' => true,

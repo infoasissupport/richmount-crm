@@ -41,12 +41,12 @@
         </div>
 
         <label class="field">
-            <span class="field-label">Full Name *</span>
+            <span class="field-label req">Full Name</span>
             <input type="text" name="name" id="regName" value="{{ old('name') }}" placeholder="e.g. John Doe" required autocomplete="name" autofocus>
         </label>
 
         <label class="field">
-            <span class="field-label">Email Address *</span>
+            <span class="field-label req">Email Address</span>
             <input type="email" name="email" id="regEmail" value="{{ old('email') }}" placeholder="admin@richmount.ae" required autocomplete="email">
         </label>
 
@@ -56,7 +56,7 @@
         </label>
 
         <label class="field">
-            <span class="field-label">Password *</span>
+            <span class="field-label req">Password</span>
             <span class="password-input-wrap">
                 <input type="password" name="password" id="regPassword" placeholder="Min. 6 characters" required autocomplete="new-password">
                 <button class="password-toggle" type="button" data-password-toggle="regPassword" aria-label="Show password" aria-pressed="false">
@@ -66,7 +66,7 @@
         </label>
 
         <label class="field">
-            <span class="field-label">Confirm Password *</span>
+            <span class="field-label req">Confirm Password</span>
             <span class="password-input-wrap">
                 <input type="password" name="password_confirmation" id="regPasswordConfirmation" placeholder="Re-enter password" required autocomplete="new-password">
                 <button class="password-toggle" type="button" data-password-toggle="regPasswordConfirmation" aria-label="Show password" aria-pressed="false">

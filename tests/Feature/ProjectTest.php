@@ -246,6 +246,7 @@ class ProjectTest extends TestCase
         $vehicleResponse = $this->post(route('vehicles.store'), [
             'name' => 'Site Pickup 01',
             'registration_number' => 'TEST-DXB-1001',
+            'ownership' => 'company',
             'make_model' => 'Toyota Hilux',
         ]);
 
@@ -254,7 +255,7 @@ class ProjectTest extends TestCase
 
         $this->get(route('projects.show', $project))
             ->assertOk()
-            ->assertSee('TEST-DXB-1001 · Site Pickup 01');
+            ->assertSee('TEST-DXB-1001 (Company Vehicle)');
 
         $this->from(route('projects.show', $project))
             ->post(route('expenses.store'), [
@@ -275,22 +276,54 @@ class ProjectTest extends TestCase
         ]);
     }
 
-    public function test_vehicle_can_be_added_from_fuel_expense_with_registration_number_only(): void
+    public function test_vehicle_can_be_added_from_fuel_expense_with_registration_number_and_ownership(): void
     {
         $accountant = User::where('role_name', 'accountant')->firstOrFail();
         $this->actingAs($accountant);
 
         $this->postJson(route('vehicles.store'), [
-            'registration_number' => 'DXB A 12345',
+            'registration_number' => 'DXB AA 87910',
+            'ownership' => 'non_company',
         ])->assertCreated()
-            ->assertJsonPath('vehicle.registration_number', 'DXB A 12345')
-            ->assertJsonPath('vehicle.name', 'DXB A 12345');
+            ->assertJsonPath('vehicle.registration_number', 'DXB AA 87910')
+            ->assertJsonPath('vehicle.name', 'DXB AA 87910')
+            ->assertJsonPath('vehicle.display_label', 'DXB AA 87910 (Non-Company Vehicle)');
 
         $this->assertDatabaseHas('vehicles', [
-            'registration_number' => 'DXB A 12345',
-            'name' => 'DXB A 12345',
+            'registration_number' => 'DXB AA 87910',
+            'name' => 'DXB AA 87910',
+            'ownership' => 'non_company',
             'is_active' => true,
         ]);
+    }
+
+    public function test_vehicle_ownership_must_be_chosen_on_the_web(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $this->actingAs($accountant);
+
+        $this->postJson(route('vehicles.store'), ['registration_number' => 'DXB Q 11111'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('ownership');
+
+        $this->postJson(route('vehicles.store'), ['registration_number' => 'DXB Q 11111', 'ownership' => 'rented'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('ownership');
+
+        $this->assertDatabaseMissing('vehicles', ['registration_number' => 'DXB Q 11111']);
+    }
+
+    public function test_mobile_api_vehicle_without_ownership_is_saved_as_company_vehicle(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $token = $engineer->createToken('flutter-test')->plainTextToken;
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/v1/vehicles', ['registration_number' => 'DXB M 22222'])
+            ->assertCreated()
+            ->assertJsonPath('vehicle.display_label', 'DXB M 22222 (Company Vehicle)');
+
+        $this->assertDatabaseHas('vehicles', ['registration_number' => 'DXB M 22222', 'ownership' => 'company']);
     }
 
     public function test_projects_status_tabs_filtering(): void
@@ -522,6 +555,7 @@ class ProjectTest extends TestCase
 
     public function test_record_client_po_transitions_project_to_open(): void
     {
+        Storage::fake('public');
         $accountant = User::where('role_name', 'accountant')->first();
         $this->actingAs($accountant);
 
@@ -532,6 +566,7 @@ class ProjectTest extends TestCase
             'client_po_number' => 'PO-ALDAR-9902',
             'client_po_date' => '2026-10-25',
             'client_po_amount' => $project->contract_value,
+            'po_file' => UploadedFile::fake()->createWithContent('po-aldar.pdf', '%PDF-1.4 signed po'),
         ]);
 
         $response->assertRedirect();
@@ -676,6 +711,7 @@ class ProjectTest extends TestCase
 
     public function test_superadmin_and_accountant_can_create_project_without_po_and_add_po_later(): void
     {
+        Storage::fake('public');
         $branch = Branch::firstOrFail();
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
 
@@ -725,6 +761,7 @@ class ProjectTest extends TestCase
             'client_po_number' => 'PO-ACC-9988',
             'client_po_date' => now()->toDateString(),
             'client_po_amount' => 50000,
+            'po_file' => UploadedFile::fake()->createWithContent('po-acc.pdf', '%PDF-1.4 signed po'),
         ]);
         $poRes1->assertRedirect();
 
@@ -752,12 +789,47 @@ class ProjectTest extends TestCase
             'client_po_number' => 'PO-SA-7766',
             'client_po_date' => now()->toDateString(),
             'client_po_amount' => 75000,
+            'po_file' => UploadedFile::fake()->createWithContent('po-sa.pdf', '%PDF-1.4 signed po'),
         ]);
         $poRes2->assertRedirect();
 
         $project2->refresh();
         $this->assertEquals('open', $project2->status);
         $this->assertEquals('PO-SA-7766', $project2->client_po_number);
+    }
+
+    public function test_recording_a_client_po_requires_the_amount_and_the_signed_copy(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::where('status', 'popending')->whereNull('client_po_file')->firstOrFail();
+
+        $this->actingAs($accountant)
+            ->post(route('projects.record-po', $project), [
+                'client_po_number' => 'PO-NO-COPY',
+                'client_po_date' => now()->toDateString(),
+            ])
+            ->assertSessionHasErrors(['client_po_amount', 'po_file']);
+
+        $this->assertNull($project->fresh()->client_po_number);
+    }
+
+    public function test_re_recording_a_client_po_keeps_the_stored_signed_copy(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::where('status', 'popending')->firstOrFail();
+        $project->update(['client_po_file' => 'project_po/existing.pdf']);
+
+        $this->actingAs($accountant)
+            ->post(route('projects.record-po', $project), [
+                'client_po_number' => 'PO-CORRECTED',
+                'client_po_date' => now()->toDateString(),
+                'client_po_amount' => 1200,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $project->refresh();
+        $this->assertSame('PO-CORRECTED', $project->client_po_number);
+        $this->assertSame('project_po/existing.pdf', $project->client_po_file);
     }
 
     public function test_engineer_cannot_create_project_or_record_client_po(): void
@@ -798,6 +870,7 @@ class ProjectTest extends TestCase
 
         $vehicleResponse = $this->postJson(route('vehicles.store'), [
             'registration_number' => 'DXB E 99881',
+            'ownership' => 'non_company',
         ]);
 
         $vehicleResponse->assertCreated()
@@ -817,11 +890,30 @@ class ProjectTest extends TestCase
             ])
             ->assertRedirect(route('projects.show', $project));
 
+        // fuel is charged to the vehicle only: the project sent with it is dropped
         $this->assertDatabaseHas('expenses', [
-            'project_id' => $project->id,
+            'project_id' => null,
             'vehicle_id' => $vehicleId,
             'category' => 'fuel',
+            'description' => 'Petrol fill-up by engineer',
         ]);
+    }
+
+    public function test_card_expense_requires_a_company_card(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        $this->actingAs($engineer)
+            ->post(route('expenses.store'), [
+                'category' => 'purchase',
+                'type' => 'card',
+                'subtotal' => 75,
+                'date' => now()->toDateString(),
+                'description' => 'Card expense without a card',
+            ])
+            ->assertSessionHasErrors(['company_card_id' => 'Select the company card used for this expense.']);
+
+        $this->assertDatabaseMissing('expenses', ['description' => 'Card expense without a card']);
     }
 
     public function test_user_can_add_company_card_and_submit_card_expense(): void

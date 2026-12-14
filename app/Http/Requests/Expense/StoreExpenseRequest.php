@@ -16,7 +16,8 @@ class StoreExpenseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'project_id' => ['nullable', 'exists:projects,id'],
+            // fuel is charged to its vehicle only: a project sent with it is ignored
+            'project_id' => ['exclude_if:category,'.ExpenseCategory::Fuel->value, 'nullable', 'exists:projects,id'],
             // fuel is always for a vehicle; parking goes to a project or a vehicle, never both
             'vehicle_id' => [
                 'exclude_unless:category,'.ExpenseCategory::Fuel->value.','.ExpenseCategory::Parking->value,
@@ -51,7 +52,7 @@ class StoreExpenseRequest extends FormRequest
             'job_reference' => ['nullable', 'string', 'max:100'],
             'date' => ['nullable', 'date'],
             'type' => ['required', 'in:cash,card'],
-            'company_card_id' => ['exclude_unless:type,card', 'nullable', Rule::exists('company_cards', 'id')->where('is_active', true)],
+            'company_card_id' => ['exclude_unless:type,card', 'required', Rule::exists('company_cards', 'id')->where('is_active', true)],
             'subtotal' => ['required_without:items', 'nullable', 'numeric', 'min:0.01'],
             // invoice lines; gross / VAT / amount are calculated server-side
             'items' => ['nullable', 'array', 'max:100'],
@@ -72,6 +73,7 @@ class StoreExpenseRequest extends FormRequest
     {
         return [
             'vehicle_id.required_if' => 'Select the vehicle for this fuel expense.',
+            'company_card_id.required' => 'Select the company card used for this expense.',
             'vehicle_id.required_without' => 'Select a project or a vehicle for this expense.',
             'vehicle_id.prohibits' => 'Parking is charged to a project or a vehicle, not both.',
             'wages_party.required' => 'Enter the party name for these wages.',

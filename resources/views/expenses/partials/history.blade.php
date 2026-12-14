@@ -79,7 +79,7 @@
                                 @else
                                     <span style="color: var(--muted);">General / Overhead</span>
                                 @endif
-                                <small>{{ $exp->categoryLabel() }}{{ $exp->wages_party ? ' · ' . $exp->wages_party : '' }}{{ $exp->vehicle ? ' · ' . $exp->vehicle->registration_number : '' }}</small>
+                                <small>{{ $exp->categoryLabel() }}{{ $exp->wages_party ? ' · ' . $exp->wages_party : '' }}{{ $exp->vehicle ? ' · ' . $exp->vehicle->display_label : '' }}</small>
                             </span>
                         </td>
                         <td class="x-vendor" data-label="Vendor" title="{{ $exp->description }}">

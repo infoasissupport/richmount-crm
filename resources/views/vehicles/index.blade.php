@@ -39,6 +39,15 @@
                 <input class="input" id="newVehicleRegistration" name="registration_number" required maxlength="32" placeholder="e.g. DXB A 12345">
             </div>
             <div class="field">
+                <label class="label req" for="newVehicleOwnership">Ownership</label>
+                <select class="select" id="newVehicleOwnership" name="ownership" required>
+                    <option value="">Select ownership</option>
+                    @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
+                        <option value="{{ $ownershipKey }}" @selected(old('ownership') === $ownershipKey)>{{ $ownershipLabel }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="field">
                 <label class="label" for="newVehicleModel">Make / Model</label>
                 <input class="input" id="newVehicleModel" name="make_model" maxlength="100" placeholder="e.g. Toyota Hilux">
             </div>
@@ -59,6 +68,7 @@
                     <tr>
                         <th>Vehicle Name</th>
                         <th>Registration Number</th>
+                        <th>Ownership</th>
                         <th>Make / Model</th>
                         <th>Status</th>
                         <th class="ta-c">Action</th>
@@ -67,12 +77,17 @@
                 <tbody>
                     @forelse($vehicles as $vehicle)
                         <tr>
-                            <td colspan="5">
+                            <td colspan="6">
                                 <form action="{{ route('vehicles.update', $vehicle) }}" method="POST" class="vehicle-edit-row">
                                     @csrf
                                     @method('PUT')
                                     <input class="input" name="name" aria-label="Vehicle name" required maxlength="100" value="{{ $vehicle->name }}">
                                     <input class="input" name="registration_number" aria-label="Registration number" required maxlength="32" value="{{ $vehicle->registration_number }}">
+                                    <select class="select" name="ownership" aria-label="Ownership" required>
+                                        @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
+                                            <option value="{{ $ownershipKey }}" @selected($vehicle->ownership === $ownershipKey)>{{ $ownershipLabel }}</option>
+                                        @endforeach
+                                    </select>
                                     <input class="input" name="make_model" aria-label="Make and model" maxlength="100" value="{{ $vehicle->make_model }}">
                                     <label class="check">
                                         <input type="hidden" name="is_active" value="0">
@@ -84,7 +99,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="ta-c empty">No vehicles have been added.</td></tr>
+                        <tr><td colspan="6" class="ta-c empty">No vehicles have been added.</td></tr>
                     @endforelse
                 </tbody>
             </table>

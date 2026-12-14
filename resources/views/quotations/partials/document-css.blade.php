@@ -3,12 +3,7 @@
 .qdoc { font: 12px Inter, Arial, sans-serif; color: #111; background: #fff; max-width: 820px; margin: 0 auto; padding: 24px 28px; }
 .qdoc table { width: 100%; border-collapse: collapse; margin-bottom: 0; }
 .qdoc td, .qdoc th { border: 1px solid #444; padding: 5px 6px; vertical-align: middle; }
-.qd-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1.5px solid #333; padding-bottom: 10px; }
-.qd-head img { width: 150px; height: auto; }
-.qd-co { text-align: right; line-height: 1.45; }
-.qd-co .ar { color: #941C3C; font-size: 16px; font-weight: 700; direction: rtl; }
-.qd-co .en { color: #941C3C; font-size: 14px; font-weight: 600; }
-.qd-co small { display: block; font-size: 11.5px; color: #222; }
+.qd-head img { display: block; width: 100%; height: auto; }
 .qd-title { text-align: center; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; margin: 16px 0 10px; }
 .qd-info td { font-size: 11px; width: 25%; }
 .qd-info th { background: #F2F2F2; text-align: left; font-size: 11px; }

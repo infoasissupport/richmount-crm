@@ -524,13 +524,13 @@
                     </div>
 
                     <div class="field">
-                        <label class="label" for="inPoAmount">PO Amount (AED)</label>
-                        <input class="input" id="inPoAmount" name="client_po_amount" type="number" step="0.01" min="0">
+                        <label class="label req" for="inPoAmount">PO Amount (AED)</label>
+                        <input class="input" id="inPoAmount" name="client_po_amount" type="number" step="0.01" min="0.01" required>
                     </div>
 
                     <div class="field span-2">
-                        <label class="label" for="inPoFile">Attach Client PO Document (PDF / Scan)</label>
-                        <input class="input" id="inPoFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg">
+                        <label class="label req" for="inPoFile">Attach Client PO Document (PDF / Scan)</label>
+                        <input class="input" id="inPoFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg" required>
                     </div>
                 </div>
             </div>

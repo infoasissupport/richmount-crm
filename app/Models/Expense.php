@@ -189,7 +189,7 @@ class Expense extends Model
             'category' => $this->category,
             'wages_party' => $this->wages_party,
             'vehicle_id' => $this->vehicle_id,
-            'vehicle_label' => $this->vehicle?->registration_number,
+            'vehicle_label' => $this->vehicle?->display_label,
             'project_id' => $this->project_id,
             'project_label' => $this->project ? $this->project->project_number.' · '.$this->project->name : null,
             'type' => $this->type,
@@ -232,7 +232,7 @@ class Expense extends Model
             ['Expense Type', $this->category ? $this->categoryLabel() : null],
             ['Wages Party', $this->wages_party],
             ['Project', $this->project ? $this->project->project_number.' · '.$this->project->name : null],
-            ['Vehicle', $this->vehicle?->registration_number],
+            ['Vehicle', $this->vehicle?->display_label],
             ['Payment', $this->type === 'card' ? 'Company Card'.($this->companyCard ? ' · '.$this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],
             ['Approved By', $this->approvedBy ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '') : null],
         ], fn ($row) => filled($row[1]));

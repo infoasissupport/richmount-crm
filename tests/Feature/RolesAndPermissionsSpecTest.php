@@ -9,6 +9,8 @@ use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class RolesAndPermissionsSpecTest extends TestCase
@@ -16,10 +18,15 @@ class RolesAndPermissionsSpecTest extends TestCase
     use RefreshDatabase;
 
     protected User $superAdmin;
+
     protected User $estimationUser;
+
     protected User $engineer;
+
     protected User $accountant;
+
     protected Branch $branch1;
+
     protected Branch $branch2;
 
     protected function setUp(): void
@@ -100,7 +107,7 @@ class RolesAndPermissionsSpecTest extends TestCase
 
         // Cannot view or access lead in another branch
         $otherLead = Lead::create([
-            'lead_number' => 'LD-' . date('Y') . '-9999',
+            'lead_number' => 'LD-'.date('Y').'-9999',
             'lead_date' => now()->toDateString(),
             'customer_name' => 'Branch 2 Customer',
             'company_name' => 'Branch 2 Corp',
@@ -131,7 +138,7 @@ class RolesAndPermissionsSpecTest extends TestCase
 
         // Cannot manage or view quote in another branch
         $otherQuote = Quotation::create([
-            'quote_number' => 'RM-QT-' . date('Y') . '-9999',
+            'quote_number' => 'RM-QT-'.date('Y').'-9999',
             'lead_id' => $otherLead->id,
             'branch_id' => $this->branch2->id,
             'prepared_by_id' => $this->superAdmin->id,
@@ -176,7 +183,7 @@ class RolesAndPermissionsSpecTest extends TestCase
         $this->get("/leads/{$assignedLead->id}")->assertOk();
 
         $unassignedLead = Lead::create([
-            'lead_number' => 'LD-' . date('Y') . '-8888',
+            'lead_number' => 'LD-'.date('Y').'-8888',
             'lead_date' => now()->toDateString(),
             'customer_name' => 'Unassigned Client',
             'company_name' => 'Unassigned Co',
@@ -273,9 +280,12 @@ class RolesAndPermissionsSpecTest extends TestCase
             'contract_value' => 50000.00,
             'start_date' => now()->toDateString(),
         ]);
+        Storage::fake('public');
         $this->post("/projects/{$project->id}/po", [
             'client_po_number' => 'PO-TEST-1234',
             'client_po_date' => now()->toDateString(),
+            'client_po_amount' => 5000,
+            'po_file' => UploadedFile::fake()->createWithContent('po-test.pdf', '%PDF-1.4 signed po'),
             'notes' => 'Client PO received by accountant',
         ])->assertRedirect();
         $this->assertEquals('open', $project->fresh()->status);

@@ -255,6 +255,15 @@ class Expense extends Model
 
         return [
             'expense_number' => $this->expense_number,
+            // popup header: type, date and branch next to the total; the approval line at the bottom
+            'summary' => [
+                'category' => $this->category ? $this->categoryLabel() : 'Expense',
+                'date' => $this->date?->format('d M Y'),
+                'branch' => $this->branch?->name,
+                'approval' => $this->approvedBy
+                    ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '')
+                    : null,
+            ],
             'status' => ucfirst($this->status),
             'status_tone' => $this->statusTone(),
             'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,

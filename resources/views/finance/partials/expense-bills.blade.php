@@ -262,33 +262,25 @@
         </div>
     </section>
 
-{{-- Reject Expense Modal --}}
-<div class="modal-backdrop" id="rejectExpenseModal" style="display:none;" onclick="if(event.target === this) closeRejectExpenseModal()">
-    <div class="modal modal-md">
-        <header class="modal-head">
-            <h2>Reject Expense</h2>
-            <button class="btn btn-ghost icon-only" type="button" onclick="closeRejectExpenseModal()">
-                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-            </button>
-        </header>
+{{-- Reject Expense popup: same look as the app confirm popups, with the reason box --}}
+<div class="modal-wrap confirm-wrap" id="rejectExpenseModal" style="display: none;" onclick="if(event.target === this) closeRejectExpenseModal()">
+    <div class="modal confirm-modal reject-modal" role="dialog" aria-modal="true" aria-labelledby="rejectExpenseTitle">
+        <span class="confirm-icon tone-danger" aria-hidden="true">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+        </span>
+        <h3 id="rejectExpenseTitle">Reject Expense?</h3>
+        <p>Expense <strong id="rejectExpenseNumber"></strong> will be rejected. The reason is logged and shown to the engineer.</p>
 
         <form id="rejectExpenseForm" method="POST" action="">
             @csrf
-            <div class="modal-body">
-                <p style="font-size: 13px; color: var(--text); margin-bottom: 12px;">
-                    Please state the reason for rejecting expense <strong id="rejectExpenseNumber"></strong>. This reason will be logged and visible to the engineer.
-                </p>
-
-                <div class="form-row">
-                    <label class="form-label required" for="expRejectReason">Rejection Reason</label>
-                    <textarea class="textarea" id="expRejectReason" name="reason" rows="3" required placeholder="e.g. Receipt unreadable, missing tax invoice number, or wrong project code."></textarea>
-                </div>
+            <div class="field">
+                <label class="label req" for="expRejectReason">Rejection Reason</label>
+                <textarea class="textarea" id="expRejectReason" name="reason" rows="3" required placeholder="e.g. Receipt unreadable, missing tax invoice number, or wrong project code."></textarea>
             </div>
-
-            <footer class="modal-foot">
+            <div class="confirm-actions">
                 <button class="btn btn-ghost" type="button" onclick="closeRejectExpenseModal()">Cancel</button>
-                <button class="btn btn-danger" type="submit">Confirm Rejection</button>
-            </footer>
+                <button class="btn btn-danger" type="submit">Reject Expense</button>
+            </div>
         </form>
     </div>
 </div>
@@ -324,7 +316,8 @@
         document.getElementById('rejectExpenseNumber').innerText = expense.expense_number;
         document.getElementById('rejectExpenseForm').action = '/finance/expenses/' + expense.id + '/reject';
         document.getElementById('expRejectReason').value = '';
-        document.getElementById('rejectExpenseModal').style.display = 'flex';
+        document.getElementById('rejectExpenseModal').style.display = 'grid';
+        document.getElementById('expRejectReason').focus();
     }
 
     function closeRejectExpenseModal() {

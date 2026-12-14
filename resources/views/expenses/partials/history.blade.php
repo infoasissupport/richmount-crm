@@ -203,12 +203,31 @@
 
         const body = document.getElementById('expenseViewSections');
         body.replaceChildren();
+        const summary = data.summary || {};
+
+        // header strip: expense type, date · branch | total (incl. VAT)
+        const hero = el('div', 'xv-hero');
+        const heroMain = el('div', 'xv-hero-main');
+        heroMain.appendChild(el('span', 'xv-eyebrow', 'Expense Type'));
+        heroMain.appendChild(el('strong', 'xv-type', summary.category || 'Expense'));
+        heroMain.appendChild(el('span', 'xv-meta', [summary.date, summary.branch].filter(Boolean).join(' · ')));
+        const heroTotal = el('div', 'xv-hero-total');
+        heroTotal.appendChild(el('span', 'xv-eyebrow', 'Total'));
+        heroTotal.appendChild(el('strong', 'xv-amount', data.totals.total));
+        heroTotal.appendChild(el('span', 'xv-meta', 'incl. ' + data.totals.vat_label + ' ' + data.totals.vat));
+        hero.append(heroMain, heroTotal);
+        body.appendChild(hero);
+
+        // detail boxes (rows already shown in the header are left out)
+        const shownAbove = ['Expense Type', 'Date', 'Branch', 'Approved By'];
         Object.entries(data.sections || {}).forEach(([title, rows]) => {
-            const section = el('div', 'exp-view-sec');
-            section.appendChild(el('div', 'form-sec', title));
-            const grid = el('dl', 'exp-view-grid');
+            rows = rows.filter(([label]) => !shownAbove.includes(label));
+            if (!rows.length) return;
+            const section = el('section', 'xv-box');
+            section.appendChild(el('h4', 'xv-box-title', title === 'Expense' ? 'Details' : title));
+            const grid = el('dl', 'xv-grid');
             rows.forEach(([label, value]) => {
-                const item = el('div', 'exp-view-item');
+                const item = el('div', 'xv-item' + (label === 'Vendor Address' ? ' wide' : ''));
                 item.appendChild(el('dt', null, label));
                 item.appendChild(el('dd', null, value));
                 grid.appendChild(item);
@@ -218,8 +237,8 @@
         });
 
         if (data.items && data.items.length) {
-            const section = el('div', 'exp-view-sec');
-            section.appendChild(el('div', 'form-sec', 'Line Items'));
+            const section = el('section', 'xv-box');
+            section.appendChild(el('h4', 'xv-box-title', 'Line Items'));
             const wrap = el('div', 'exp-view-items');
             const table = el('table', 'table');
             const head = el('tr');
@@ -237,20 +256,28 @@
             body.appendChild(section);
         }
 
-        const totals = el('div', 'exp-view-totals');
+        // amount: subtotal | VAT | total
+        const amounts = el('div', 'xv-amounts');
         [['Subtotal', data.totals.subtotal], [data.totals.vat_label, data.totals.vat], ['Total', data.totals.total]].forEach(([label, value], i) => {
-            const line = el('div', i === 2 ? 'grand' : null);
-            line.appendChild(el('span', null, label));
-            line.appendChild(el('b', null, value));
-            totals.appendChild(line);
+            const cell = el('div', 'xv-amount-cell' + (i === 2 ? ' grand' : ''));
+            cell.appendChild(el('span', null, label));
+            cell.appendChild(el('b', null, value));
+            amounts.appendChild(cell);
         });
-        body.appendChild(totals);
+        body.appendChild(amounts);
 
         if (data.description) {
-            const section = el('div', 'exp-view-sec');
-            section.appendChild(el('div', 'form-sec', 'Notes'));
+            const section = el('section', 'xv-box');
+            section.appendChild(el('h4', 'xv-box-title', 'Notes'));
             section.appendChild(el('p', 'exp-view-note', data.description));
             body.appendChild(section);
+        }
+
+        if (summary.approval) {
+            const approved = el('div', 'xv-approval');
+            approved.innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>';
+            approved.appendChild(el('span', null, 'Approved by ' + summary.approval));
+            body.appendChild(approved);
         }
 
         const attach = document.getElementById('expenseViewAttachment');

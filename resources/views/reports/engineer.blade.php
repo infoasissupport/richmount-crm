@@ -62,8 +62,26 @@
         </section>
 
         <section class="card" id="pendingQuote">
-            <header class="card-head">
+            <header class="card-head recent-head">
                 <h2>Leads Pending to Quote ({{ $pendingToQuote->total() }})</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ url()->current() }}#pendingQuote" class="recent-filters table-filters">
+                        @include('reports.partials.keep-query', ['except' => ['quote_search', 'quote_status', 'quote_page']])
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="quote_search" placeholder="Search by lead no, client, project..." aria-label="Search leads pending to quote" value="{{ request('quote_search') }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                            <select name="quote_status" aria-label="Filter leads by status" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                @foreach($quoteStatuses as $leadStatus)
+                                    <option value="{{ $leadStatus }}" @selected(request('quote_status') === $leadStatus)>{{ (new \App\Models\Lead(['status' => $leadStatus]))->statusLabel() }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </form>
+                </div>
             </header>
             <div class="table-wrap page">
                 <table class="table eng-report-table">
@@ -86,7 +104,7 @@
                                 <td><span class="pill pill-{{ $lead->statusTone() }}"><i></i>{{ $lead->statusLabel() }}</span></td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="ta-c empty">Every assigned lead has a quotation.</td></tr>
+                            <tr><td colspan="5" class="ta-c empty">{{ request()->filled('quote_search') || request()->filled('quote_status') ? 'No leads match your search.' : 'Every assigned lead has a quotation.' }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -97,8 +115,25 @@
         </section>
 
         <section class="card" id="pendingTransfers">
-            <header class="card-head">
+            <header class="card-head recent-head">
                 <h2>Transfers Pending ({{ $pendingTransfers->total() }})</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ url()->current() }}#pendingTransfers" class="recent-filters table-filters">
+                        @include('reports.partials.keep-query', ['except' => ['transfer_search', 'transfer_status', 'transfer_page']])
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="transfer_search" placeholder="Search by transfer no, sender, receiver..." aria-label="Search pending transfers" value="{{ request('transfer_search') }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                            <select name="transfer_status" aria-label="Filter transfers by status" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                <option value="pending" @selected(request('transfer_status') === 'pending')>Pending Receiver Approval</option>
+                                <option value="{{ \App\Models\Transfer::STATUS_RECEIVER_APPROVED }}" @selected(request('transfer_status') === \App\Models\Transfer::STATUS_RECEIVER_APPROVED)>Pending Accountant Verification</option>
+                            </select>
+                        </span>
+                    </form>
+                </div>
             </header>
             <div class="table-wrap page">
                 <table class="table eng-report-table">
@@ -123,7 +158,7 @@
                                 <td><span class="pill pill-{{ $transfer->statusTone() }}">{{ $transfer->statusLabel() }}</span></td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="ta-c empty">No transfers waiting.</td></tr>
+                            <tr><td colspan="6" class="ta-c empty">{{ request()->filled('transfer_search') || request()->filled('transfer_status') ? 'No transfers match your search.' : 'No transfers waiting.' }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -134,11 +169,29 @@
         </section>
 
         <section class="card" id="rejectedExpenses">
-            <header class="card-head">
+            <header class="card-head recent-head">
                 <h2>Rejected Expenses - Pending to Resubmit ({{ $rejectedExpenses->total() }})</h2>
-                @if($rejectedExpenses->total() > 0)
-                    <a class="btn btn-ghost btn-sm" href="{{ route('expenses.index', ['tab' => 'rejected']) }}">Open in Expenses</a>
-                @endif
+                <div class="head-actions">
+                    <form method="GET" action="{{ url()->current() }}#rejectedExpenses" class="recent-filters table-filters">
+                        @include('reports.partials.keep-query', ['except' => ['rejected_search', 'rejected_category', 'rejected_page']])
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="rejected_search" placeholder="Search by expense no, vendor, project..." aria-label="Search rejected expenses" value="{{ request('rejected_search') }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                            <select name="rejected_category" aria-label="Filter rejected expenses by category" onchange="this.form.submit()">
+                                <option value="">All Categories</option>
+                                @foreach(\App\Support\ExpenseCategory::options() as $categoryKey => $categoryLabel)
+                                    <option value="{{ $categoryKey }}" @selected(request('rejected_category') === $categoryKey)>{{ $categoryLabel }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </form>
+                    @if($rejectedExpenses->total() > 0)
+                        <a class="btn btn-ghost btn-sm" href="{{ route('expenses.index', ['tab' => 'rejected']) }}">Open in Expenses</a>
+                    @endif
+                </div>
             </header>
             <div class="table-wrap page">
                 <table class="table eng-report-table">
@@ -163,7 +216,7 @@
                                 <td>{{ $expense->rejection_reason ?: '—' }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="ta-c empty">No rejected expenses.</td></tr>
+                            <tr><td colspan="6" class="ta-c empty">{{ request()->filled('rejected_search') || request()->filled('rejected_category') ? 'No rejected expenses match your search.' : 'No rejected expenses.' }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -292,9 +345,26 @@
             </div>
         </section>
 
-        <section class="card">
-            <header class="card-head">
+        <section class="card" id="recordedBills">
+            <header class="card-head recent-head">
                 <h2>Recorded Bills ({{ $expenses->total() }})</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ url()->current() }}#recordedBills" class="recent-filters table-filters">
+                        @include('reports.partials.keep-query', ['except' => ['bill_search', 'bill_status', 'spend_page']])
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="bill_search" placeholder="Search by expense no, vendor, project..." aria-label="Search recorded bills" value="{{ request('bill_search') }}" onchange="this.form.submit()">
+                        </label>
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                            <select name="bill_status" aria-label="Filter bills by status" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                <option value="pending" @selected(request('bill_status') === 'pending')>Pending</option>
+                                <option value="approved" @selected(request('bill_status') === 'approved')>Approved</option>
+                            </select>
+                        </span>
+                    </form>
+                </div>
             </header>
             <div class="table-wrap page">
                 <table class="table eng-report-table" id="engSpendBills">
@@ -323,7 +393,7 @@
                                 <td><span class="pill pill-{{ $expense->statusTone() }}"><i></i>{{ ucfirst($expense->status) }}</span></td>
                             </tr>
                         @empty
-                            <tr><td colspan="8" class="ta-c empty">No spend recorded yet.</td></tr>
+                            <tr><td colspan="8" class="ta-c empty">{{ request()->filled('bill_search') || request()->filled('bill_status') ? 'No bills match your search.' : 'No spend recorded yet.' }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>

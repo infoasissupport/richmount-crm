@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/style.css') }}?v={{ @filemtime(public_path('css/style.css')) }}">
     <style>
         /* no top bar here, so the page fills the frame */
         :root { --topbar-h: 0px; }
@@ -29,8 +29,8 @@
 
     @include('partials.toasts')
 
-    <script src="{{ asset('js/icons.js') }}"></script>
-    <script src="{{ asset('js/file-drop.js') }}"></script>
+    <script src="{{ asset('js/icons.js') }}?v={{ @filemtime(public_path('js/icons.js')) }}"></script>
+    <script src="{{ asset('js/file-drop.js') }}?v={{ @filemtime(public_path('js/file-drop.js')) }}"></script>
     <script>
         window.csrfToken = '{{ csrf_token() }}';
     </script>

@@ -257,4 +257,50 @@ class ReportTest extends TestCase
         $response->assertSee('income_page=2', false);
         $response->assertSee('expense_page=2', false);
     }
+
+    public function test_profitability_report_filters_projects_by_search_branch_and_status(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        [$dubai, $otherBranch] = Branch::orderBy('id')->take(2)->get()->all();
+        $project = fn (string $number, Branch $branch, string $status) => Project::create([
+            'project_number' => $number,
+            'name' => $number.' works',
+            'branch_id' => $branch->id,
+            'client_name' => 'Filter Client',
+            'contract_value' => 1000,
+            'status' => $status,
+        ]);
+        $project('PRJ-FILTER-OPEN', $dubai, 'open');
+        $project('PRJ-FILTER-CLOSED', $dubai, 'closed');
+        $project('PRJ-FILTER-ELSEWHERE', $otherBranch, 'open');
+
+        $this->actingAs($accountant)
+            ->get(route('reports.index', ['search' => 'PRJ-FILTER', 'branch_id' => $dubai->id, 'status' => 'open']))
+            ->assertOk()
+            ->assertSee('PRJ-FILTER-OPEN')
+            ->assertDontSee('PRJ-FILTER-CLOSED')
+            ->assertDontSee('PRJ-FILTER-ELSEWHERE');
+
+        $this->get(route('reports.index', ['search' => 'FILTER-CLOSED']))
+            ->assertOk()
+            ->assertSee('PRJ-FILTER-CLOSED')
+            ->assertDontSee('PRJ-FILTER-OPEN');
+    }
+
+    public function test_engineer_cash_ledgers_filter_by_search_and_branch(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        [$found, $other] = User::where('role_name', 'engineer')->orderBy('id')->take(2)->get()->all();
+
+        $this->actingAs($accountant)
+            ->get(route('reports.index', ['type' => 'cash', 'search' => $found->email]))
+            ->assertOk()
+            ->assertSee($found->email)
+            ->assertDontSee($other->email);
+
+        $this->get(route('reports.index', ['type' => 'cash', 'branch_id' => $other->branch_id]))
+            ->assertOk()
+            ->assertViewHas('data', fn ($ledgers) => $ledgers->isNotEmpty()
+                && $ledgers->every(fn (array $ledger) => $ledger['engineer']->branch_id === $other->branch_id));
+    }
 }

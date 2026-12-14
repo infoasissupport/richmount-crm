@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\Vendor;
 use App\Services\AuditService;
 use App\Services\ExpenseService;
 use App\Services\ProjectService;
@@ -273,6 +274,10 @@ class ProjectController extends Controller
             ->paginate(10, ['*'], 'project_invoices_page');
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
         $vendors = $this->expenseService->vendorOptionsFor($request->user());
+        // vendor list for the Create Vendor PO popup
+        $poVendors = $request->user()->can('projects.edit')
+            ? Vendor::orderBy('name')->get(['id', 'name', 'trn'])
+            : collect();
 
         return view('projects.show', compact(
             'project',
@@ -282,6 +287,7 @@ class ProjectController extends Controller
             'projectInvoices',
             'vehicles',
             'vendors',
+            'poVendors',
             'expenseSearch',
             'expenseStatus'
         ));

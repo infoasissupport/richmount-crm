@@ -1194,7 +1194,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="vendorPoTitle">Create Vendor Purchase Order</h3>
-                <p>Issue material/subcontractor order for {{ $project->project_number }}</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeVendorPoModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -1206,13 +1205,27 @@
             <div class="modal-body">
                 <div class="form-grid">
                     <div class="field">
-                        <label class="label req" for="vName">Vendor / Supplier Name</label>
-                        <input class="input" id="vName" name="vendor_name" type="text" required placeholder="e.g. Saint-Gobain Gyproc Middle East">
+                        <label class="label req" for="vVendorPick">Vendor / Supplier Name</label>
+                        <select class="select" id="vVendorPick" name="vendor_id" required onchange="syncPoVendorPick()">
+                            <option value="">Select vendor</option>
+                            @foreach($poVendors as $poVendor)
+                                <option value="{{ $poVendor->id }}" data-trn="{{ $poVendor->trn }}" @selected((string) old('vendor_id') === (string) $poVendor->id)>{{ $poVendor->name }}</option>
+                            @endforeach
+                            <option value="new" @selected(old('create_vendor'))>+ Add new vendor</option>
+                        </select>
+                        <input type="hidden" name="create_vendor" id="vCreateVendor" value="{{ old('create_vendor') ? 1 : 0 }}">
                     </div>
 
                     <div class="field">
                         <label class="label" for="vTrn">Vendor TRN</label>
-                        <input class="input" id="vTrn" name="vendor_trn" type="text" placeholder="100 ...">
+                        <input class="input" id="vTrn" name="vendor_trn" type="text" placeholder="100 ..." value="{{ old('vendor_trn') }}">
+                    </div>
+
+                    {{-- shown for "+ Add new vendor": the vendor is added to the vendor list when the PO is saved --}}
+                    <div class="field span-2" id="vNewVendorField" hidden>
+                        <label class="label req" for="vName">New Vendor Name</label>
+                        <input class="input" id="vName" name="vendor_name" type="text" maxlength="150" placeholder="e.g. Saint-Gobain Gyproc Middle East" value="{{ old('vendor_name') }}" disabled>
+                        <span class="hint">The vendor is added to the vendor list when the PO is created.</span>
                     </div>
 
                     <div class="field">
@@ -1225,11 +1238,6 @@
                         <input class="input" id="vDelivery" name="delivery_date" type="date">
                     </div>
 
-                    <div class="field span-2">
-                        <label class="label req" for="itDesc">Item Description</label>
-                        <input class="input" id="itDesc" name="items[0][description]" type="text" required placeholder="Supply of gypsum acoustic panels 1200x600mm">
-                    </div>
-
                     <div class="field">
                         <label class="label req" for="itQty">Quantity</label>
                         <input class="input" id="itQty" name="items[0][quantity]" type="number" step="0.01" min="1" required value="100">
@@ -1238,6 +1246,11 @@
                     <div class="field">
                         <label class="label req" for="itPrice">Unit Price (AED)</label>
                         <input class="input" id="itPrice" name="items[0][unit_price]" type="number" step="0.01" min="0" required value="50">
+                    </div>
+
+                    <div class="field span-2">
+                        <label class="label req" for="itDesc">Item Description</label>
+                        <textarea class="textarea" id="itDesc" name="items[0][description]" rows="3" required placeholder="Supply of gypsum acoustic panels 1200x600mm"></textarea>
                     </div>
                 </div>
             </div>
@@ -1494,6 +1507,35 @@
     function closeInvoiceModal() {
         setProjectModalOpen('invoiceModal', false);
     }
+
+    // Vendor PO: a vendor from the list fills in its TRN (locked); "+ Add new vendor" asks for the name and TRN
+    function syncPoVendorPick() {
+        var pick = document.getElementById('vVendorPick');
+        var trn = document.getElementById('vTrn');
+        var nameField = document.getElementById('vNewVendorField');
+        var name = document.getElementById('vName');
+        var isNew = pick.value === 'new';
+        var picked = pick.value && !isNew ? pick.options[pick.selectedIndex] : null;
+
+        document.getElementById('vCreateVendor').value = isNew ? '1' : '0';
+        pick.name = isNew ? '' : 'vendor_id';
+        nameField.hidden = !isNew;
+        name.disabled = !isNew;
+        name.required = isNew;
+
+        trn.readOnly = !!picked;
+        trn.classList.toggle('is-locked', !!picked);
+        if (picked) {
+            trn.value = picked.dataset.trn || '';
+        } else if (trn.dataset.fromList === '1') {
+            trn.value = '';
+        }
+        trn.dataset.fromList = picked ? '1' : '0';
+        if (isNew) name.focus();
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+        if (document.getElementById('vVendorPick')) syncPoVendorPick();
+    });
 
     function openVendorPoModal() {
         setProjectModalOpen('vendorPoModal', true);

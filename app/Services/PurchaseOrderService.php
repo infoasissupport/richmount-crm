@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Project;
 use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Models\Vendor;
 use Illuminate\Support\Facades\DB;
 
 class PurchaseOrderService
@@ -12,6 +13,7 @@ class PurchaseOrderService
     public function createPo(Project $project, array $data, User $author): PurchaseOrder
     {
         $po = DB::transaction(function () use ($project, $data, $author) {
+            $data = array_merge($data, $this->vendorFields($data, $author));
             $po = PurchaseOrder::create([
                 'po_number' => PurchaseOrder::nextPoNumber(),
                 'project_id' => $project->id,
@@ -29,7 +31,7 @@ class PurchaseOrderService
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            if (!empty($data['items']) && is_array($data['items'])) {
+            if (! empty($data['items']) && is_array($data['items'])) {
                 foreach ($data['items'] as $index => $item) {
                     $qty = (float) ($item['quantity'] ?? 1);
                     $price = (float) ($item['unit_price'] ?? 0);
@@ -62,5 +64,33 @@ class PurchaseOrderService
         }
 
         return $po;
+    }
+
+    /**
+     * The PO's vendor name and TRN: copied from the vendor picked in the vendor list, or from a vendor
+     * added to the list now (create_vendor). Without either, the typed values are kept as they are.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{vendor_name?: string, vendor_trn?: string|null}
+     */
+    private function vendorFields(array $data, User $author): array
+    {
+        if (! empty($data['vendor_id'])) {
+            $vendor = Vendor::findOrFail($data['vendor_id']);
+
+            return ['vendor_name' => $vendor->name, 'vendor_trn' => $vendor->trn];
+        }
+
+        if (! empty($data['create_vendor'])) {
+            $vendor = Vendor::create([
+                'name' => trim($data['vendor_name']),
+                'trn' => filled($data['vendor_trn'] ?? null) ? trim($data['vendor_trn']) : null,
+                'created_by_id' => $author->id,
+            ]);
+
+            return ['vendor_name' => $vendor->name, 'vendor_trn' => $vendor->trn];
+        }
+
+        return [];
     }
 }

@@ -136,6 +136,6 @@ class QuotationPolicy
             return $user->canAccessBranch($quote->branch_id);
         }
 
-        return true;
+        return $user->isSuperAdmin();
     }
 }

@@ -121,7 +121,9 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
         .toList();
 
     final canEdit = widget.auth.can('quotes.edit') && (status == 'draft' || status == 'rejected');
-    final canReopen = widget.auth.can('quotes.edit') && (status == 'approved' || status == 'sent');
+    final canReopen = widget.auth.role != 'engineer' &&
+        widget.auth.can('quotes.edit') &&
+        (status == 'approved' || status == 'sent');
     final canSubmit = widget.auth.can('quotes.submit') && (status == 'draft' || status == 'rejected');
     final canSend = widget.auth.can('quotes.send') && status == 'approved';
     final canAward = widget.auth.can('quotes.award') && status == 'sent';

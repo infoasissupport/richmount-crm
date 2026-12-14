@@ -1008,4 +1008,105 @@ class QuotationTest extends TestCase
             ->assertOk()
             ->assertSee($engineerDraft->quote_number);
     }
+
+    public function test_project_engineer_cannot_edit_or_reopen_sent_or_approved_quotations(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $estimator->update(['branch_id' => $engineer->branch_id, 'all_branches' => false]);
+
+        $lead = Lead::where('branch_id', $engineer->branch_id)->firstOrFail();
+        $lead->update(['assigned_engineer_id' => $engineer->id]);
+
+        $draftQuote = Quotation::create([
+            'quote_number' => 'QT-ENG-DRAFT-901',
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'prepared_by_id' => $engineer->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'draft',
+            'subtotal' => 500,
+            'vat_amount' => 25,
+            'grand_total' => 525,
+        ]);
+
+        $sentQuote = Quotation::create([
+            'quote_number' => 'QT-ENG-SENT-902',
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'prepared_by_id' => $engineer->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'sent',
+            'subtotal' => 1000,
+            'vat_amount' => 50,
+            'grand_total' => 1050,
+        ]);
+
+        $approvedQuote = Quotation::create([
+            'quote_number' => 'QT-ENG-APPR-903',
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'prepared_by_id' => $engineer->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'approved',
+            'subtotal' => 1500,
+            'vat_amount' => 75,
+            'grand_total' => 1575,
+        ]);
+
+        $this->actingAs($engineer);
+
+        // /quotations hides Edit icon on sent & approved quotes, keeps it on engineer's own draft
+        $this->get('/quotations')
+            ->assertOk()
+            ->assertSee($draftQuote->quote_number)
+            ->assertSee("aria-label=\"Edit {$draftQuote->quote_number}\"", false)
+            ->assertSee($sentQuote->quote_number)
+            ->assertDontSee("aria-label=\"Edit {$sentQuote->quote_number}\"", false)
+            ->assertSee($approvedQuote->quote_number)
+            ->assertDontSee("aria-label=\"Edit {$approvedQuote->quote_number}\"", false);
+
+        // Builder hides Edit/reopen controls & modal on sent and approved quotes for engineer
+        $this->get("/quotations/builder?id={$sentQuote->id}")
+            ->assertOk()
+            ->assertDontSee('onclick="openReopenModal()"', false)
+            ->assertDontSee('id="reopenModal"', false);
+
+        $this->get("/quotations/builder?id={$approvedQuote->id}")
+            ->assertOk()
+            ->assertDontSee('onclick="openReopenModal()"', false)
+            ->assertDontSee('id="reopenModal"', false);
+
+        // Engineer receives 403 when attempting to reopen or update sent/approved quotes
+        $this->post("/quotations/{$sentQuote->id}/reopen", ['reason' => 'Should fail'])
+            ->assertForbidden();
+        $this->post("/quotations/{$approvedQuote->id}/reopen", ['reason' => 'Should fail'])
+            ->assertForbidden();
+        $this->put(route('quotations.update', $sentQuote), [
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [['description' => 'Tamper', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 1]],
+        ])->assertForbidden();
+
+        // Estimation user in branch can still see Edit/reopen button and reopen sent quote
+        $this->actingAs($estimator);
+        $this->get("/quotations/builder?id={$sentQuote->id}")
+            ->assertOk()
+            ->assertSee('onclick="openReopenModal()"', false)
+            ->assertSee('id="reopenModal"', false);
+        $this->post("/quotations/{$sentQuote->id}/reopen", ['reason' => 'Revision requested by client'])
+            ->assertRedirect();
+        $revised = Quotation::where('quote_number', 'like', "{$sentQuote->quote_number}_R%")->firstOrFail();
+        $this->assertSame('draft', $revised->status);
+
+        $this->post("/quotations/{$approvedQuote->id}/reopen", ['reason' => 'Adjust approved totals'])
+            ->assertRedirect("/quotations/builder?id={$approvedQuote->id}");
+        $this->assertSame('draft', $approvedQuote->fresh()->status);
+    }
 }

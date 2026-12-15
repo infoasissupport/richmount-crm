@@ -6,6 +6,8 @@ use App\Models\Branch;
 use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class LeadTest extends TestCase
@@ -40,6 +42,19 @@ class LeadTest extends TestCase
         $response->assertSee('id="leadModal"', false);
     }
 
+    public function test_lead_form_shows_who_recorded_the_lead(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->first();
+        $estimator = User::where('role_name', 'estimation')->first();
+        $lead = Lead::first();
+        $lead->update(['created_by_id' => $estimator->id]);
+
+        $this->actingAs($superAdmin)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('Recorded By')
+            ->assertSee('"recorded_by":'.json_encode($estimator->name), false);
+    }
+
     public function test_engineer_only_sees_assigned_active_leads(): void
     {
         $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
@@ -68,7 +83,7 @@ class LeadTest extends TestCase
 
         // Verify Ali can see it initially
         $this->actingAs($aliKhan);
-        $response = $this->get('/leads/' . $lead->id);
+        $response = $this->get('/leads/'.$lead->id);
         $response->assertStatus(200);
 
         // Mark lead stage as 'sent' and status as 'Closed'
@@ -78,7 +93,7 @@ class LeadTest extends TestCase
         ]);
 
         // Engineer should now get 403 Forbidden or not find it in scope
-        $response2 = $this->get('/leads/' . $lead->id);
+        $response2 = $this->get('/leads/'.$lead->id);
         $response2->assertStatus(403);
 
         // Should not be in the leads list
@@ -106,7 +121,7 @@ class LeadTest extends TestCase
         $this->assertNotSame('Changed by engineer', $lead->fresh()->subject);
     }
 
-    public function test_linked_quotations_card_is_hidden_from_engineers_and_super_admins(): void
+    public function test_lead_detail_shows_the_timeline_without_a_linked_quotations_card(): void
     {
         $aliKhan = User::where('email', 'ali.khan@richmount.ae')->first();
         $lead = Lead::where('assigned_engineer_id', $aliKhan->id)->where('stage', 'draft')->first();
@@ -126,7 +141,8 @@ class LeadTest extends TestCase
         $estimator = User::where('role_name', 'estimation')->first();
         $this->actingAs($estimator)->get(route('leads.show', $lead))
             ->assertOk()
-            ->assertSee('id="linkedQuotes"', false);
+            ->assertSee('Activity Timeline')
+            ->assertDontSee('id="linkedQuotes"', false);
     }
 
     public function test_can_create_new_lead_with_auto_generated_number(): void
@@ -183,14 +199,14 @@ class LeadTest extends TestCase
         foreach (['xylophone', 'Trade Show', 'Zebulon'] as $term) {
             $this->assertSame([$target->id], Lead::search($term)->pluck('id')->all(), "search: {$term}");
 
-            $this->get('/leads?search=' . urlencode($term))
+            $this->get('/leads?search='.urlencode($term))
                 ->assertOk()
                 ->assertSee($target->lead_number)
                 ->assertDontSee($other->lead_number);
 
             $this->get(route('dashboard', ['period' => 'all', 'search' => $term]))
                 ->assertOk()
-                ->assertViewHas('recentLeads', fn($leads) => $leads->pluck('id')->all() === [$target->id]);
+                ->assertViewHas('recentLeads', fn ($leads) => $leads->pluck('id')->all() === [$target->id]);
         }
     }
 
@@ -215,7 +231,7 @@ class LeadTest extends TestCase
 
         $lead = Lead::first();
 
-        $response = $this->put('/leads/' . $lead->id, [
+        $response = $this->put('/leads/'.$lead->id, [
             'company_name' => $lead->company_name,
             'customer_name' => $lead->customer_name,
             'contact_person' => $lead->contact_person,
@@ -252,10 +268,10 @@ class LeadTest extends TestCase
             'branch_id' => $lead->branch_id,
         ];
 
-        $this->put('/leads/' . $ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
+        $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
         $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Estimator Updated Subject']);
 
-        $this->put('/leads/' . $otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
+        $this->put('/leads/'.$otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
         $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Estimator Updated Subject']);
     }
 
@@ -266,8 +282,8 @@ class LeadTest extends TestCase
 
         $this->assertFalse($aliKhan->can('leads.edit'));
 
-        \Spatie\Permission\Models\Role::findByName('engineer', 'web')->givePermissionTo('leads.edit');
-        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        Role::findByName('engineer', 'web')->givePermissionTo('leads.edit');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $ownBranchLead = Lead::where('branch_id', $aliKhan->branch_id)->first();
         $otherBranchLead = Lead::where('branch_id', '!=', $aliKhan->branch_id)->first();
@@ -280,10 +296,10 @@ class LeadTest extends TestCase
             'branch_id' => $lead->branch_id,
         ];
 
-        $this->put('/leads/' . $ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
+        $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
         $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Engineer Updated Subject']);
 
-        $this->put('/leads/' . $otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
+        $this->put('/leads/'.$otherBranchLead->id, $payload($otherBranchLead))->assertForbidden();
         $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Engineer Updated Subject']);
     }
 
@@ -381,7 +397,7 @@ class LeadTest extends TestCase
     public function test_creating_and_updating_lead_with_blank_email_and_budget_defaults_budget_to_zero(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
-        $branch = \App\Models\Branch::firstOrFail();
+        $branch = Branch::firstOrFail();
         $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
 
         $this->actingAs($estimator);
@@ -416,7 +432,7 @@ class LeadTest extends TestCase
     public function test_closed_leads_are_not_editable_by_estimation_user(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
-        $branch = \App\Models\Branch::firstOrFail();
+        $branch = Branch::firstOrFail();
         $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
 
         $openLead = Lead::create([

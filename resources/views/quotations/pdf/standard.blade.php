@@ -97,12 +97,12 @@
 
         h1 { text-align: center; font-size: 24px; margin: 12px 0 12px; letter-spacing: 0.5px; }
 
-        .grid td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; }
+        .grid td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; overflow-wrap: anywhere; }
         .grid .head { background: #f2f2f2; font-weight: bold; }
         .grid .lbl { background: #f2f2f2; font-weight: bold; width: 27%; }
         .grid .lbl-r { background: #f2f2f2; font-weight: bold; width: 21%; }
 
-        .project { border: 1px solid #111; padding: 5px 6px; margin: 10px 0; font-weight: bold; font-size: 10.5px; min-height: 26px; text-transform: uppercase; }
+        .project { border: 1px solid #111; padding: 5px 6px; margin: 10px 0; font-weight: bold; font-size: 10.5px; min-height: 26px; text-transform: uppercase; overflow-wrap: anywhere; }
 
         .items th { border: 1px solid #111; padding: 6px 4px; font-size: 10.5px; text-align: center; background: #fff; }
         .items td { border: 1px solid #111; padding: 5px 4px; font-size: 10px; }
@@ -110,6 +110,7 @@
         .items .r { text-align: right; vertical-align: middle; font-weight: bold; white-space: nowrap; }
         .items .sec { color: #c00000; font-weight: bold; font-size: 11px; text-transform: uppercase; padding: 6px 4px; }
         .items .sub-t td { background: #f7f7f7; font-weight: bold; text-align: right; }
+        .items td.desc { overflow-wrap: anywhere; } /* a long word with no spaces wraps inside the column instead of widening the table off the page */
         .items .desc ul, .items .desc ol { margin: 2px 0 2px 14px; padding: 0; }
         .items .subdesc { margin-top: 4px; }
         .items .ref-label { color: #c00000; font-weight: bold; font-size: 11px; text-align: center; vertical-align: middle; line-height: 1.25; }

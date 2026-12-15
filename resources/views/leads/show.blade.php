@@ -15,7 +15,6 @@
     <div>
         @include('partials.page-back')
         <h1>{{ $lead->company_name }}</h1>
-        <p class="sub">{{ $lead->lead_number }} &bull; {{ $lead->subject }} &bull; {{ $lead->branch->name }}</p>
     </div>
     <div class="page-actions">
         @can('update', $lead)
@@ -66,12 +65,10 @@
         </ol>
     </section>
 
-    @php
-        $hideLinkedQuotations = auth()->user()->isEngineer() || auth()->user()->isSuperAdmin();
-    @endphp
-
     {{-- Details Grid --}}
-    <div class="detail-grid">
+    <div class="detail-grid lead-detail-grid">
+        {{-- left column: lead details with the activity timeline under it --}}
+        <div class="detail-stack">
         <section class="card">
             <header class="card-head">
                 <h2>
@@ -103,6 +100,9 @@
                 <dd><b style="color: var(--primary);">AED {{ number_format($lead->estimated_value, 2) }}</b></dd>
             </dl>
         </section>
+
+        @include('leads.partials.activity-timeline')
+        </div>
 
         <div class="detail-stack">
         <section class="card">
@@ -146,122 +146,11 @@
             </div>
         </section>
 
-        @if($hideLinkedQuotations)
-            @include('leads.partials.activity-timeline')
-        @endif
+        {{-- engineer notes & comments sit in the right column, under Contact & Documents --}}
+        @include('leads.partials.comments')
         </div>
     </div>
 
-    {{-- Quotations & Timeline Grid (quotations table gets the wider column). Not shown to project engineers and
-         super admins: they get no Linked Quotations, and their timeline sits under Contact & Documents instead. --}}
-    @unless($hideLinkedQuotations)
-    <div class="detail-grid wide-first">
-        <section class="card">
-            <header class="card-head recent-head">
-                <h2>
-                    Linked Quotations ({{ $lead->quotations->count() }})
-                </h2>
-                @if($lead->quotations->isNotEmpty())
-                <div class="head-actions">
-                    {{-- filters the rows below in the browser (a lead only has a handful of quotations) --}}
-                    <span class="select-wrap mini with-icon">
-                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
-                        <select id="quoteStatusFilter" aria-label="Filter quotations by status">
-                            <option value="">All Status</option>
-                            @foreach(['draft' => 'Draft', 'pending' => 'Pending Approval', 'approved' => 'Approved', 'rejected' => 'Revision Req.', 'sent' => 'Sent', 'awarded' => 'Awarded'] as $val => $label)
-                                <option value="{{ $val }}">{{ $label }}</option>
-                            @endforeach
-                        </select>
-                    </span>
-                </div>
-                @endif
-            </header>
-            <div class="table-wrap page">
-                <table class="table" id="linkedQuotes">
-                    <thead>
-                        <tr>
-                            <th>Quote No</th>
-                            <th>Date</th>
-                            <th>Prepared By</th>
-                            <th>Status</th>
-                            <th class="num">Grand Total</th>
-                            <th class="ta-c">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($lead->quotations as $q)
-                            <tr data-status="{{ $q->status }}">
-                                <td class="strong">
-                                    <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" style="color: var(--primary);">
-                                        {{ $q->quote_number }}
-                                    </a>
-                                </td>
-                                <td>{{ $q->quote_date->format('d M Y') }}</td>
-                                <td>{{ $q->preparedBy->name }}</td>
-                                <td>
-                                    @php
-                                        $qTone = match($q->status) {
-                                            'draft' => 'amber',
-                                            'pending' => 'purple',
-                                            'approved' => 'blue',
-                                            'rejected' => 'red',
-                                            'sent' => 'pink',
-                                            'awarded' => 'primary',
-                                            default => 'gray'
-                                        };
-                                        $qLabel = match($q->status) {
-                                            'pending' => 'Pending Approval',
-                                            'rejected' => 'Revision Req.',
-                                            default => ucfirst($q->status),
-                                        };
-                                    @endphp
-                                    <span class="pill pill-{{ $qTone }}"><i></i>{{ $qLabel }}</span>
-                                </td>
-                                <td class="num"><b>AED {{ number_format($q->grand_total, 2) }}</b></td>
-                                <td class="ta-c">
-                                    <span class="row-actions">
-                                        @php
-                                            // data for the quotation preview popup
-                                            $quotePreview = [
-                                                'number' => $q->quote_number,
-                                                'pdf' => route('quotations.pdf', $q),
-                                                'doc' => route('quotations.document', $q),
-                                                'edit' => route('quotations.builder', ['id' => $q->id]),
-                                                'output' => $q->output_type ?: 'tax',
-                                            ];
-                                        @endphp
-                                        <a class="act view" href="{{ route('quotations.builder', ['id' => $q->id, 'preview' => 1]) }}" title="View Quotation" aria-label="View {{ $q->quote_number }}"
-                                           data-quote-preview='@json($quotePreview)'>
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                        </a>
-                                        <a class="act edit" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Open Builder" aria-label="Edit {{ $q->quote_number }}">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                                        </a>
-                                        <a class="act" href="{{ route('quotations.pdf', $q) }}" title="Download PDF">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-                                        </a>
-                                    </span>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="6" class="empty">No quotations drafted yet.</td>
-                            </tr>
-                        @endforelse
-                        <tr class="filter-empty" hidden>
-                            <td colspan="6" class="empty">No quotations with this status.</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        @include('leads.partials.activity-timeline')
-    </div>
-    @endunless
-
-    {{-- engineer notes & comments, at the bottom for everyone who can open the lead --}}
-    @include('leads.partials.comments')
 </div>
 
 {{-- Edit Lead: the same popup as Lead Management and the dashboard --}}
@@ -379,7 +268,7 @@
 @php
     $editLeadData = $lead->only(['id', 'lead_number', 'company_name', 'subject', 'contact_person', 'phone', 'email', 'rfq_number',
         'branch_id', 'assigned_engineer_id', 'source', 'estimated_value', 'notes', 'stage'])
-        + ['lead_date' => $lead->lead_date?->format('Y-m-d')];
+        + ['lead_date' => $lead->lead_date?->format('Y-m-d'), 'recorded_by' => $lead->createdBy?->name];
 @endphp
 <script>
     // fields for the shared Edit Lead popup (leads.partials.form-modal), same shape as the lead tables use
@@ -399,17 +288,6 @@
             m.style.display = 'none';
         }
     }
-
-    // Linked Quotations status filter
-    document.getElementById('quoteStatusFilter')?.addEventListener('change', function () {
-        var status = this.value, shown = 0;
-        document.querySelectorAll('#linkedQuotes tbody tr[data-status]').forEach(function (row) {
-            var match = !status || row.dataset.status === status;
-            row.hidden = !match;
-            if (match) shown++;
-        });
-        document.querySelector('#linkedQuotes .filter-empty').hidden = shown > 0;
-    });
 
     // ?open=edit / ?open=assign (links from the lead row menus) opens that modal on load;
     // waits for DOMContentLoaded because the Edit popup's script is pushed to the end of the page

@@ -173,6 +173,32 @@ class ProjectTest extends TestCase
         $response->assertViewHas('projectInvoices', fn ($rows) => $rows->total() === 11 && $rows->currentPage() === 2 && $rows->count() === 1);
     }
 
+    public function test_project_expense_receipt_opens_in_the_preview_popup(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $project = Project::firstOrFail();
+        Expense::create([
+            'expense_number' => 'EXP-RECEIPT-VIEW',
+            'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
+            'user_id' => $superAdmin->id,
+            'category' => 'purchase',
+            'vendor_name' => 'Receipt Supplier',
+            'date' => now(),
+            'type' => 'cash',
+            'subtotal' => 100,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5,
+            'grand_total' => 105,
+            'status' => 'approved',
+            'receipt_file' => 'receipts/bill.pdf',
+        ]);
+
+        $this->actingAs($superAdmin)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('data-preview="pdf" data-preview-title="Receipt · EXP-RECEIPT-VIEW"', false);
+    }
+
     public function test_project_expenses_can_be_filtered_by_search_and_status(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();

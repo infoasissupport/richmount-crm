@@ -754,7 +754,7 @@
         ${draft ? `<div class="info-box full" id="draftNote">${icon('info')}<span>Restored your unsaved draft from ${esc(fmtTime(new Date(draft.savedAt)))}. <button type="button" class="link-btn" id="discardDraft">Discard draft</button></span></div>` : ''}
         ${field('Lead Number', `<input value="${esc(isEdit ? lead.leadNumber : API.nextLeadNumber())}" readonly>`, { hint: isEdit ? '' : 'Assigned automatically' })}
         ${field('Lead Date', `<input name="leadDate" type="date" required value="${leadDate}" max="${toISO(TODAY)}">`, { req: 1 })}
-        ${field('Client Name', `<span class="field-inline"><input name="name" required maxlength="80" value="${v('name')}" placeholder="Client Name" list="clientList" autocomplete="off"><datalist id="clientList">${clientNames().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        ${field('Lead Name', `<span class="field-inline"><input name="name" required maxlength="80" value="${v('name')}" placeholder="Lead Name" list="clientList" autocomplete="off"><datalist id="clientList">${clientNames().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
           <button type="button" class="btn btn-soft" id="addClient">${icon('plus', 'ic sm')}Add Client</button></span>`, { req: 1, star: 1, full: 1, div: 1 })}
         ${field('RFQ / PR Number', `<input name="rfqNumber" maxlength="40" value="${v('rfqNumber')}" placeholder="RFQ / PR Number">`, { star: 1 })}
         ${field('Project Subject', `<input name="subject" required maxlength="100" value="${v('subject')}" placeholder="Project Subject">`, { req: 1 })}

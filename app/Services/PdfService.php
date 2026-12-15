@@ -137,7 +137,8 @@ class PdfService
      */
     public function generateTaxInvoicePdf(Invoice $invoice, bool $inline = false): Response
     {
-        $invoice->load(['project.branch', 'project.lead', 'project.quotation', 'quotation', 'lineItems', 'payments', 'createdBy']);
+        // loadMissing: the edit preview passes an unsaved invoice whose line items are already set
+        $invoice->loadMissing(['project.branch', 'project.lead', 'project.quotation', 'quotation', 'lineItems', 'payments', 'createdBy']);
 
         $pdf = Pdf::loadView('pdf.tax_invoice', [
             'invoice' => $invoice,

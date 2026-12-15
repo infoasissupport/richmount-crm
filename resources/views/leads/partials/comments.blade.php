@@ -1,5 +1,5 @@
 {{--
-    Notes & Comments card at the bottom of the lead details page: the project engineer adds notes, everyone who can open the lead reads them.
+    Notes & Comments card in the right column of the lead details page: the project engineer adds notes, everyone who can open the lead reads them.
     Needs: $lead (with comments.user).
 --}}
 <section class="card lead-comments" id="leadComments">

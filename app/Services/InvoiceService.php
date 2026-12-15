@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SyncInvoiceToZohoJob;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\InvoicePayment;
 use App\Models\Project;
 use App\Models\User;
@@ -133,6 +134,57 @@ class InvoiceService
         });
 
         return $invoice->fresh(['lineItems']);
+    }
+
+    /**
+     * The invoice as it would look with the Edit Tax Invoice form's values, for the PDF preview. Nothing is saved:
+     * the attributes, line items and totals are set on the in-memory model only.
+     *
+     * @param  array{invoice_date: string, due_date: string, client_trn?: ?string, client_address?: ?string, discount_amount?: ?string, vat_rate: string, payment_terms?: ?string, notes?: ?string, items: array<int, array{description: string, quantity: string, unit?: ?string, unit_price: string}>}  $data
+     */
+    public function previewInvoice(Invoice $invoice, array $data): Invoice
+    {
+        $invoice->load(['project.branch', 'project.lead', 'project.quotation', 'quotation', 'payments', 'createdBy']);
+
+        $items = collect(array_values($data['items']))->map(function (array $item, int $index): InvoiceItem {
+            $qty = (float) $item['quantity'];
+            $price = (float) $item['unit_price'];
+
+            return new InvoiceItem([
+                'sort_order' => $index + 1,
+                'description' => $item['description'],
+                'quantity' => $qty,
+                'unit' => ($item['unit'] ?? null) ?: 'nos',
+                'unit_price' => $price,
+                'total_amount' => round($qty * $price, 2),
+            ]);
+        });
+
+        $subtotal = (float) $items->sum('total_amount');
+        $discount = (float) ($data['discount_amount'] ?? 0);
+        $taxable = max(0, $subtotal - $discount);
+        $vatAmount = round($taxable * (float) $data['vat_rate'], 2);
+        $grandTotal = $taxable + $vatAmount;
+        $paid = (float) $invoice->payments->sum('amount');
+
+        $invoice->fill([
+            'invoice_date' => $data['invoice_date'],
+            'due_date' => $data['due_date'],
+            'client_trn' => $data['client_trn'] ?? null,
+            'client_address' => $data['client_address'] ?? null,
+            'discount_amount' => $discount,
+            'vat_rate' => $data['vat_rate'],
+            'payment_terms' => $data['payment_terms'] ?? null,
+            'notes' => $data['notes'] ?? null,
+            'subtotal' => $subtotal,
+            'taxable_amount' => $taxable,
+            'vat_amount' => $vatAmount,
+            'grand_total' => $grandTotal,
+            'paid_amount' => $paid,
+            'balance_due' => max(0, $grandTotal - $paid),
+        ]);
+
+        return $invoice->setRelation('lineItems', $items);
     }
 
     /**

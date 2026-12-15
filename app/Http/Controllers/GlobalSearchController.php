@@ -156,7 +156,7 @@ class GlobalSearchController extends Controller
                 'entity_id' => $expense->id,
                 'title' => $expense->expense_number.($expense->vendor_name ? " · {$expense->vendor_name}" : ''),
                 'subtitle' => 'AED '.number_format((float) $expense->grand_total, 2).' · '.ucfirst((string) $expense->status),
-                'url' => $user->isAccountant()
+                'url' => $user->usesAccountantFinanceLayout()
                     ? route('finance.index', ['search' => $expense->expense_number]).'#expensesTable'
                     : route('expenses.index', ['search' => $expense->expense_number]),
             ])->all();

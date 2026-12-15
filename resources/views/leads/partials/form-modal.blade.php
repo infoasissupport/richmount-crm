@@ -105,7 +105,8 @@
                         <span class="field-label req">Branch</span>
                         <span class="select-wrap">
                             <select name="branch_id" id="leadBranchSelect" required onchange="filterEngineersByBranch(this.value)">
-                                @foreach($branches as $b)
+                                {{-- only branches the user works in; the server enforces the same (canAccessBranch) --}}
+                                @foreach($branches->filter(fn ($b) => auth()->user()?->canAccessBranch($b->id)) as $b)
                                     <option value="{{ $b->id }}">{{ $b->name }} ({{ $b->code }})</option>
                                 @endforeach
                             </select>
@@ -156,6 +157,34 @@
     </div>
 </div>
 
+{{-- Add Client: names a new client for this lead (fills Lead Name and the suggestions); opens above the lead popup --}}
+<div class="modal-wrap" id="addClientModal" style="display: none; z-index: 150;" onclick="if(event.target === this) closeAddClientModal()">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="addClientTitle">
+        <div class="modal-head">
+            <h3 id="addClientTitle">Add Client</h3>
+            <button class="icon-btn" type="button" onclick="closeAddClientModal()" aria-label="Close">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <form id="addClientForm" novalidate onsubmit="event.preventDefault(); saveAddClient();">
+            <div class="modal-body">
+                <label class="field">
+                    <span class="field-label req">Lead Name</span>
+                    <input id="addClientNameInput" maxlength="120" placeholder="e.g. Al Futtaim Group" autocomplete="off">
+                </label>
+                <p class="field-error" id="addClientError" hidden style="color: var(--red); font-size: 12px; margin: 6px 0 0;"></p>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" type="button" onclick="closeAddClientModal()">Cancel</button>
+                <button class="btn btn-primary" type="submit">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                    Add Client
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @push('scripts')
 <script>
     function showLeadModal() {
@@ -200,9 +229,8 @@
         document.getElementById('leadPhoneInput').value = lead.phone || '';
         document.getElementById('leadEmailInput').value = lead.email || '';
         document.getElementById('leadRfqInput').value = lead.rfq_number || '';
-        // Branch stays on the lead (still submitted) but isn't edited here, as in the prototype
         document.getElementById('leadBranchSelect').value = lead.branch_id || '';
-        document.getElementById('leadBranchField').hidden = true;
+        document.getElementById('leadBranchField').hidden = false;
         filterEngineersByBranch(String(lead.branch_id || ''));
         document.getElementById('leadEngineerSelect').value = lead.assigned_engineer_id || '';
         const sourceSelect = document.getElementById('leadSourceSelect');
@@ -223,19 +251,46 @@
     }
 
     function openAddClientPrompt() {
-        var name = prompt('Enter new client name:');
-        if (name && name.trim()) {
-            name = name.trim();
-            var clientInput = document.getElementById('leadCompanyInput');
-            clientInput.value = name;
-            var datalist = document.getElementById('clientList');
-            if (datalist) {
-                var opt = document.createElement('option');
-                opt.value = name;
-                datalist.appendChild(opt);
-            }
-        }
+        var m = document.getElementById('addClientModal');
+        var input = document.getElementById('addClientNameInput');
+        input.value = '';
+        document.getElementById('addClientError').hidden = true;
+        m.style.display = 'flex';
+        m.classList.add('open');
+        setTimeout(function () { input.focus(); }, 50);
     }
+    function closeAddClientModal() {
+        var m = document.getElementById('addClientModal');
+        m.classList.remove('open');
+        m.style.display = 'none';
+        document.getElementById('leadCompanyInput').focus();
+    }
+    function saveAddClient() {
+        var input = document.getElementById('addClientNameInput');
+        var name = input.value.trim();
+        var error = document.getElementById('addClientError');
+        if (!name) {
+            error.textContent = 'Please enter the lead name.';
+            error.hidden = false;
+            input.focus();
+            return;
+        }
+        document.getElementById('leadCompanyInput').value = name;
+        var datalist = document.getElementById('clientList');
+        if (datalist && ![].some.call(datalist.options, function (o) { return o.value === name; })) {
+            var opt = document.createElement('option');
+            opt.value = name;
+            datalist.appendChild(opt);
+        }
+        closeAddClientModal();
+    }
+    // Esc closes the Add Client popup alone, leaving the lead form open
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.getElementById('addClientModal').style.display !== 'none') {
+            e.stopImmediatePropagation();
+            closeAddClientModal();
+        }
+    }, true);
 
     function closeLeadModal() {
         var m = document.getElementById('leadModal');
@@ -243,13 +298,16 @@
         m.style.display = 'none';
     }
 
+    // shows only the chosen branch's engineers; a picked engineer from another branch is cleared
     function filterEngineersByBranch(branchId) {
-        var options = document.querySelectorAll('#leadEngineerSelect option');
-        options.forEach(function (opt) {
+        var select = document.getElementById('leadEngineerSelect');
+        select.querySelectorAll('option').forEach(function (opt) {
             if (!opt.value) return;
             var optBranch = opt.getAttribute('data-branch');
             opt.style.display = (!branchId || optBranch === branchId) ? 'block' : 'none';
         });
+        var picked = select.options[select.selectedIndex];
+        if (picked && picked.value && picked.style.display === 'none') select.value = '';
     }
 
     document.addEventListener('keydown', function (e) {

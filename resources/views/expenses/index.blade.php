@@ -82,13 +82,13 @@
         </div>
     </section>
 
-    {{-- accountants approve / confirm expense bills here, right under the key figures --}}
-    @if(auth()->user()->isAccountant())
+    {{-- accountants and super admins approve / confirm expense bills here, right under the key figures --}}
+    @if(auth()->user()->usesAccountantFinanceLayout())
         @include('finance.partials.expense-bills')
     @endif
 
-    {{-- accountants work through the expense history on Finance instead --}}
-    @unless(auth()->user()->isAccountant())
+    {{-- accountants and super admins work through the expense history on Finance instead --}}
+    @unless(auth()->user()->usesAccountantFinanceLayout())
         @include('expenses.partials.history')
     @endunless
 

@@ -19,9 +19,6 @@
             @endif
             <span class="kpi-value">{{ $kpi['value'] }}</span>
             <span class="kpi-label">{{ $kpi['label'] }}</span>
-            @if(!empty($kpi['note']))
-                <span class="kpi-note">{{ $kpi['note'] }}</span>
-            @endif
         </a>
     @endforeach
 </section>

@@ -149,8 +149,8 @@ class ExpenseController extends Controller
             ->withQueryString()
             ->fragment('cashTable');
 
-        /** Accountants review expense bills on this page instead of on Finance. */
-        $billQueues = $user->isAccountant() ? $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status')) : [];
+        /** Accountants and super admins review expense bills on this page instead of on Finance. */
+        $billQueues = $user->usesAccountantFinanceLayout() ? $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status')) : [];
 
         return view('expenses.index', $billQueues + compact(
             'expenses',

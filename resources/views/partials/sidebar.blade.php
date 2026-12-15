@@ -1,6 +1,8 @@
 <aside class="sidebar" id="sidebar" aria-label="Main navigation">
     <a class="brand" href="{{ route('dashboard') }}" aria-label="Rich Mount ERP home">
-        <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount ERP Logo" width="64" height="49">
+        <img class="brand-logo" src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount ERP Logo" width="64" height="49">
+        {{-- collapsed sidebar: the mountain mark alone, since the full logo is too small to read in the narrow rail --}}
+        <img class="brand-mark" src="{{ asset('images/rich-mount-mark.png') }}" alt="" width="48" height="39" aria-hidden="true">
         <span class="brand-text">
             <span class="brand-name">RICH MOUNT</span>
             <span class="brand-sub">ERP SYSTEM</span>

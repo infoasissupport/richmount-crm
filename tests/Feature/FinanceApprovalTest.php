@@ -58,17 +58,17 @@ class FinanceApprovalTest extends TestCase
             ->assertViewHas('expenses', fn ($expenses) => $expenses->contains($wanted) && ! $expenses->contains($other));
     }
 
-    public function test_super_admin_reviews_bills_on_finance_and_expense_history_on_expenses(): void
+    public function test_super_admin_shares_the_accountant_layout_bills_on_expenses_and_history_on_finance(): void
     {
         $admin = User::where('role_name', 'super_admin')->first();
 
-        $this->actingAs($admin)->get('/finance')
+        $this->actingAs($admin)->get('/expenses')
             ->assertOk()
             ->assertViewHas('pendingExpenses')
             ->assertSee('id="pendingExpensesTable"', false)
             ->assertDontSee('id="expensesTable"', false);
 
-        $this->actingAs($admin)->get('/expenses')
+        $this->actingAs($admin)->get('/finance')
             ->assertOk()
             ->assertViewMissing('pendingExpenses')
             ->assertDontSee('id="pendingExpensesTable"', false)
@@ -327,5 +327,36 @@ class FinanceApprovalTest extends TestCase
 
         $res2 = $this->post("/finance/transfers/{$pendingTransfer->id}/approve");
         $res2->assertForbidden();
+    }
+
+    public function test_pending_internal_transfers_filter_by_search_and_status(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        [$engineer, $otherEngineer] = User::where('role_name', 'engineer')->take(2)->get()->all();
+        $transfer = fn (string $number, string $notes) => Transfer::create([
+            'transfer_number' => $number,
+            'from_user_id' => $engineer->id,
+            'to_user_id' => $otherEngineer->id,
+            'branch_id' => $engineer->branch_id,
+            'amount' => 100,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'status' => Transfer::STATUS_RECEIVER_APPROVED,
+            'notes' => $notes,
+        ]);
+        $match = $transfer('TRF-FIN-MATCH', 'Scaffolding float');
+        $other = $transfer('TRF-FIN-OTHER', 'Paint float');
+        $numbers = fn ($response) => $response->viewData('pendingTransfers')->getCollection()->pluck('transfer_number')->all();
+
+        $searched = $this->actingAs($accountant)->get(route('finance.index', ['pending_transfer_search' => 'scaffolding']));
+        $searched->assertOk()->assertSee('name="pending_transfer_search"', false);
+        $this->assertContains($match->transfer_number, $numbers($searched));
+        $this->assertNotContains($other->transfer_number, $numbers($searched));
+
+        $pendingOnly = $this->actingAs($accountant)->get(route('finance.index', ['pending_transfer_status' => 'pending']));
+        $this->assertNotContains($match->transfer_number, $numbers($pendingOnly));
+
+        $this->actingAs($accountant)->get(route('finance.index', ['pending_transfer_search' => 'no-such-transfer']))
+            ->assertSee('No pending transfers match your search.');
     }
 }

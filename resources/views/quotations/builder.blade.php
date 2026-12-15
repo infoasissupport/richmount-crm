@@ -656,6 +656,7 @@
                                 <button type="button" class="fd-view" data-file-preview data-url="{{ asset('storage/' . $att->file_path) }}" data-name="{{ $att->file_name }}" data-size="{{ $att->file_size }}" title="View" aria-label="View {{ $att->file_name }}">
                                     <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                 </button>
+                                @unless($isReadOnly)
                                 <button type="button" class="att-remove" data-att-remove title="Remove attachment" aria-label="Remove {{ $att->file_name }}">
                                     <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
                                 </button>

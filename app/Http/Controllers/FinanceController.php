@@ -19,6 +19,17 @@ use Illuminate\View\View;
 
 class FinanceController extends Controller
 {
+    /**
+     * Status choices for the Pending Internal Transfers filter, keyed by the pending_transfer_status query value.
+     *
+     * @var array<string, string>
+     */
+    public const PENDING_TRANSFER_STATUS_FILTERS = [
+        'all' => 'All Pending',
+        'pending' => 'Pending',
+        Transfer::STATUS_RECEIVER_APPROVED => 'Pending Accountant Verification',
+    ];
+
     /** Cards shown per page in each Finance list (expense bill tabs, pending transfers). */
     private const CARDS_PER_PAGE = 3;
 
@@ -84,13 +95,25 @@ class FinanceController extends Controller
         // Card lists on the page: each paginates on its own page parameter and jumps back to its section
         // accountants work the Expense Bills on the Expenses page instead
         // Accountants approve bills on the Expenses page and keep the expense history here instead.
-        $accountantSections = $user->isAccountant()
+        $accountantSections = $user->usesAccountantFinanceLayout()
             ? [
                 'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search'])),
                 'tab' => $request->get('tab', 'all'),
             ]
             : $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status'));
+        // the Pending Internal Transfers card's own search and status filter (the KPI above counts them all)
+        $pendingTransferSearch = trim((string) $request->query('pending_transfer_search'));
+        $pendingTransferStatus = (string) $request->query('pending_transfer_status', 'all');
         $pendingTransfers = $pendingTransfersQuery
+            ->when($pendingTransferSearch !== '', function ($q) use ($pendingTransferSearch) {
+                $term = '%'.$pendingTransferSearch.'%';
+                $q->where(fn ($sq) => $sq->where('transfer_number', 'like', $term)
+                    ->orWhere('notes', 'like', $term)
+                    ->orWhereHas('fromUser', fn ($uq) => $uq->where('name', 'like', $term))
+                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term)));
+            })
+            ->when(array_key_exists($pendingTransferStatus, self::PENDING_TRANSFER_STATUS_FILTERS) && $pendingTransferStatus !== 'all',
+                fn ($q) => $q->where('status', $pendingTransferStatus))
             ->paginate(self::CARDS_PER_PAGE, ['*'], 'transfers_page')->withQueryString()->fragment('pendingTransfersTable');
 
         return view('finance.index', $accountantSections + compact(

@@ -5,15 +5,15 @@
 .qdoc td, .qdoc th { border: 1px solid #444; padding: 5px 6px; vertical-align: middle; }
 .qd-head img { display: block; width: 100%; height: auto; }
 .qd-title { text-align: center; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; margin: 16px 0 10px; }
-.qd-info td { font-size: 11px; width: 25%; }
+.qd-info td { font-size: 11px; width: 25%; overflow-wrap: anywhere; }
 .qd-info th { background: #F2F2F2; text-align: left; font-size: 11px; }
 .qd-info td.k { font-weight: 700; }
-.qd-proj { border: 1px solid #444; margin: 10px 0; padding: 6px 8px 16px 8px; font-weight: 700; font-size: 11px; }
+.qd-proj { border: 1px solid #444; margin: 10px 0; padding: 6px 8px 16px 8px; font-weight: 700; font-size: 11px; overflow-wrap: anywhere; }
 .qd-items th { background: #F2F2F2; font-size: 11px; text-align: center; }
 .qd-items td { font-size: 11px; }
 .qd-items .c { text-align: center; }
 .qd-items .r { text-align: right; font-weight: 700; white-space: nowrap; }
-.qd-items td.d { width: 45%; } /* rich text from the line item editor; line breaks are <br> */
+.qd-items td.d { width: 45%; overflow-wrap: anywhere; } /* rich text from the line item editor; line breaks are <br> */
 /* section heading row in the items table (e.g. PRELIMINARIES) */
 .qd-items tr.sect td { color: #C00000; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .3px; padding: 8px 8px; background: #fff; }
 /* line item photos (up to 3) under the description */

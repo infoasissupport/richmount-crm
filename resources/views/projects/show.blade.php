@@ -523,7 +523,7 @@
                                 <div class="px-sub">{{ $exp->user->role_label }}</div>
                             </td>
                             <td class="px-cat">{{ $exp->categoryLabel() }}</td>
-                            <td class="px-vendor">
+                            <td class="px-vendor" title="{{ trim($exp->vendor_name . ($exp->description ? ' — ' . $exp->description : '')) }}">
                                 <strong>{{ $exp->vendor_name }}</strong>
                                 @if($exp->description)<div class="px-sub">{{ $exp->description }}</div>@endif
                             </td>
@@ -544,7 +544,12 @@
                             </td>
                             <td class="ta-c px-act">
                                 @if($exp->receipt_file)
-                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" title="View receipt">
+                                    {{-- images and PDFs open in the preview popup (public/js/file-preview.js); other files in a new tab --}}
+                                    @php
+                                        $receiptExt = strtolower(pathinfo((string) $exp->receipt_file, PATHINFO_EXTENSION));
+                                        $receiptPreview = in_array($receiptExt, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : ($receiptExt === 'pdf' ? 'pdf' : null);
+                                    @endphp
+                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" title="View receipt" @if($receiptPreview) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $exp->expense_number ?? 'Expense #' . $exp->id }}" @endif>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
                                     </a>
                                 @else
@@ -924,8 +929,9 @@
     </div>
 </div>
 
-{{-- Work Completion Report PDF preview: the server renders the form as it is now, without saving it --}}
-<div class="modal-wrap project-modal" id="wcrPreviewModal" aria-hidden="true" onclick="if (event.target === this) closeWcrPreview()">
+{{-- PDF preview (Work Completion Report, Edit Tax Invoice): the server renders the form as it is now, without saving it.
+     Above the form popup it opens from. --}}
+<div class="modal-wrap project-modal" id="wcrPreviewModal" aria-hidden="true" onclick="if (event.target === this) closeWcrPreview()" style="z-index: 150;">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="wcrPreviewTitle" style="width: min(1100px, calc(100vw - 40px)); max-width: none; height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
         <div class="modal-head">
             <h3 id="wcrPreviewTitle">Preview · Work Completion Report</h3>
@@ -1179,6 +1185,10 @@
 
             <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeInvoiceEditModal()">Cancel</button>
+                <button class="btn btn-ghost" type="button" onclick="openInvoiceEditPreview()">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                    Preview
+                </button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
                     Save Changes
@@ -1348,6 +1358,11 @@
         data.delete('_method');
         if (wcrEditingId) data.set('wcc_id', wcrEditingId);
 
+        showPdfPreview(@json(route('wcc.preview', $project)), data, 'Preview · Work Completion Report');
+    }
+    // POSTs the form data and shows the returned PDF in the preview popup (validation errors show in its place)
+    function showPdfPreview(url, data, title) {
+        document.getElementById('wcrPreviewTitle').textContent = title;
         const frame = document.getElementById('wcrPreviewFrame');
         const loading = document.getElementById('wcrPreviewLoading');
         frame.removeAttribute('src');
@@ -1355,7 +1370,7 @@
         loading.hidden = false;
         setProjectModalOpen('wcrPreviewModal', true);
 
-        fetch(@json(route('wcc.preview', $project)), {
+        fetch(url, {
             method: 'POST',
             body: data,
             headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/pdf, application/json' }
@@ -1639,6 +1654,16 @@
             if (total + 0.001 < paid) text += '<br><span style="color: var(--red);">The total cannot be less than the amount already paid.</span>';
         }
         document.getElementById(prefix + 'Totals').innerHTML = text;
+    }
+
+    // the Tax Invoice PDF with the form's current values, nothing saved
+    function openInvoiceEditPreview() {
+        const form = document.getElementById('invoiceEditForm');
+        if (!form.reportValidity()) return;
+
+        const data = new FormData(form);
+        data.delete('_method');
+        showPdfPreview(form.action.replace(/\/?$/, '/preview'), data, 'Preview · ' + document.getElementById('invoiceEditTitle').textContent.replace('Edit Tax Invoice · ', 'Tax Invoice '));
     }
 
     function openInvoiceEditModal(btn) {

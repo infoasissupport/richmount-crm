@@ -37,7 +37,7 @@
 
 <div class="dash-scroll">
     @if($isTransferLocked)
-        <div id="transferLockBanner" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; display: flex; align-items: flex-start; gap: 12px;">
+        <div id="transferLockBanner" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; padding: 14px 16px; border-radius: 12px; margin-bottom: 0; display: flex; align-items: flex-start; gap: 12px;">
             <svg class="ic" style="flex: none; margin-top: 2px; color: #DC2626;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
             <div style="font-size: 13px; line-height: 1.45;">
                 <strong style="display: block; font-size: 13.5px; margin-bottom: 2px;">Account Actions Locked (24-Hour Transfer Approval Overdue)</strong>
@@ -82,13 +82,13 @@
         </div>
     </section>
 
-    {{-- accountants approve / confirm expense bills here, right under the key figures --}}
-    @if(auth()->user()->isAccountant())
+    {{-- accountants and super admins approve / confirm expense bills here, right under the key figures --}}
+    @if(auth()->user()->usesAccountantFinanceLayout())
         @include('finance.partials.expense-bills')
     @endif
 
-    {{-- accountants work through the expense history on Finance instead --}}
-    @unless(auth()->user()->isAccountant())
+    {{-- accountants and super admins work through the expense history on Finance instead --}}
+    @unless(auth()->user()->usesAccountantFinanceLayout())
         @include('expenses.partials.history')
     @endunless
 
@@ -204,7 +204,6 @@
         <section class="card" id="cashTable">
             <header class="card-head recent-head">
                 <h2>{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand by Staff' : 'My Cash in Hand' }}</h2>
-                @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
                     <div class="head-actions">
                         <form method="GET" action="{{ route('expenses.index') }}#cashTable" class="recent-filters">
                             <label class="search-input recent-search">
@@ -212,8 +211,8 @@
                                 <input type="search" name="cash_search" placeholder="Search by staff or Zoho account..." aria-label="Search cash holders" value="{{ request('cash_search') }}" onchange="this.form.submit()">
                             </label>
 
-                            {{-- engineers only see their own row: the search, but no branch filter --}}
-                            @unless(auth()->user()->isEngineer())
+                            {{-- staff who only see their own row get the search, but no branch filter --}}
+                            @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
                             <span class="select-wrap mini with-icon">
                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
                                 <select name="cash_branch" aria-label="Filter staff by branch" onchange="this.form.submit()">
@@ -223,10 +222,9 @@
                                     @endforeach
                                 </select>
                             </span>
-                            @endunless
+                            @endif
                         </form>
                     </div>
-                @endif
             </header>
 
             <div class="table-wrap">

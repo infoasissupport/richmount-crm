@@ -128,6 +128,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'downloadPdf'])->name('invoices.pdf');
     Route::get('/invoices/{invoice}/view', [InvoiceController::class, 'viewPdf'])->name('invoices.view');
     Route::put('/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
+    Route::post('/invoices/{invoice}/preview', [InvoiceController::class, 'preview'])->name('invoices.preview');
 
     // Phase 4: Expenses & Internal Transfers
     Route::get('/search', GlobalSearchController::class)->name('search');

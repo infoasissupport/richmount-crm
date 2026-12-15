@@ -36,7 +36,7 @@
                     // fields for the shared Edit Lead modal (leads.partials.form-modal)
                     $editLead = $lead->only(['id', 'lead_number', 'company_name', 'subject', 'contact_person', 'phone', 'email', 'rfq_number',
                         'branch_id', 'assigned_engineer_id', 'source', 'estimated_value', 'notes', 'stage'])
-                        + ['lead_date' => $lead->lead_date?->format('Y-m-d')];
+                        + ['lead_date' => $lead->lead_date?->format('Y-m-d'), 'recorded_by' => $lead->createdBy?->name];
                 @endphp
                 <tr class="lead-row @can('update', $lead) clickable @endcan" @can('update', $lead) data-edit-lead='@json($editLead)' @endcan>
                     <td class="rl-no">{{ $loop->iteration + ($leads->currentPage() - 1) * $leads->perPage() }}</td>

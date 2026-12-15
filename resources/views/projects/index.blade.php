@@ -423,7 +423,6 @@
         <div class="modal-head">
             <div>
                 <h3 id="projectModalTitle">Create Project</h3>
-                <p>Initialize project contract, assign engineer, and optionally record client PO (can be added later)</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeNewProjectModal()" aria-label="Close">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -468,19 +467,15 @@
                         </select>
                     </div>
 
+                    {{-- client PO details are optional here: they can be recorded later --}}
                     <div class="field">
-                        <label class="label" for="projPoNumber">Client PO / LPO Number (Optional &mdash; can be added later)</label>
-                        <input class="input" id="projPoNumber" name="client_po_number" type="text" placeholder="Leave empty if PO not received yet">
+                        <label class="label" for="projPoNumber">Client PO / LPO Number</label>
+                        <input class="input" id="projPoNumber" name="client_po_number" type="text" placeholder="Optional — can be added later">
                     </div>
 
                     <div class="field">
-                        <label class="label" for="projPoDate">Client PO Date (Optional)</label>
+                        <label class="label" for="projPoDate">Client PO Date</label>
                         <input class="input" id="projPoDate" name="client_po_date" type="date">
-                    </div>
-
-                    <div class="field">
-                        <label class="label" for="projPoFile">Client PO Document (Optional)</label>
-                        <input class="input" id="projPoFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg">
                     </div>
 
                     <div class="field">
@@ -491,6 +486,11 @@
                     <div class="field">
                         <label class="label" for="projEndDate">Target Completion Date</label>
                         <input class="input" id="projEndDate" name="expected_end_date" type="date">
+                    </div>
+
+                    <div class="field span-2">
+                        <label class="label" for="projPoFile">Client PO Document</label>
+                        <input class="input" id="projPoFile" name="po_file" type="file" accept=".pdf,.png,.jpg,.jpeg">
                     </div>
 
                     <div class="field span-2">

@@ -44,25 +44,42 @@
         </div>
     </section>
 
-    {{-- Expense Bills; accountants have it on the Expenses page instead --}}
-    @unless(auth()->user()->isAccountant())
+    {{-- Expense Bills; accountants and super admins have it on the Expenses page instead --}}
+    @unless(auth()->user()->usesAccountantFinanceLayout())
         @include('finance.partials.expense-bills')
     @endunless
 
     {{-- accountants keep the full expense history here, right under the key figures; they approve bills on the Expenses page --}}
-    @if(auth()->user()->isAccountant())
+    @if(auth()->user()->usesAccountantFinanceLayout())
         @include('expenses.partials.history')
     @endif
 
     {{-- Pending Internal Transfers Feed (cards share the Expense Bills .bill-* styles) --}}
     <section class="card" id="pendingTransfersTable" data-transfer-sig="{{ \App\Http\Controllers\NotificationController::transferSignatureFor(auth()->user()) }}">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>
                 Pending Internal Transfers
                 @if($pendingTransfers->total() > 0)
                     <span class="pill pill-warning">{{ $pendingTransfers->total() }} Pending</span>
                 @endif
             </h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ route('finance.index') }}#pendingTransfersTable" class="recent-filters table-filters">
+                    @include('reports.partials.keep-query', ['except' => ['pending_transfer_search', 'pending_transfer_status', 'transfers_page']])
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="pending_transfer_search" placeholder="Search by transfer no, sender, receiver..." aria-label="Search pending transfers" value="{{ request('pending_transfer_search') }}" onchange="this.form.submit()">
+                    </label>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="pending_transfer_status" aria-label="Filter pending transfers by status" onchange="this.form.submit()">
+                            @foreach(\App\Http\Controllers\FinanceController::PENDING_TRANSFER_STATUS_FILTERS as $statusKey => $statusLabel)
+                                <option value="{{ $statusKey }}" @selected(request('pending_transfer_status', 'all') === $statusKey)>{{ $statusLabel }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                </form>
+            </div>
         </header>
 
         <ul class="bill-cards">
@@ -124,8 +141,13 @@
                 </li>
             @empty
                 <li class="bill-empty">
-                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                    No pending transfer requests. Float distributions are up to date!
+                    @if(request()->filled('pending_transfer_search') || request('pending_transfer_status', 'all') !== 'all')
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        No pending transfers match your search.
+                    @else
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                        No pending transfer requests. Float distributions are up to date!
+                    @endif
                 </li>
             @endforelse
         </ul>

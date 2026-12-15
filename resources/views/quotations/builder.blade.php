@@ -651,8 +651,11 @@
                         @foreach($existingAttachments as $att)
                             <li>
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                                <span><a href="{{ asset('storage/' . $att->file_path) }}" download="{{ $att->file_name }}" target="_blank" rel="noopener">{{ $att->file_name }}</a></span>
+                                <span><a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener" data-file-preview data-name="{{ $att->file_name }}" data-size="{{ $att->file_size }}" title="View {{ $att->file_name }}">{{ $att->file_name }}</a></span>
                                 <small>{{ $att->file_size >= 1048576 ? number_format($att->file_size / 1048576, 1) . ' MB' : max(1, round($att->file_size / 1024)) . ' KB' }}</small>
+                                <button type="button" class="fd-view" data-file-preview data-url="{{ asset('storage/' . $att->file_path) }}" data-name="{{ $att->file_name }}" data-size="{{ $att->file_size }}" title="View" aria-label="View {{ $att->file_name }}">
+                                    <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                </button>
                                 @unless($isReadOnly)
                                 <button type="button" class="att-remove" data-att-remove title="Remove attachment" aria-label="Remove {{ $att->file_name }}">
                                     <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -2243,12 +2246,19 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         var key = 'n' + Date.now() + Math.floor(Math.random() * 1000);
         var li = document.createElement('li');
         li.innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>'
-            + '<span><a target="_blank" rel="noopener"></a></span><small></small>'
+            + '<span><a target="_blank" rel="noopener" data-file-preview></a></span><small></small>'
+            + '<button type="button" class="fd-view" data-file-preview title="View"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg></button>'
             + '<button type="button" class="att-remove" data-att-remove title="Remove attachment"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>';
         var link = li.querySelector('a');
         link.href = data.url;
-        link.download = data.name;
         link.textContent = data.name;
+        // the link and the eye button both open the shared preview popup (file-drop.js)
+        [link, li.querySelector('.fd-view')].forEach(function (el) {
+            el.dataset.url = data.url;
+            el.dataset.name = data.name;
+            el.dataset.size = data.size;
+        });
+        li.querySelector('.fd-view').setAttribute('aria-label', 'View ' + data.name);
         li.querySelector('small').textContent = attSize(data.size);
         li.querySelector('.att-remove').setAttribute('aria-label', 'Remove ' + data.name);
         ['path', 'name', 'size'].forEach(function (field) {

@@ -164,7 +164,8 @@ class DashboardService
                     false, route('projects.index'), 'Open and in progress'),
                 $kpi('expenses', 'Total Expenses', 'wallet',
                     fn ($a, $b) => (float) (clone $expenseQuery)->where('status', '!=', 'rejected')->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
-                    true, route('expenses.index'), 'Excluding rejected claims'),
+                    // the expense history sits on Finance for super admins (as for accountants)
+                    true, route('finance.index').'#expensesTable', 'Excluding rejected claims'),
                 $kpi('invoiced', 'Total Invoiced', 'invoice',
                     fn ($a, $b) => (float) Invoice::accessibleBy($user)->whereNotIn('status', ['draft', 'void'])->whereBetween('invoice_date', $this->dateBounds($a, $b))->sum('grand_total'),
                     true, route('finance.index'), 'Client billings issued'),

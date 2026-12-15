@@ -82,8 +82,8 @@
                                 <small>{{ $exp->categoryLabel() }}{{ $exp->wages_party ? ' · ' . $exp->wages_party : '' }}{{ $exp->vehicle ? ' · ' . $exp->vehicle->display_label : '' }}</small>
                             </span>
                         </td>
-                        <td class="x-vendor" data-label="Vendor" title="{{ $exp->description }}">
-                            <span class="cell-text">
+                        <td class="x-vendor" data-label="Vendor">
+                            <span class="cell-text" data-tip-overflow="{{ trim(($exp->vendor_name ?: '') . ($exp->description ? ' — ' . $exp->description : ''), ' —') }}">
                                 {{ $exp->vendor_name ?: '—' }}
                                 @if($exp->bill_number)<small>Ref {{ $exp->bill_number }}</small>@endif
                             </span>

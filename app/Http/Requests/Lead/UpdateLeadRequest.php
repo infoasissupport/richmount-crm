@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Lead;
 
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateLeadRequest extends FormRequest
@@ -18,6 +19,9 @@ class UpdateLeadRequest extends FormRequest
         StoreLeadRequest::normalizeDefaults($this, applyMissingDefaults: false);
     }
 
+    /**
+     * @return array<string, array<int, mixed>>
+     */
     public function rules(): array
     {
         return [
@@ -31,7 +35,11 @@ class UpdateLeadRequest extends FormRequest
             'estimated_value' => ['nullable', 'numeric', 'min:0'],
             'department' => ['nullable', 'string', 'max:50'],
             'source' => ['nullable', 'string', 'max:50'],
-            'branch_id' => ['required', 'exists:branches,id'],
+            'branch_id' => ['required', 'exists:branches,id', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! $this->user()?->canAccessBranch($value)) {
+                    $fail('You can only move a lead to a branch you work in.');
+                }
+            }],
             'assigned_engineer_id' => ['nullable', 'exists:users,id'],
             'status' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string', 'max:1000'],

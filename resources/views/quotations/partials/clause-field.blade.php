@@ -5,10 +5,14 @@
     Needs: $kind (terms | payment), $name (form field), $label, $value, $placeholder,
     $standardSet, $standardLabel, $standardHint, $catalog (group => list of clauses).
 --}}
-@php $inputId = $kind . 'ClauseInput'; @endphp
+@php
+    $inputId = $kind . 'ClauseInput';
+    $isReadOnly = $isReadOnly ?? false;
+@endphp
 <div class="field full clause-field" data-kind="{{ $kind }}">
     <div class="clause-head">
         <label for="{{ $inputId }}" class="field-label" style="margin-bottom: 0;">{{ $label }}</label>
+        @unless($isReadOnly)
         <div class="head-actions">
             <div class="catalog-wrap">
                 <button class="btn btn-ghost btn-sm" type="button" data-menu-btn="{{ $kind }}TemplateMenu" aria-haspopup="menu" aria-expanded="false" aria-controls="{{ $kind }}TemplateMenu">
@@ -44,6 +48,7 @@
                 </div>
             </div>
         </div>
+        @endunless
     </div>
-    <textarea id="{{ $inputId }}" name="{{ $name }}" rows="5" maxlength="5000" placeholder="{{ $placeholder }}">{{ $value }}</textarea>
+    <textarea id="{{ $inputId }}" name="{{ $name }}" rows="5" maxlength="5000" placeholder="{{ $placeholder }}" @readonly($isReadOnly)>{{ $value }}</textarea>
 </div>

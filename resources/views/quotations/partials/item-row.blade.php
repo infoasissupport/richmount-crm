@@ -5,6 +5,7 @@
     Needs: $prefix (e.g. items[3]), $number, $item (QuotationLineItem or null), $canOverrideAmount, $rowspan.
 --}}
 @php
+    $isReadOnly = $isReadOnly ?? false;
     $kind = $item?->isNote() ? 'note' : ($item->pricing ?? 'priced');
     $unpriced = in_array($kind, ['included', 'excluded', 'note'], true);
     $manual = (bool) ($item->manual_amount ?? false);
@@ -15,13 +16,13 @@
 <tr class="item-row {{ $unpriced ? 'is-unpriced' : '' }} {{ $kind === 'note' ? 'is-note' : '' }}" data-kind="{{ $kind }}">
     <td class="li-no" {!! $cellAttrs !!}>{{ $number }}</td>
     <td>
-        @include('quotations.partials.rte', ['name' => "{$prefix}[description]", 'value' => $item->description ?? '', 'placeholder' => 'Item specifications & scope'])
-        @include('quotations.partials.line-photos', ['prefix' => $prefix, 'photos' => $item->photos ?? [], 'captions' => $item->photo_captions ?? []])
+        @include('quotations.partials.rte', ['name' => "{$prefix}[description]", 'value' => $item->description ?? '', 'placeholder' => 'Item specifications & scope', 'isReadOnly' => $isReadOnly])
+        @include('quotations.partials.line-photos', ['prefix' => $prefix, 'photos' => $item->photos ?? [], 'captions' => $item->photo_captions ?? [], 'isReadOnly' => $isReadOnly])
         <div class="li-opts">
             <input type="hidden" class="li-type" name="{{ $prefix }}[type]" value="{{ $kind === 'note' ? 'note' : 'item' }}">
             <input type="hidden" class="li-pricing" name="{{ $prefix }}[pricing]" value="{{ $kind === 'note' ? 'priced' : $kind }}">
             <span class="select-wrap mini li-kind-wrap">
-                <select class="li-kind" aria-label="Row type" onchange="applyRowKind(this.closest('tr'))">
+                <select class="li-kind" aria-label="Row type" onchange="applyRowKind(this.closest('tr'))" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
                     <option value="priced" @selected($kind === 'priced')>Priced item</option>
                     <option value="included" @selected($kind === 'included')>Included</option>
                     <option value="excluded" @selected($kind === 'excluded')>Excluded</option>
@@ -30,29 +31,33 @@
             </span>
             <label class="li-hide" @if(! in_array($kind, ['included', 'excluded'], true)) hidden @endif title="Print one Included / Excluded cell instead of qty, unit, rate and price">
                 <input type="hidden" name="{{ $prefix }}[hide_pricing]" value="0">
-                <input type="checkbox" name="{{ $prefix }}[hide_pricing]" value="1" @checked($item->hide_pricing ?? false)>
+                <input type="checkbox" name="{{ $prefix }}[hide_pricing]" value="1" @checked($item->hide_pricing ?? false) @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
                 Hide qty / rate
             </label>
+            @unless($isReadOnly)
             <button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" title="Add a sub-description line to this item">+ Sub-description</button>
+            @endunless
         </div>
     </td>
     <td class="num" {!! $cellAttrs !!}>
-        <input class="li-in li-qty" type="number" step="any" min="0" name="{{ $prefix }}[quantity]" value="{{ $item ? (float) $item->quantity : 1 }}" oninput="calcRow(this)" @disabled($kind === 'note') required>
+        <input class="li-in li-qty" type="number" step="any" min="0" name="{{ $prefix }}[quantity]" value="{{ $item ? (float) $item->quantity : 1 }}" oninput="calcRow(this)" @disabled($kind === 'note') @readonly($isReadOnly) required>
     </td>
     <td {!! $cellAttrs !!}>
-        <input class="li-in li-unit" list="unitList" name="{{ $prefix }}[unit]" value="{{ $item->unit ?? 'Nos' }}" placeholder="unit" @disabled($kind === 'note')>
+        <input class="li-in li-unit" list="unitList" name="{{ $prefix }}[unit]" value="{{ $item->unit ?? 'Nos' }}" placeholder="unit" @disabled($kind === 'note') @readonly($isReadOnly)>
     </td>
     <td class="num" {!! $cellAttrs !!}>
-        <input class="li-in li-price" type="number" step="0.01" min="0" name="{{ $prefix }}[unit_price]" value="{{ $item ? (float) $item->unit_price : 0 }}" oninput="calcRow(this)" @disabled($unpriced) required>
+        <input class="li-in li-price" type="number" step="0.01" min="0" name="{{ $prefix }}[unit_price]" value="{{ $item ? (float) $item->unit_price : 0 }}" oninput="calcRow(this)" @disabled($unpriced) @readonly($isReadOnly) required>
     </td>
     <td class="num li-total" {!! $cellAttrs !!}>
         <b>{{ $unpriced ? ($kind === 'note' ? '—' : ucfirst($kind)) : 'AED ' . number_format($amount, 2) }}</b>
         @if($canOverrideAmount)
             <span class="li-amount-wrap" @if(! $manual) hidden @endif>
                 <input type="hidden" class="li-manual" name="{{ $prefix }}[manual_amount]" value="{{ $manual ? 1 : 0 }}">
-                <input class="li-in li-amount" type="number" step="0.01" min="0" name="{{ $prefix }}[amount]" value="{{ $manual ? $amount : '' }}" oninput="calcRow(this)" aria-label="Amount override (AED)">
+                <input class="li-in li-amount" type="number" step="0.01" min="0" name="{{ $prefix }}[amount]" value="{{ $manual ? $amount : '' }}" oninput="calcRow(this)" @readonly($isReadOnly) aria-label="Amount override (AED)">
             </span>
+            @unless($isReadOnly)
             <button type="button" class="li-override" onclick="toggleAmountOverride(this)" @if($unpriced) hidden @endif title="{{ $manual ? 'Use Qty × Rate again' : 'Type the amount instead of Qty × Rate' }}">{{ $manual ? 'Use Qty × Rate' : 'Override' }}</button>
+            @endunless
         @elseif($manual)
             {{-- an approver's typed amount: sent back unchanged (the server keeps it only while qty and rate are unchanged) --}}
             <input type="hidden" class="li-manual" name="{{ $prefix }}[manual_amount]" value="1">
@@ -61,6 +66,7 @@
         @endif
     </td>
     <td class="ta-c" style="white-space: nowrap;">
+        @unless($isReadOnly)
         <div class="row-actions li-acts">
             <button type="button" class="act" onclick="moveRowUp(this)" title="Move up" aria-label="Move up">
                 <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up"/></svg>
@@ -72,5 +78,6 @@
                 <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
         </div>
+        @endunless
     </td>
 </tr>

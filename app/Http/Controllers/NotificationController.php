@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Transfer;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,6 +49,28 @@ class NotificationController extends Controller
     }
 
     /**
+     * Lightweight fingerprint of transfer state and the viewer's petty cash balance so open
+     * pages can detect remote approvals/rejections without re-rendering HTML on every poll.
+     */
+    public static function transferSignatureFor(?User $user): string
+    {
+        if (! $user) {
+            return '0||0|0.00';
+        }
+
+        $stats = Transfer::query()
+            ->selectRaw("COUNT(*) as total, MAX(updated_at) as max_updated, COALESCE(SUM(CASE status WHEN 'approved' THEN 1 WHEN 'rejected' THEN 2 WHEN 'receiver_approved' THEN 3 ELSE 0 END), 0) as status_sum")
+            ->first();
+
+        return implode('|', [
+            (int) ($stats->total ?? 0),
+            (string) ($stats->max_updated ?? ''),
+            (int) ($stats->status_sum ?? 0),
+            number_format((float) $user->cash_balance, 2, '.', ''),
+        ]);
+    }
+
+    /**
      * Get list of notifications for authenticated user.
      */
     public function index(Request $request): JsonResponse
@@ -68,6 +92,7 @@ class NotificationController extends Controller
             'success' => true,
             'unread_count' => $user->unreadNotifications()->count(),
             'notifications' => $notifications,
+            'transfer_sig' => self::transferSignatureFor($user),
         ]);
     }
 

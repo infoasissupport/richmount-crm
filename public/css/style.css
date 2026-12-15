@@ -1381,16 +1381,24 @@ body.fp-lock { overflow: hidden; }
 /* ---------- Login ---------- */
 .login {
   position: fixed; inset: 0; z-index: 1200;
-  display: grid; place-items: center;
-  padding: 16px;
+  display: flex; flex-direction: column; align-items: center;
+  overflow-y: auto;
+  padding: 24px 16px;
   background: var(--dark) url("../images/sidebar-bg.svg") center bottom / cover no-repeat;
 }
-.login-card { width: 100%; max-width: 400px; background: #fff; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow-lg); }
-.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.login-card {
+  margin: auto; flex: none;
+  width: 100%; max-width: 440px;
+  background: #fff; border-radius: 16px;
+  padding: 22px 26px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: var(--shadow-lg);
+}
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .login-brand strong { display: block; font-size: 19px; font-weight: 800; line-height: 1; }
 .login-brand small { display: block; font-size: 10.5px; letter-spacing: 3.4px; color: #555B63; margin-top: 5px; }
-.login-card h2 { font-size: 22px; font-weight: 800; }
-.login-card > p { color: var(--muted); font-size: 13px; margin-top: -8px; }
+.login-card h2 { font-size: 21px; font-weight: 800; }
+.login-card > p { color: var(--muted); font-size: 12.5px; line-height: 1.45; margin-top: -4px; }
+.login-card .field { gap: 5px; }
 
 /* ---------- Login: split hero + glass card ----------
    Sized from the viewport (vh/vw clamps) so the whole page fits one screen without scrolling. */
@@ -2243,6 +2251,25 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .li-opts .li-hide[hidden] { display: none; }
 .li-opts .subdesc-add-btn { font-size: 11px; padding: 2px 8px; color: var(--muted); }
 .items-table .item-row.is-unpriced .li-total b { color: var(--muted); font-weight: 600; }
+
+/* Read-only quotation builder (pending / approved / sent / awarded or non-editable views) */
+#quoteMainForm.is-readonly input[readonly],
+#quoteMainForm.is-readonly textarea[readonly],
+#quoteMainForm.is-readonly select[aria-disabled="true"],
+#quoteMainForm.is-readonly .rte-area[contenteditable="false"] {
+  background-color: #F8FAFC;
+  color: var(--text-2);
+  cursor: default;
+}
+#quoteMainForm.is-readonly .select-wrap:has(select[aria-disabled="true"]),
+#quoteMainForm.is-readonly select[aria-disabled="true"],
+#quoteMainForm.is-readonly input[type="date"][readonly],
+#quoteMainForm.is-readonly .li-hide {
+  pointer-events: none;
+}
+#quoteMainForm.is-readonly .rte-bar { display: none; }
+#quoteMainForm.is-readonly .items-table th:last-child,
+#quoteMainForm.is-readonly .items-table td:last-child { display: none; }
 .items-table .item-row.is-note td { background: #FBFBFD; }
 .li-acts { display: inline-flex; gap: 3px; align-items: center; justify-content: center; }
 .li-acts .act { width: 26px; height: 26px; border-radius: 6px; }

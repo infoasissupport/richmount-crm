@@ -100,6 +100,8 @@ class AuthTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Sign up');
         $response->assertSee('Super Admin');
+        $response->assertSee('Create Super Admin Account');
+        $response->assertSee('css/style.css?v=');
     }
 
     public function test_guest_can_register_initial_super_admin_when_none_exists(): void

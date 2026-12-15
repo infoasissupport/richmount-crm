@@ -27,6 +27,7 @@
         'rejected' => 'Revision Req.',
         default => ucfirst($quote?->status ?? 'Draft')
     };
+    $isReadOnly = $quote && (in_array($quote->status, ['pending', 'approved', 'sent', 'awarded'], true) || auth()->user()->cannot('update', $quote));
 @endphp
 
 <section class="page-head q-head" id="pageHead">
@@ -176,7 +177,7 @@
             <li class="{{ $curr > 4 ? 'done' : ($curr == 4 ? 'current' : '') }}"><span>4</span><em class="st-label">Sent</em></li>
             <li class="{{ $curr >= 5 ? 'done' : '' }}"><span>5</span><em class="st-label">Awarded</em></li>
         </ol>
-        @if($quote && in_array($quote->status, ['pending', 'approved', 'sent', 'awarded']))
+        @if($isReadOnly)
         <div style="display: flex; align-items: center; gap: 10px;">
             <span style="font-size: 12px; color: var(--muted, #64748B); display: inline-flex; align-items: center; gap: 5px;">
                 <svg class="ic xs" style="width: 13px; height: 13px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
@@ -223,7 +224,7 @@
         </div>
     @endif
 
-    <form id="quoteMainForm" method="POST" action="{{ $quote ? route('quotations.update', $quote) : route('quotations.store') }}">
+    <form id="quoteMainForm" class="{{ $isReadOnly ? 'is-readonly' : '' }}" data-readonly="{{ $isReadOnly ? '1' : '0' }}" method="POST" action="{{ $quote ? route('quotations.update', $quote) : route('quotations.store') }}">
         @csrf
         @if($quote)
             @method('PUT')
@@ -277,12 +278,12 @@
                     <div class="form-grid three q-meta q-cols-2-sm" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
                         <label class="field">
                             <span class="field-label">Quote Date</span>
-                            <input type="date" name="quote_date" id="quoteDate" value="{{ old('quote_date', $quote ? $quote->quote_date->format('Y-m-d') : date('Y-m-d')) }}" required>
+                            <input type="date" name="quote_date" id="quoteDate" value="{{ old('quote_date', $quote ? $quote->quote_date->format('Y-m-d') : date('Y-m-d')) }}" @readonly($isReadOnly) @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif required>
                         </label>
                         <label class="field">
                             <span class="field-label">Validity</span>
                             <span class="select-wrap">
-                                <select name="validity_days" id="validityDays">
+                                <select name="validity_days" id="validityDays" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
                                     <option value="15" {{ ($quote && $quote->validity_days == 15) ? 'selected' : '' }}>15 days</option>
                                     <option value="30" {{ (!$quote || $quote->validity_days == 30) ? 'selected' : '' }}>30 days</option>
                                     <option value="45" {{ ($quote && $quote->validity_days == 45) ? 'selected' : '' }}>45 days</option>
@@ -294,7 +295,7 @@
                         <label class="field q-span-full-sm">
                             <span class="field-label">Output Mode</span>
                             <span class="select-wrap">
-                                <select name="output_type" id="outputType">
+                                <select name="output_type" id="outputType" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
                                     <option value="tax" {{ (!$quote || $quote->output_type == 'tax') ? 'selected' : '' }}>Quote with Total + Tax (5%)</option>
                                     <option value="notax" {{ ($quote && $quote->output_type == 'notax') ? 'selected' : '' }}>Quote with Total without Tax</option>
                                     <option value="tech" {{ ($quote && $quote->output_type == 'tech') ? 'selected' : '' }}>Technical Quote (No Pricing)</option>
@@ -307,23 +308,23 @@
                     <div class="form-grid three q-cols-2-sm" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #eee;">
                         <label class="field">
                             <span class="field-label">Company Name <small class="muted">(client)</small></span>
-                            <input type="text" name="client_company" maxlength="150" value="{{ $field('client_company') }}" placeholder="{{ $lead->company_name }}">
+                            <input type="text" name="client_company" maxlength="150" value="{{ $field('client_company') }}" placeholder="{{ $lead->company_name }}" @readonly($isReadOnly)>
                         </label>
                         <label class="field">
                             <span class="field-label">Address</span>
-                            <input type="text" name="client_address" maxlength="255" value="{{ $field('client_address') }}" placeholder="e.g. DUBAI">
+                            <input type="text" name="client_address" maxlength="255" value="{{ $field('client_address') }}" placeholder="e.g. DUBAI" @readonly($isReadOnly)>
                         </label>
                         <label class="field">
                             <span class="field-label">PR Number</span>
-                            <input type="text" name="pr_number" maxlength="100" value="{{ $field('pr_number') }}" placeholder="N/A">
+                            <input type="text" name="pr_number" maxlength="100" value="{{ $field('pr_number') }}" placeholder="N/A" @readonly($isReadOnly)>
                         </label>
                         <label class="field">
                             <span class="field-label">Site Visited By</span>
-                            <input type="text" name="site_visited_by" maxlength="120" value="{{ $field('site_visited_by') }}" list="engineerNames" placeholder="Engineer name">
+                            <input type="text" name="site_visited_by" maxlength="120" value="{{ $field('site_visited_by') }}" list="engineerNames" placeholder="Engineer name" @readonly($isReadOnly)>
                         </label>
                         <label class="field span-2-of-3">
                             <span class="field-label" id="projectTitleLabel">{{ $currentType === 'simple' ? 'Subject' : 'Project Name' }}</span>
-                            <input type="text" name="project_title" maxlength="255" value="{{ $field('project_title') }}" placeholder="{{ $lead->subject }}">
+                            <input type="text" name="project_title" maxlength="255" value="{{ $field('project_title') }}" placeholder="{{ $lead->subject }}" @readonly($isReadOnly)>
                         </label>
                     </div>
                     <datalist id="engineerNames">
@@ -342,6 +343,7 @@
                         <h2>
                             Line Items
                         </h2>
+                        @unless($isReadOnly)
                         <div class="head-actions">
                             @php
                                 // catalog menu: the lead's department in full, then two items from each other trade
@@ -378,6 +380,7 @@
                                 Add Line Item
                             </button>
                         </div>
+                        @endunless
                     </header>
 
                     <div class="table-wrap page items-wrap">
@@ -487,8 +490,14 @@
                             $deptScope = $stdScopes[$deptKey] ?? $stdScopes['construction'];
                         @endphp
                         <div class="field full">
+                            @php
+                                $catalog = $catalog ?? config('quotation_catalog', []);
+                                $ownDept = $ownDept ?? (array_key_exists($lead->department, $catalog) ? $lead->department : array_key_first($catalog));
+                                $otherTrades = $otherTrades ?? collect($catalog)->except($ownDept)->flatMap(fn ($items) => array_slice($items, 0, 2));
+                            @endphp
                             <div style="display: flex; justify-content: space-between; align-items: center;">
                                 <label for="technicalDescriptionInput" class="field-label" style="margin-bottom: 0;">Technical Description &amp; Scope of Work</label>
+                                @unless($isReadOnly)
                                 <div class="catalog-wrap">
                                     <button class="btn btn-ghost btn-sm" type="button" id="techCatalogBtn" onclick="toggleTechCatalogMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="techCatalogMenu">
                                         Add from catalog
@@ -516,8 +525,9 @@
                                         @endif
                                     </div>
                                 </div>
+                                @endunless
                             </div>
-                            <textarea id="technicalDescriptionInput" name="technical_description" rows="3" maxlength="5000" placeholder="Method statement, execution timeline, materials grade...">{{ old('technical_description', $quote?->technical_description) }}</textarea>
+                            <textarea id="technicalDescriptionInput" name="technical_description" rows="3" maxlength="5000" placeholder="Method statement, execution timeline, materials grade..." @readonly($isReadOnly)>{{ old('technical_description', $quote?->technical_description) }}</textarea>
                         </div>
                         @include('quotations.partials.clause-field', [
                             'kind' => 'terms',
@@ -577,7 +587,7 @@
                         ])
                         <label class="field full">
                             <span class="field-label">Internal Notes (Not printed on client quotation)</span>
-                            <textarea name="internal_notes" rows="2" maxlength="2000" placeholder="Cost margin notes, sub-contractor pricing...">{{ old('internal_notes', $quote?->internal_notes) }}</textarea>
+                            <textarea name="internal_notes" rows="2" maxlength="2000" placeholder="Cost margin notes, sub-contractor pricing..." @readonly($isReadOnly)>{{ old('internal_notes', $quote?->internal_notes) }}</textarea>
                         </label>
                     </div>
                 </section>
@@ -588,6 +598,7 @@
                         <h2>
                             Point of Contact
                         </h2>
+                        @unless($isReadOnly)
                         <div class="head-actions">
                             <span class="select-wrap mini">
                                 <select id="pocSaved" aria-label="Use a saved contact" onchange="usePocContact(this.value)">
@@ -602,19 +613,20 @@
                                 Delete
                             </button>
                         </div>
+                        @endunless
                     </header>
                     <div class="form-grid three">
                         <label class="field">
                             <span class="field-label">Engineer Name</span>
-                            <input type="text" name="poc_name" id="pocName" maxlength="120" value="{{ $field('poc_name') }}" list="engineerNames">
+                            <input type="text" name="poc_name" id="pocName" maxlength="120" value="{{ $field('poc_name') }}" list="engineerNames" @readonly($isReadOnly)>
                         </label>
                         <label class="field">
                             <span class="field-label">Position</span>
-                            <input type="text" name="poc_position" id="pocPosition" maxlength="120" value="{{ $field('poc_position') }}" placeholder="Project Engineer">
+                            <input type="text" name="poc_position" id="pocPosition" maxlength="120" value="{{ $field('poc_position') }}" placeholder="Project Engineer" @readonly($isReadOnly)>
                         </label>
                         <label class="field">
                             <span class="field-label">Contact Number</span>
-                            <input type="text" name="poc_phone" id="pocPhone" maxlength="40" value="{{ $field('poc_phone') }}" placeholder="+971 …">
+                            <input type="text" name="poc_phone" id="pocPhone" maxlength="40" value="{{ $field('poc_phone') }}" placeholder="+971 …" @readonly($isReadOnly)>
                         </label>
                     </div>
                 </section>
@@ -628,10 +640,12 @@
                         </h2>
                     </header>
                     <input type="hidden" name="attachments_sync" value="1">
+                    @unless($isReadOnly)
                     <div class="field">
                         <span class="field-label">Add files</span>
                         <input type="file" id="attachmentInput" multiple aria-label="Add files">
                     </div>
+                    @endunless
                     @php $existingAttachments = $quote ? $quote->attachments : collect(); @endphp
                     <ul class="fd-list att-list" id="attachmentList">
                         @foreach($existingAttachments as $att)
@@ -645,6 +659,7 @@
                                 <button type="button" class="att-remove" data-att-remove title="Remove attachment" aria-label="Remove {{ $att->file_name }}">
                                     <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
                                 </button>
+                                @endunless
                                 <input type="hidden" name="attachments[{{ $att->id }}][path]" value="{{ $att->file_path }}">
                                 <input type="hidden" name="attachments[{{ $att->id }}][name]" value="{{ $att->file_name }}">
                                 <input type="hidden" name="attachments[{{ $att->id }}][size]" value="{{ $att->file_size }}">
@@ -673,9 +688,9 @@
                         <div class="sum-row disc">
                             <span>Discount</span>
                             <span class="disc-ctl">
-                                <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()">
+                                <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()" @readonly($isReadOnly)>
                                 <span class="select-wrap mini">
-                                    <select name="discount_type" id="discountType" onchange="calcTotals()">
+                                    <select name="discount_type" id="discountType" onchange="calcTotals()" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
                                         <option value="amt" {{ (!$quote || $quote->discount_type == 'amt') ? 'selected' : '' }}>AED</option>
                                         <option value="pct" {{ ($quote && $quote->discount_type == 'pct') ? 'selected' : '' }}>%</option>
                                     </select>
@@ -698,7 +713,7 @@
                             @php $vatPercent = round(((float) old('vat_rate', $quote ? $quote->vat_rate : 0.05)) * 100, 2); @endphp
                             {{-- the form sends the fraction (0.05); the visible box is in percent --}}
                             <span class="vat-input">
-                                <input type="number" id="vatPercent" min="0" max="100" step="0.01" value="{{ $vatPercent + 0 }}" oninput="syncVatRate(); calcTotals()" aria-label="VAT rate in percent">
+                                <input type="number" id="vatPercent" min="0" max="100" step="0.01" value="{{ $vatPercent + 0 }}" oninput="syncVatRate(); calcTotals()" aria-label="VAT rate in percent" @readonly($isReadOnly)>
                                 <span>%</span>
                             </span>
                             <input type="hidden" name="vat_rate" id="taxRate" value="{{ $vatPercent / 100 }}">
@@ -1648,7 +1663,13 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         store.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    function isQuoteReadOnly() {
+        var form = document.getElementById('quoteMainForm');
+        return Boolean(form && form.dataset.readonly === '1');
+    }
+
     function rteInit(root) {
+        var locked = isQuoteReadOnly();
         (root || document).querySelectorAll('.rte').forEach(function (rte) {
             if (rte.dataset.ready) return;
             rte.dataset.ready = '1';
@@ -1658,16 +1679,21 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             // saved descriptions are cleaned HTML; older ones are plain text with line breaks
             area.innerHTML = /<[a-z][^>]*>/i.test(value) ? value : rteEscape(value).replace(/\n/g, '<br>');
             store.value = area.textContent.trim() ? area.innerHTML : '';
-            area.addEventListener('input', function () { rteSync(area); });
-            // pasted text comes in plain, so outside formatting never sneaks in
-            area.addEventListener('paste', function (e) {
-                e.preventDefault();
-                document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text'));
-            });
+            area.contentEditable = locked ? 'false' : 'true';
+            area.setAttribute('aria-readonly', locked ? 'true' : 'false');
+            if (!locked) {
+                area.addEventListener('input', function () { rteSync(area); });
+                // pasted text comes in plain, so outside formatting never sneaks in
+                area.addEventListener('paste', function (e) {
+                    e.preventDefault();
+                    document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text'));
+                });
+            }
         });
     }
 
     function rteExec(rte, cmd, value) {
+        if (isQuoteReadOnly()) return;
         var area = rte.querySelector('.rte-area');
         area.focus();
         if (rteSaved && rteSaved.area === area) {
@@ -1679,6 +1705,34 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         document.execCommand(cmd, false, value || null);
         rteSync(area);
     }
+
+    function lockReadOnlyForm() {
+        var form = document.getElementById('quoteMainForm');
+        if (!form || form.dataset.readonly !== '1') return;
+        form.querySelectorAll('input:not([type="hidden"]), textarea').forEach(function (el) {
+            if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') {
+                el.tabIndex = -1;
+                el.setAttribute('aria-disabled', 'true');
+                el.addEventListener('click', function (e) { e.preventDefault(); });
+                el.addEventListener('keydown', function (e) { e.preventDefault(); });
+                return;
+            }
+            el.readOnly = true;
+            if (el.type === 'date') {
+                el.tabIndex = -1;
+                el.setAttribute('aria-disabled', 'true');
+                el.addEventListener('mousedown', function (e) { e.preventDefault(); });
+                el.addEventListener('keydown', function (e) { e.preventDefault(); });
+            }
+        });
+        form.querySelectorAll('select').forEach(function (sel) {
+            sel.tabIndex = -1;
+            sel.setAttribute('aria-disabled', 'true');
+            sel.addEventListener('mousedown', function (e) { e.preventDefault(); });
+            sel.addEventListener('keydown', function (e) { e.preventDefault(); });
+        });
+    }
+    document.addEventListener('DOMContentLoaded', lockReadOnlyForm);
 
     document.addEventListener('selectionchange', function () {
         var sel = window.getSelection();

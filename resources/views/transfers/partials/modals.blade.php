@@ -263,7 +263,24 @@
         const setText = (id, text) => { $id(id).textContent = text == null || text === '' ? '—' : text; };
         const withBranch = (name, branch) => name + (branch ? ' · ' + branch : '');
 
-        window.closeTransferPopup = id => { $id(id).style.display = 'none'; };
+        window.closeTransferPopup = id => {
+            $id(id).style.display = 'none';
+            window.dispatchEvent(new CustomEvent('rm:transfer-modal-closed'));
+        };
+
+        /** Refresh an open Transfer Details modal if a live update replaces its row underneath. */
+        window.syncOpenTransferDetails = function (root) {
+            const modal = $id('trDetailsModal');
+            if (!modal || modal.style.display === 'none' || !current) return;
+            const row = (root || document).querySelector('[data-transfer-id="' + current.id + '"][data-transfer]');
+            if (!row) return;
+            try {
+                const updated = JSON.parse(row.dataset.transfer);
+                if (JSON.stringify(updated) !== JSON.stringify(current)) {
+                    window.openTransferDetails(updated);
+                }
+            } catch (e) {}
+        };
 
         /** Clicking a transfer row (but not a link or button inside it) opens the details popup. */
         window.onTransferRowClick = function (event, row) {

@@ -93,7 +93,7 @@
     @endunless
 
     {{-- Internal Transfers Table --}}
-    <section class="card" id="transfersTable" >
+    <section class="card" id="transfersTable" data-transfer-sig="{{ \App\Http\Controllers\NotificationController::transferSignatureFor(auth()->user()) }}">
         <header class="card-head recent-head">
             <h2>Internal Transfers</h2>
             <div class="head-actions">
@@ -151,7 +151,7 @@
                             $transferDetails = $tr->detailsPayload(auth()->user());
                             $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true) && $tr->status !== 'approved';
                         @endphp
-                        <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @class(['needs-action' => $needsMyAction])>
+                        <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer-id="{{ $tr->id }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @class(['needs-action' => $needsMyAction])>
                             <td class="strong t-no">{{ $tr->transfer_number }}</td>
                             <td class="t-date">{{ $tr->date->format('d M Y') }}</td>
                             <td class="t-from" data-label="From">{{ $transferDetails['from'] }}</td>
@@ -370,6 +370,7 @@
 
 {{-- Internal Transfer details + approve / reject / verify / adjust popups --}}
 @include('transfers.partials.modals')
+@include('transfers.partials.live-sync', ['transferHostId' => 'transfersTable'])
 
 {{-- Engineer Cash Ledger Modal --}}
 <div class="modal-wrap" id="ledgerModal" style="display: none;">

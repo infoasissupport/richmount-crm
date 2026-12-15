@@ -120,12 +120,10 @@
             <div class="popover tb-pop notif-pop" id="notifMenuPop" style="display: none;">
                 <div class="notif-head" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line, #e2e8f0); background: var(--bg, #f8fafc);">
                     <strong style="font-size: 13.5px; font-weight: 700; color: var(--text, #1e293b);">Notifications</strong>
-                    @if($unreadNotifCount > 0)
-                    <form action="{{ route('notifications.readAll') }}" method="POST" style="margin: 0;">
+                    <form id="notifReadAllForm" action="{{ route('notifications.readAll') }}" method="POST" style="margin: 0;" @if($unreadNotifCount === 0) hidden @endif>
                         @csrf
                         <button type="submit" class="link-btn" style="background: none; border: none; color: var(--primary, #941C3C); font-size: 12px; font-weight: 600; cursor: pointer; padding: 0;">Mark all as read</button>
                     </form>
-                    @endif
                 </div>
 
                 <div class="notif-list" id="notifList" style="max-height: 380px; overflow-y: auto;">
@@ -322,11 +320,98 @@
         }
     });
 
+    var knownNotifIds = new Set(@json($recentNotifications->pluck('id')->values()));
+    var lastNotifPayloadKey = '';
+    var notifPollInFlight = false;
+    var notifReadUrlTpl = @json(route('notifications.read', '__NOTIF_ID__', false));
+
+    function escNotifHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function notifIconName(type) {
+        switch (type) {
+            case 'lead': return 'users';
+            case 'quote': return 'file-text';
+            case 'transfer': return 'refresh';
+            case 'expense': return 'nav-expenses';
+            default: return 'bell';
+        }
+    }
+
+    function renderNotifList(items) {
+        var listEl = document.getElementById('notifList');
+        if (!listEl) return;
+
+        if (!items || !items.length) {
+            listEl.innerHTML = '<div style="padding: 24px; text-align: center; color: var(--muted, #94a3b8); font-size: 13px;">'
+                + '<svg class="ic" style="width: 28px; height: 28px; margin: 0 auto 8px; display: block; opacity: 0.5;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>'
+                + 'No notifications</div>';
+            return;
+        }
+
+        var token = window.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '';
+        var frag = document.createDocumentFragment();
+
+        items.forEach(function (n) {
+            var form = document.createElement('form');
+            form.method = 'POST';
+            form.action = notifReadUrlTpl.replace('__NOTIF_ID__', encodeURIComponent(n.id));
+            form.style.cssText = 'margin: 0; display: block;';
+
+            var csrf = document.createElement('input');
+            csrf.type = 'hidden';
+            csrf.name = '_token';
+            csrf.value = token;
+            form.appendChild(csrf);
+
+            var btn = document.createElement('button');
+            btn.type = 'submit';
+            btn.className = 'notif n-' + (n.type || 'lead') + (n.unread ? ' unread' : '');
+            btn.style.cssText = 'width: 100%; border: none; background: ' + (n.unread ? 'rgba(148, 28, 60, 0.04)' : 'transparent') + '; border-bottom: 1px solid var(--line, #f1f5f9); display: flex; gap: 10px; padding: 10px 12px; text-align: left; cursor: pointer; transition: background 0.15s; position: relative;';
+
+            var icSpan = document.createElement('span');
+            icSpan.className = 'n-ic';
+            icSpan.style.cssText = 'width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: rgba(148, 28, 60, 0.1); color: var(--primary, #941C3C); flex-shrink: 0; margin-top: 2px;';
+            icSpan.innerHTML = '<svg class="ic" style="width: 16px; height: 16px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + escNotifHtml(notifIconName(n.type)) + '"/></svg>';
+
+            var bodySpan = document.createElement('span');
+            bodySpan.style.cssText = 'flex: 1; overflow: hidden;';
+
+            var titleEl = document.createElement('strong');
+            titleEl.style.cssText = 'display: block; font-size: 12.5px; font-weight: 600; color: var(--text, #1e293b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+            titleEl.textContent = n.title || 'Notification';
+
+            var textEl = document.createElement('p');
+            textEl.style.cssText = 'font-size: 11.5px; color: var(--muted, #64748b); margin: 2px 0 0; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;';
+            textEl.textContent = n.text || '';
+
+            var timeEl = document.createElement('small');
+            timeEl.style.cssText = 'display: block; font-size: 10.5px; color: var(--muted, #94a3b8); margin-top: 4px;';
+            timeEl.textContent = n.created_at || '';
+
+            bodySpan.appendChild(titleEl);
+            bodySpan.appendChild(textEl);
+            bodySpan.appendChild(timeEl);
+            btn.appendChild(icSpan);
+            btn.appendChild(bodySpan);
+            form.appendChild(btn);
+            frag.appendChild(form);
+        });
+
+        listEl.replaceChildren(frag);
+    }
+
     function refreshNotifications() {
+        if (notifPollInFlight) return;
+        notifPollInFlight = true;
         fetch('{{ route('notifications.index', [], false) }}', {
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
         })
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return r.ok ? r.json() : null; })
         .then(function(res) {
             if (!res || !res.success) return;
             var badge = document.getElementById('notifCount');
@@ -340,8 +425,44 @@
                     badge.style.display = 'none';
                 }
             }
+            var readAllForm = document.getElementById('notifReadAllForm');
+            if (readAllForm) {
+                readAllForm.hidden = !(res.unread_count > 0);
+            }
+
+            var items = Array.isArray(res.notifications) ? res.notifications : [];
+            items.forEach(function (n) {
+                if (n.unread && !knownNotifIds.has(n.id)) {
+                    knownNotifIds.add(n.id);
+                    if (n.type === 'transfer' && typeof window.showToast === 'function') {
+                        window.showToast(
+                            escNotifHtml((n.title || 'Transfer update') + (n.text ? ' — ' + n.text : '')),
+                            /reject/i.test(n.title || '') ? 'error' : 'ok'
+                        );
+                    }
+                } else {
+                    knownNotifIds.add(n.id);
+                }
+            });
+
+            var payloadKey = res.unread_count + '|' + items.map(function (n) { return n.id + ':' + (n.unread ? 1 : 0); }).join(',');
+            if (payloadKey !== lastNotifPayloadKey) {
+                lastNotifPayloadKey = payloadKey;
+                renderNotifList(items);
+            }
+
+            window.dispatchEvent(new CustomEvent('rm:live-sync', { detail: res }));
         })
-        .catch(function() {});
+        .catch(function() {})
+        .finally(function() {
+            notifPollInFlight = false;
+        });
     }
-    setInterval(refreshNotifications, 30000);
+    setInterval(function () {
+        if (document.visibilityState === 'visible') refreshNotifications();
+    }, 3000);
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') refreshNotifications();
+    });
+    window.addEventListener('focus', refreshNotifications);
 </script>

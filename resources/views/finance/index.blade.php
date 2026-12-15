@@ -55,7 +55,7 @@
     @endif
 
     {{-- Pending Internal Transfers Feed (cards share the Expense Bills .bill-* styles) --}}
-    <section class="card" id="pendingTransfersTable">
+    <section class="card" id="pendingTransfersTable" data-transfer-sig="{{ \App\Http\Controllers\NotificationController::transferSignatureFor(auth()->user()) }}">
         <header class="card-head">
             <h2>
                 Pending Internal Transfers
@@ -72,7 +72,7 @@
                     $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true);
                     $receiverAccepted = $tr->status === \App\Models\Transfer::STATUS_RECEIVER_APPROVED;
                 @endphp
-                <li class="bill-card clickable {{ $receiverAccepted ? 'is-approved' : 'is-pending' }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)">
+                <li class="bill-card clickable {{ $receiverAccepted ? 'is-approved' : 'is-pending' }}" data-transfer-id="{{ $tr->id }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)">
                     <div class="bill-top">
                         <div class="bill-id">
                             <strong>{{ $tr->transfer_number }}</strong>
@@ -143,6 +143,7 @@
 ])
 
 @include('transfers.partials.modals')
+@include('transfers.partials.live-sync', ['transferHostId' => 'pendingTransfersTable'])
 
 {{-- Edit Transfer Modal (Accountant Privilege) --}}
 <div class="modal-wrap" id="editTransferModal" style="display: none;" onclick="if(event.target === this) closeEditTransferModal()">

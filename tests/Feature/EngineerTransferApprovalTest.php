@@ -640,4 +640,43 @@ class EngineerTransferApprovalTest extends TestCase
             ->post(route('finance.transfers.approve', $otherPending))
             ->assertRedirect();
     }
+
+    public function test_notifications_endpoint_updates_transfer_sig_and_delivers_transfer_status_for_live_sender_sync(): void
+    {
+        Notification::fake(); // parent setUp enables fake; reset to real database notifications for this test
+        \Illuminate\Support\Facades\Facade::clearResolvedInstance(\Illuminate\Notifications\ChannelManager::class);
+        $this->app->forgetInstance(\Illuminate\Notifications\ChannelManager::class);
+
+        $transfer = $this->sendTransfer(100);
+
+        $expensesHtml = $this->actingAs($this->sender)
+            ->get(route('expenses.index'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-transfer-id="'.$transfer->id.'"', $expensesHtml);
+        $this->assertStringContainsString('data-transfer-sig="', $expensesHtml);
+        $this->assertStringContainsString('rm:live-sync', $expensesHtml);
+
+        $beforeSig = $this->actingAs($this->sender)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->json('transfer_sig');
+
+        // Receiver approves the transfer
+        $this->actingAs($this->receiver)
+            ->post(route('finance.transfers.approve', $transfer))
+            ->assertRedirect();
+
+        $afterPoll = $this->actingAs($this->sender)
+            ->getJson(route('notifications.index'))
+            ->assertOk()
+            ->json();
+
+        $this->assertNotSame($beforeSig, $afterPoll['transfer_sig']);
+        $this->assertGreaterThan(0, $afterPoll['unread_count']);
+        $this->assertSame('transfer', $afterPoll['notifications'][0]['type']);
+        $this->assertStringContainsString($transfer->transfer_number, $afterPoll['notifications'][0]['title']);
+        $this->assertTrue($afterPoll['notifications'][0]['unread']);
+    }
 }

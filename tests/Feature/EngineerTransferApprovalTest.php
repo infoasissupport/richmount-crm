@@ -147,6 +147,19 @@ class EngineerTransferApprovalTest extends TestCase
                 && $engineers->every(fn ($engineer) => $engineer->branch_id === $this->sender->branch_id));
     }
 
+    public function test_engineer_gets_the_cash_in_hand_search_without_the_branch_filter(): void
+    {
+        $this->actingAs($this->sender)->get('/expenses')
+            ->assertOk()
+            ->assertSee('name="cash_search"', false)
+            ->assertDontSee('name="cash_branch"', false);
+
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('name="cash_search"', false)
+            ->assertSee('name="cash_branch"', false);
+    }
+
     public function test_receiver_approval_completes_transfer_immediately_without_accountant_verification(): void
     {
         Notification::fake();
@@ -548,6 +561,10 @@ class EngineerTransferApprovalTest extends TestCase
         // Locked estimation user: web GETs redirect to /expenses#transfersTable; /expenses renders lock banner without New Transfer/Add Expense
         $this->actingAs($estimator)->get('/')->assertRedirect(route('expenses.index').'#transfersTable');
         $this->actingAs($estimator)->get('/leads')->assertRedirect(route('expenses.index').'#transfersTable');
+        $this->actingAs($estimator)->followingRedirects()->get('/leads')
+            ->assertOk()
+            ->assertSee('id="transferLockModal"', false)
+            ->assertSee('Account Actions Locked');
 
         $this->actingAs($estimator)->get('/expenses')
             ->assertOk()

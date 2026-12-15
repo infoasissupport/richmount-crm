@@ -327,4 +327,41 @@ class InvoiceTest extends TestCase
         $response->assertForbidden();
         $this->assertSame($before, (float) $invoice->fresh()->grand_total);
     }
+
+    public function test_edit_preview_renders_the_pdf_without_saving_the_changes(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $invoice = Invoice::with('lineItems')->firstOrFail();
+        $totalBefore = (float) $invoice->grand_total;
+        $itemsBefore = $invoice->lineItems->pluck('description')->all();
+
+        $response = $this->actingAs($accountant)->post(route('invoices.preview', $invoice), [
+            'invoice_date' => '2026-10-25',
+            'due_date' => '2026-11-24',
+            'client_trn' => '100999888700003',
+            'vat_rate' => 0.05,
+            'items' => [['description' => 'Previewed line', 'quantity' => 3, 'unit' => 'nos', 'unit_price' => 30000]],
+        ]);
+
+        $response->assertOk();
+        $response->assertHeader('content-type', 'application/pdf');
+        $this->assertStringStartsWith('inline;', $response->headers->get('content-disposition'));
+        $invoice->refresh();
+        $this->assertSame($totalBefore, (float) $invoice->grand_total);
+        $this->assertNotSame('100999888700003', $invoice->client_trn);
+        $this->assertSame($itemsBefore, $invoice->lineItems()->pluck('description')->all());
+    }
+
+    public function test_user_without_invoice_rights_cannot_preview_invoice_edits(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $invoice = Invoice::firstOrFail();
+
+        $this->actingAs($engineer)->post(route('invoices.preview', $invoice), [
+            'invoice_date' => '2026-10-25',
+            'due_date' => '2026-11-24',
+            'vat_rate' => 0,
+            'items' => [['description' => 'X', 'quantity' => 1, 'unit_price' => 1]],
+        ])->assertForbidden();
+    }
 }

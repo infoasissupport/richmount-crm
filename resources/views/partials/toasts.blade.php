@@ -30,6 +30,22 @@
     @endif
 </div>
 
+@if(session('transfer_lock_notice'))
+    {{-- the overdue-transfer lock is shown as a centred popup rather than a corner toast --}}
+    <div class="modal-wrap confirm-wrap" id="transferLockModal" style="display: grid;" onclick="if(event.target === this) this.remove()">
+        <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="transferLockTitle" aria-describedby="transferLockMessage">
+            <span class="confirm-icon tone-danger" aria-hidden="true">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-alert"/></svg>
+            </span>
+            <h3 id="transferLockTitle">Account Actions Locked</h3>
+            <p id="transferLockMessage">{{ session('transfer_lock_notice') }}</p>
+            <div class="confirm-actions" style="grid-template-columns: 1fr;">
+                <button class="btn btn-primary" type="button" onclick="document.getElementById('transferLockModal').remove()">OK, Got It</button>
+            </div>
+        </div>
+    </div>
+@endif
+
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         var toasts = document.querySelectorAll('.toasts .toast.show');

@@ -25,14 +25,6 @@
         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu"/></svg>
     </button>
 
-    <nav class="crumbs" aria-label="Breadcrumb">
-        <a class="crumb-home" href="{{ route('dashboard') }}" aria-label="Dashboard">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg>
-        </a>
-        <a class="crumb" href="{{ route('dashboard') }}">Dashboard</a>
-        @yield('breadcrumbs')
-    </nav>
-
     <a class="tb-logo" href="{{ route('dashboard') }}" aria-label="Rich Mount ERP - Dashboard" data-tip="Dashboard">
         <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount ERP" width="64" height="49">
     </a>

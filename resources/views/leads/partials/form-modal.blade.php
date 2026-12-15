@@ -35,11 +35,11 @@
                         <input name="lead_date" id="leadDateInput" type="date" value="{{ date('Y-m-d') }}" required>
                     </label>
 
-                    {{-- Row 2: Client Name with Add Client --}}
+                    {{-- Row 2: Lead Name with Add Client --}}
                     <div class="field span-2">
-                        <label class="field-label req" for="leadCompanyInput">Client Name</label>
+                        <label class="field-label req" for="leadCompanyInput">Lead Name</label>
                         <div class="input-action">
-                            <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Client Name" list="clientList" autocomplete="off">
+                            <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Lead Name" list="clientList" autocomplete="off">
                             <button type="button" class="btn btn-soft" id="addClientBtn" onclick="openAddClientPrompt()">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                                 Add Client
@@ -125,6 +125,12 @@
                         </span>
                     </label>
 
+                    {{-- Recorded By: who created the lead (the signed-in user for a new lead); display only --}}
+                    <label class="field">
+                        <span class="field-label">Recorded By</span>
+                        <input id="leadRecordedByInput" value="{{ auth()->user()?->name }}" readonly style="background: #F8F9FA;">
+                    </label>
+
                     {{-- Row 8: Notes --}}
                     <label class="field span-2">
                         <span class="field-label">Notes</span>
@@ -174,6 +180,7 @@
         document.getElementById('leadRfqInput').value = '';
         document.getElementById('leadBudgetInput').value = '';
         document.getElementById('leadNotesInput').value = '';
+        document.getElementById('leadRecordedByInput').value = @json(auth()->user()?->name ?? '');
         document.getElementById('leadBranchField').hidden = false;
         filterEngineersByBranch('');
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg> Create Lead';
@@ -210,6 +217,7 @@
         document.getElementById('leadBudgetInput').value = Number(lead.estimated_value) > 0 ? lead.estimated_value : '';
         document.getElementById('leadDateInput').value = lead.lead_date ? String(lead.lead_date).substring(0, 10) : '{{ date('Y-m-d') }}';
         document.getElementById('leadNotesInput').value = lead.notes || '';
+        document.getElementById('leadRecordedByInput').value = lead.recorded_by || '';
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg> Save Changes';
         showLeadModal();
     }

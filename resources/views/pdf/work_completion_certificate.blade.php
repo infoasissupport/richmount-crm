@@ -36,7 +36,7 @@
     <meta charset="utf-8">
     <title>{{ $wcc->certificate_number }} - Work Completion Report</title>
     <style>
-        @page { margin: 232px 42px 60px 42px; }
+        @page { margin: 262px 42px 60px 42px; }
         body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
         .box-glyph { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; }
 

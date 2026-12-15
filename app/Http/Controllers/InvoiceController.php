@@ -80,6 +80,16 @@ class InvoiceController extends Controller
     }
 
     /**
+     * Preview the Tax Invoice PDF with the Edit Tax Invoice form's values, without saving them.
+     */
+    public function preview(UpdateInvoiceRequest $request, Invoice $invoice): Response
+    {
+        $preview = $this->invoiceService->previewInvoice($invoice, $request->validated());
+
+        return $this->pdfService->generateTaxInvoicePdf($preview, inline: true);
+    }
+
+    /**
      * Open the Tax Invoice PDF in the browser (View), rather than downloading it.
      */
     public function viewPdf(Invoice $invoice): Response

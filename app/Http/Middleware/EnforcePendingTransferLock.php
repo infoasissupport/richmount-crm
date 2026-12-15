@@ -34,7 +34,7 @@ class EnforcePendingTransferLock
 
         if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
             return redirect()->to(route('expenses.index').'#transfersTable')
-                ->with('toast_error', $message);
+                ->with('transfer_lock_notice', $message);
         }
 
         abort(423, $message);

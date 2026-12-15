@@ -3,7 +3,9 @@
     The hidden .li-desc textarea keeps the original field name, so saving, autosave and the preview read it as before.
     Needs: $name, $value (saved HTML or plain text), $placeholder. Behaviour: rteInit() in the builder script.
 --}}
+@php $isReadOnly = $isReadOnly ?? false; @endphp
 <div class="rte">
+    @unless($isReadOnly)
     <div class="rte-bar" role="toolbar" aria-label="Text formatting">
         <button type="button" class="rte-btn" data-cmd="bold" title="Bold" aria-label="Bold"><b>B</b></button>
         <span class="rte-split">
@@ -30,6 +32,7 @@
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
         </button>
     </div>
-    <div class="rte-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Item description" data-placeholder="{{ $placeholder }}"></div>
+    @endunless
+    <div class="rte-area" contenteditable="{{ $isReadOnly ? 'false' : 'true' }}" role="textbox" aria-multiline="true" aria-readonly="{{ $isReadOnly ? 'true' : 'false' }}" aria-label="Item description" data-placeholder="{{ $placeholder }}"></div>
     <textarea class="li-desc" name="{{ $name }}" hidden>{{ $value }}</textarea>
 </div>

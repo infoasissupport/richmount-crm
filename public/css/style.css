@@ -2228,6 +2228,25 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .li-opts .li-hide[hidden] { display: none; }
 .li-opts .subdesc-add-btn { font-size: 11px; padding: 2px 8px; color: var(--muted); }
 .items-table .item-row.is-unpriced .li-total b { color: var(--muted); font-weight: 600; }
+
+/* Read-only quotation builder (pending / approved / sent / awarded or non-editable views) */
+#quoteMainForm.is-readonly input[readonly],
+#quoteMainForm.is-readonly textarea[readonly],
+#quoteMainForm.is-readonly select[aria-disabled="true"],
+#quoteMainForm.is-readonly .rte-area[contenteditable="false"] {
+  background-color: #F8FAFC;
+  color: var(--text-2);
+  cursor: default;
+}
+#quoteMainForm.is-readonly .select-wrap:has(select[aria-disabled="true"]),
+#quoteMainForm.is-readonly select[aria-disabled="true"],
+#quoteMainForm.is-readonly input[type="date"][readonly],
+#quoteMainForm.is-readonly .li-hide {
+  pointer-events: none;
+}
+#quoteMainForm.is-readonly .rte-bar { display: none; }
+#quoteMainForm.is-readonly .items-table th:last-child,
+#quoteMainForm.is-readonly .items-table td:last-child { display: none; }
 .items-table .item-row.is-note td { background: #FBFBFD; }
 .li-acts { display: inline-flex; gap: 3px; align-items: center; justify-content: center; }
 .li-acts .act { width: 26px; height: 26px; border-radius: 6px; }

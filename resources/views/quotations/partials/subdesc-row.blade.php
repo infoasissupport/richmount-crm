@@ -3,12 +3,14 @@
     Shares the parent item's qty / unit / unit price / total — no pricing cells here.
     Saved with type=subdesc (QuotationService). Needs: $prefix (e.g. items[3]), $value.
 --}}
+@php $isReadOnly = $isReadOnly ?? false; @endphp
 <tr class="subdesc-row">
     <td>
-        @include('quotations.partials.rte', ['name' => "{$prefix}[description]", 'value' => $value, 'placeholder' => 'Additional description / scope'])
+        @include('quotations.partials.rte', ['name' => "{$prefix}[description]", 'value' => $value, 'placeholder' => 'Additional description / scope', 'isReadOnly' => $isReadOnly])
         <input type="hidden" name="{{ $prefix }}[type]" value="subdesc">
     </td>
     <td class="ta-c" style="white-space: nowrap;">
+        @unless($isReadOnly)
         <div class="row-actions" style="display: inline-flex; gap: 3px; align-items: center; justify-content: center;">
             <button type="button" class="act" style="width: 26px; height: 26px; border-radius: 6px;" onclick="moveRowUp(this)" title="Move up" aria-label="Move up">
                 <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up"/></svg>
@@ -20,5 +22,6 @@
                 <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
         </div>
+        @endunless
     </td>
 </tr>

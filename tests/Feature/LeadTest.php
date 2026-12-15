@@ -275,6 +275,23 @@ class LeadTest extends TestCase
         $this->assertDatabaseMissing('leads', ['id' => $otherBranchLead->id, 'subject' => 'Estimator Updated Subject']);
     }
 
+    public function test_lead_branch_can_be_changed_only_to_a_branch_the_editor_works_in(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $estimator->update(['all_branches' => false]);
+        $lead = Lead::where('branch_id', $estimator->branch_id)->firstOrFail();
+        $otherBranch = Branch::where('id', '!=', $estimator->branch_id)->firstOrFail();
+        $payload = ['company_name' => $lead->company_name, 'subject' => $lead->subject ?: 'Subject', 'branch_id' => $otherBranch->id];
+
+        $this->actingAs($estimator)->put(route('leads.update', $lead), $payload)
+            ->assertSessionHasErrors(['branch_id' => 'You can only move a lead to a branch you work in.']);
+        $this->assertSame($estimator->branch_id, $lead->fresh()->branch_id);
+
+        $this->actingAs($superAdmin)->put(route('leads.update', $lead), $payload)->assertSessionHasNoErrors();
+        $this->assertSame($otherBranch->id, $lead->fresh()->branch_id);
+    }
+
     public function test_engineer_can_update_lead_in_own_branch_only(): void
     {
         $aliKhan = User::where('email', 'ali.khan@richmount.ae')->firstOrFail();

@@ -93,6 +93,7 @@ border-radius: 0px 20px 0 0;
   }
 }
 .brand img { width: 96px; height: auto; }
+.brand img.brand-mark { display: none; width: 46px; }
 .sidebar-close { display: none; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-name  { color:var(--primary) ; font-weight: 800; font-size: 17px; letter-spacing: .2px; line-height: 1; white-space: nowrap; }
@@ -178,6 +179,8 @@ position: relative;
 /* collapsed (desktop) */
 .app.collapsed { --sidebar-w: 84px; }
 .app.collapsed .brand { padding: 0; justify-content: center; }
+.app.collapsed .brand img.brand-logo { display: none; }
+.app.collapsed .brand img.brand-mark { display: block; }
 .app.collapsed .brand-text,
 .app.collapsed .nav-label,
 .app.collapsed .nav-chev,
@@ -364,7 +367,7 @@ a.pop-item { text-decoration: none; }
 .page-actions .split-btn .btn { height: auto; min-height: 42px; }
 
 .icon-btn {
-  width: 36px; height: 36px;
+  width: 30px; height: 30px;
   display: inline-grid; place-items: center;
   border-radius: 8px; color: var(--text-2);
   flex: none;
@@ -716,6 +719,7 @@ a.pop-item { text-decoration: none; }
   opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s;
 }
 .ui-tip.show { opacity: 1; transform: none; }
+.ui-tip.wrap { max-width: 320px; white-space: normal; overflow-wrap: anywhere; } /* full text of a cut-off cell (data-tip-overflow) */
 .ui-tip::after {
   content: ""; position: absolute; top: 100%; left: var(--tip-x, 50%); transform: translateX(-50%);
   border: 5px solid transparent; border-top-color: #1F2328;
@@ -859,6 +863,11 @@ body.fp-lock { overflow: hidden; }
 .cell-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .cell-text { text-transform: capitalize; display: flex; flex-direction: column; min-width: 0; max-width: 180px; white-space: nowrap;  text-overflow: ellipsis; }
 .cell-text small { font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+/* expenses list: a long vendor name stops at the column edge with … (full name on hover) instead of running over Type / Amount */
+@media (min-width: 769px) {
+  #expenseHistoryTable td.x-vendor .cell-text { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #expenseHistoryTable td.x-vendor .cell-text small { display: block; }
+}
 .cell-date { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .cell-date .ic { color: var(--muted); }
 .src-pill { border-radius: 6px; }
@@ -1052,12 +1061,16 @@ body.fp-lock { overflow: hidden; }
 #quoteEditModal { padding: 16px; }
 .quote-preview-frame { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: 8px; background: #F7F8FA; }
 .modal-xl { max-width: 1100px; }
-.modal-head, .drawer-head { display: flex; align-items: flex-start;
+.modal-head, .drawer-head { display: flex;
+   align-items:center;
    justify-content: space-between; gap: 12px; padding: 10px 20px 10px; border-bottom: 1px solid var(--line); }
 .modal-head h3, .drawer-head h3 { font-size: 20px; font-weight: 700; }
+/* popup close button: same soft brand look as the "Add Client" button (.btn-soft inside .input-action) */
+.modal-head .icon-btn, .drawer-head .icon-btn, .fp-head .fp-close { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-line); border-radius: 8px; }
+.modal-head .icon-btn:hover, .drawer-head .icon-btn:hover, .fp-head .fp-close:hover { background: var(--primary-soft-2); color: var(--primary); }
 .modal-head p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-.modal-body, .drawer-body { padding: 18px 20px; overflow-y: auto; }
-.modal-foot, .drawer-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: #FAFAFB; border-radius: 0 0 14px 14px; }
+.modal-body, .drawer-body { padding: 12px 12px; overflow-y: auto; }
+.modal-foot, .drawer-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 12px 12px; border-top: 1px solid var(--line); background: #FAFAFB; border-radius: 0 0 14px 14px; }
 .confirm-text { color: var(--text-2); line-height: 1.55; }
 
 .drawer-wrap { z-index: 90; justify-content: flex-end; padding: 0; }
@@ -1726,6 +1739,8 @@ body.compact .content { gap: 12px; }
   .app.collapsed .brand-text, .app.collapsed .nav-label, .app.collapsed .nav-chev, .app.collapsed .side-tagline, .app.collapsed .side-search input { display: revert; }
   .app.collapsed .nav-item { justify-content: flex-start; padding: 0 12px; }
   .app.collapsed .brand { padding: 0 18px 0 20px; justify-content: flex-start; }
+  .app.collapsed .brand img.brand-logo { display: block; }
+  .app.collapsed .brand img.brand-mark { display: none; }
   .nav-group.open .nav-sub { display: block; }
   .nav-group.open .nav-chev { transform: rotate(90deg); }
   .nav-flyout { display: none; }
@@ -3130,6 +3145,10 @@ textarea:focus, textarea:focus-visible,
 .stepper .st-label { font-style: normal; }
 #vpoList, #pexList { font-size: 11.5px; }
 #pexList .px-sub { font-size: 10.5px; color: var(--muted); }
+/* Tax Invoices card stretches beside the Activity Timeline: its pager sits at the card's bottom edge */
+#projInvoices { display: flex; flex-direction: column; }
+#projInvoices > :last-child:not(.inv-cards):not(header) { margin-top: auto; }
+#projInvoices > .inv-cards { margin-bottom: 12px; }
 /* project expenses on wide screens: fit the card with no sideways scroll — category, vendor and vehicle wrap,
    long vendor names / descriptions stop at two lines (full text on hover) */
 @media (min-width: 1200px) {

@@ -102,6 +102,15 @@ class User extends Authenticatable
     }
 
     /**
+     * Accountants and super admins share one Expenses / Finance layout: Expense Bills are approved on the
+     * Expenses page and the full expense history sits on Finance.
+     */
+    public function usesAccountantFinanceLayout(): bool
+    {
+        return $this->isAccountant() || $this->isSuperAdmin();
+    }
+
+    /**
      * Whether this user can hold a personal petty cash balance and send/receive cash transfers.
      */
     public function canHoldPettyCash(): bool
@@ -163,6 +172,7 @@ class User extends Authenticatable
         foreach (array_slice($words, 0, 2) as $w) {
             $initials .= strtoupper($w[0] ?? '');
         }
+
         return $initials ?: 'RM';
     }
 

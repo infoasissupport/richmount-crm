@@ -268,6 +268,14 @@ class LeadTest extends TestCase
             'branch_id' => $lead->branch_id,
         ];
 
+        // By default, estimator has no leads.edit access even in their own branch
+        $this->assertFalse($estimator->can('leads.edit'));
+        $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertForbidden();
+
+        // Once Super Admin grants leads.edit, estimator can edit in their own branch only
+        Role::findByName('estimation', 'web')->givePermissionTo('leads.edit');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
         $this->put('/leads/'.$ownBranchLead->id, $payload($ownBranchLead))->assertRedirect();
         $this->assertDatabaseHas('leads', ['id' => $ownBranchLead->id, 'subject' => 'Estimator Updated Subject']);
 
@@ -280,6 +288,9 @@ class LeadTest extends TestCase
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
         $estimator->update(['all_branches' => false]);
+        Role::findByName('estimation', 'web')->givePermissionTo('leads.edit');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
         $lead = Lead::where('branch_id', $estimator->branch_id)->firstOrFail();
         $otherBranch = Branch::where('id', '!=', $estimator->branch_id)->firstOrFail();
         $payload = ['company_name' => $lead->company_name, 'subject' => $lead->subject ?: 'Subject', 'branch_id' => $otherBranch->id];
@@ -435,7 +446,8 @@ class LeadTest extends TestCase
         $this->assertNull($lead->email);
         $this->assertSame('0.00', number_format((float) $lead->estimated_value, 2, '.', ''));
 
-        $this->put('/leads/'.$lead->id, [
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $this->actingAs($superAdmin)->put('/leads/'.$lead->id, [
             'company_name' => 'Malik Builders',
             'subject' => 'Home Extension Updated',
             'email' => '',
@@ -451,6 +463,8 @@ class LeadTest extends TestCase
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
         $branch = Branch::firstOrFail();
         $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
+        Role::findByName('estimation', 'web')->givePermissionTo('leads.edit');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $openLead = Lead::create([
             'lead_number' => 'LD-2026-9901',
@@ -521,5 +535,69 @@ class LeadTest extends TestCase
         ])->assertRedirect();
 
         $this->assertSame('Updated Active Project', $openLead->fresh()->subject);
+    }
+
+    public function test_estimation_user_cannot_edit_generated_lead_unless_super_admin_grants_access(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = Branch::findOrFail($estimator->branch_id);
+
+        // Estimator can still generate a new lead
+        $this->actingAs($estimator)->post('/leads', [
+            'company_name' => 'Locked Prospect Co',
+            'subject' => 'Epoxy Coating',
+            'contact_person' => 'Omar',
+            'phone' => '0501112233',
+            'source' => 'Website',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $lead = Lead::where('company_name', 'Locked Prospect Co')->latest('id')->firstOrFail();
+
+        // Once generated, estimator has no edit access in UI, web, or API
+        foreach (['/', '/leads', route('leads.show', $lead)] as $url) {
+            $this->actingAs($estimator)->get($url)
+                ->assertOk()
+                ->assertDontSee("aria-label=\"Edit {$lead->company_name}\"", false)
+                ->assertDontSee('onclick="openEditLeadModal(editLeadData)"', false);
+        }
+
+        $this->actingAs($estimator)->put(route('leads.update', $lead), [
+            'company_name' => 'Locked Prospect Co',
+            'subject' => 'Changed Without Permission',
+            'branch_id' => $branch->id,
+        ])->assertForbidden();
+
+        $this->actingAs($estimator, 'sanctum')->putJson("/api/v1/leads/{$lead->id}", [
+            'company_name' => 'Locked Prospect Co',
+            'subject' => 'Changed Without Permission',
+            'branch_id' => $branch->id,
+        ])->assertForbidden();
+
+        $this->assertSame('Epoxy Coating', $lead->fresh()->subject);
+
+        // Super Admin grants leads.edit permission to Estimation User via Role Permissions matrix
+        $this->actingAs($superAdmin)
+            ->patchJson(route('roles.permissions.update'), [
+                'role' => 'estimation',
+                'permission' => 'leads.edit',
+                'granted' => true,
+            ])
+            ->assertOk()
+            ->assertJson(['granted' => true]);
+
+        // Estimator can now edit the lead
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('onclick="openEditLeadModal(editLeadData)"', false);
+
+        $this->actingAs($estimator)->put(route('leads.update', $lead), [
+            'company_name' => 'Locked Prospect Co',
+            'subject' => 'Updated After Super Admin Grant',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $this->assertSame('Updated After Super Admin Grant', $lead->fresh()->subject);
     }
 }

@@ -12,10 +12,10 @@
     </button>
     @endcan
 @endif
-@if(! $quote || in_array($quote->status, ['draft', 'rejected'], true))
-    {{-- a new quotation: Save Draft creates it --}}
+@if(! $quote || in_array($quote->status, ['draft', 'rejected'], true) || ($quote->status === 'pending' && auth()->user()->can('update', $quote)))
+    {{-- a new quotation: Save Draft creates it; pending editable quotes show Save Changes --}}
     <button class="btn btn-ghost" type="button" onclick="submitQuoteForm()">
         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
-        Save Draft
+        {{ $quote && $quote->status === 'pending' ? 'Save Changes' : 'Save Draft' }}
     </button>
 @endif

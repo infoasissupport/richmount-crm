@@ -305,37 +305,68 @@ class QuotationBuilderTest extends TestCase
             ->assertSee('This quotation is waiting for your approval.');
     }
 
-    public function test_pending_quotation_renders_all_builder_fields_as_read_only(): void
+    public function test_pending_quotation_is_read_only_for_engineer_and_editable_for_estimation_user(): void
     {
         $engineer = $this->user('engineer');
         $estimator = $this->user('estimation');
         $quote = Quotation::where('branch_id', $engineer->branch_id)->firstOrFail();
         $quote->update(['status' => 'pending', 'prepared_by_id' => $engineer->id]);
 
-        foreach ([$engineer, $estimator] as $viewer) {
-            $html = $this->actingAs($viewer)
-                ->get(route('quotations.builder', ['id' => $quote->id]))
-                ->assertOk()
-                ->getContent();
+        // Submitting Engineer sees a locked read-only form
+        $engineerHtml = $this->actingAs($engineer)
+            ->get(route('quotations.builder', ['id' => $quote->id]))
+            ->assertOk()
+            ->getContent();
 
-            $this->assertStringContainsString('data-readonly="1"', $html);
-            $this->assertStringContainsString('contenteditable="false"', $html);
-            $this->assertStringNotContainsString('contenteditable="true"', $html);
-            $this->assertStringNotContainsString('class="rte-bar"', $html);
-            $this->assertStringNotContainsString('onclick="addLineItemRow()"', $html);
-            $this->assertStringNotContainsString('onclick="addSubDescRow(this)"', $html);
-            $this->assertStringNotContainsString('id="attachmentInput"', $html);
-            $this->assertMatchesRegularExpression('/<input[^>]*name="client_company"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<textarea[^>]*id="technicalDescriptionInput"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<textarea[^>]*id="termsClauseInput"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<textarea[^>]*id="paymentClauseInput"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<input[^>]*name="poc_name"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<input[^>]*id="discountValue"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<input[^>]*id="vatPercent"[^>]*readonly/i', $html);
-            $this->assertMatchesRegularExpression('/<select[^>]*id="outputType"[^>]*aria-disabled="true"/i', $html);
-        }
+        $this->assertStringContainsString('data-readonly="1"', $engineerHtml);
+        $this->assertStringContainsString('Read-only &mdash; Pending Approval', $engineerHtml);
+        $this->assertStringContainsString('contenteditable="false"', $engineerHtml);
+        $this->assertStringNotContainsString('contenteditable="true"', $engineerHtml);
+        $this->assertStringNotContainsString('class="rte-bar"', $engineerHtml);
+        $this->assertStringNotContainsString('onclick="addLineItemRow()"', $engineerHtml);
+        $this->assertStringNotContainsString('onclick="addSubDescRow(this)"', $engineerHtml);
+        $this->assertStringNotContainsString('id="attachmentInput"', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<input[^>]*name="client_company"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<textarea[^>]*id="technicalDescriptionInput"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<textarea[^>]*id="termsClauseInput"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<textarea[^>]*id="paymentClauseInput"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<input[^>]*name="poc_name"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<input[^>]*id="discountValue"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<input[^>]*id="vatPercent"[^>]*readonly/i', $engineerHtml);
+        $this->assertMatchesRegularExpression('/<select[^>]*id="outputType"[^>]*aria-disabled="true"/i', $engineerHtml);
 
-        // Draft quotations remain editable
+        // Estimation User can edit and save the engineer-submitted pending quotation before approving
+        $estimatorHtml = $this->actingAs($estimator)
+            ->get(route('quotations.builder', ['id' => $quote->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-readonly="0"', $estimatorHtml);
+        $this->assertStringNotContainsString('Read-only &mdash; Pending Approval', $estimatorHtml);
+        $this->assertStringContainsString('contenteditable="true"', $estimatorHtml);
+        $this->assertStringContainsString('class="rte-bar"', $estimatorHtml);
+        $this->assertStringContainsString('onclick="addLineItemRow()"', $estimatorHtml);
+        $this->assertStringContainsString('Save Changes', $estimatorHtml);
+        $this->assertDoesNotMatchRegularExpression('/<input[^>]*name="client_company"[^>]*readonly/i', $estimatorHtml);
+
+        // Estimation User saves updated line items and price on the pending quotation
+        $this->actingAs($estimator)
+            ->put(route('quotations.update', $quote), [
+                'validity_days' => 45,
+                'output_type' => 'tax',
+                'client_company' => 'Updated By Estimation',
+                'items' => [
+                    ['type' => 'item', 'description' => 'Revised Epoxy Scope', 'quantity' => 2, 'unit' => 'Sqm', 'unit_price' => 250],
+                ],
+            ])
+            ->assertRedirect();
+
+        $quote->refresh();
+        $this->assertSame('pending', $quote->status);
+        $this->assertSame('Updated By Estimation', $quote->client_company);
+        $this->assertSame(500.0, (float) $quote->subtotal);
+
+        // Draft quotations remain editable for the preparing engineer too
         $quote->update(['status' => 'draft']);
         $draftHtml = $this->actingAs($engineer)
             ->get(route('quotations.builder', ['id' => $quote->id]))

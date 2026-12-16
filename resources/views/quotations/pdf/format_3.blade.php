@@ -86,7 +86,7 @@
                 <tr>
                     <td rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $itemNo }}</td>
                     <td>{!! \App\Support\RichText::toHtml($item->description) !!}@include('quotations.pdf.photos', ['item' => $item])</td>
-                    <td class="num" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ (float) $item->quantity }}</td>
+                    <td class="num" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ (float) $item->quantity > 0 ? (float) $item->quantity : '' }}</td>
                     <td rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $item->unit }}</td>
                     @if($outputMode !== 'tech')
                         <td class="num" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ number_format($item->unit_price, 2) }}</td>

@@ -9,6 +9,7 @@ use App\Models\QuotationAttachment;
 use App\Models\User;
 use App\Notifications\QuotationApprovedNotification;
 use App\Services\DashboardService;
+use App\Services\QuotationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -719,6 +720,115 @@ class QuotationTest extends TestCase
         $builderResponse->assertSee(route('quotations.preview-pdf'), false);
     }
 
+    public function test_pdf_rows_without_figures_merge_into_the_item_above_column_by_column(): void
+    {
+        $quote = Quotation::firstOrFail();
+        $quote->update(['quote_type' => 'section']);
+        $quote->lineItems()->delete();
+        $quote->lineItems()->create(['sort_order' => 1, 'type' => 'item', 'description' => 'Supply works', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100]);
+        $quote->lineItems()->create(['sort_order' => 2, 'type' => 'note', 'description' => 'Site access by client', 'quantity' => 0, 'unit' => '', 'unit_price' => 0, 'total_amount' => 0]);
+        $quote->lineItems()->create(['sort_order' => 4, 'type' => 'item', 'pricing' => 'priced', 'description' => 'Left blank', 'quantity' => 0, 'unit' => '', 'unit_price' => 0, 'total_amount' => 0]);
+        // formatted text from the old editor, with a code escaped twice inside it
+        $old = $quote->lineItems()->create(['sort_order' => 3, 'type' => 'item', 'description' => 'placeholder', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 5, 'total_amount' => 5]);
+        $old->newQuery()->whereKey($old->id)->update(['description' => '<b>Paint &amp;amp; primer</b>']);
+        $quote = $quote->fresh(['lead', 'branch', 'lineItems']);
+
+        $html = view('quotations.pdf.standard', [
+            'quote' => $quote, 'lead' => $quote->lead, 'branch' => $quote->branch, 'items' => $quote->lineItems,
+            'outputMode' => 'tax', 'quoteType' => 'section',
+        ])->render();
+
+        $noteRow = preg_match('#Site access by client\s*</td>(.*?)</tr>#s', $html, $match) ? $match[1] : '';
+        // the item's Qty, Unit, Rate and Price cells span down over the empty row, which prints none of its own
+        $this->assertMatchesRegularExpression('#Supply works\s*</td>\s*<td class="c" rowspan=2>1</td>\s*<td class="c" rowspan=2>Nos</td>#', $html);
+        $this->assertStringNotContainsString('<td', $noteRow);
+        $this->assertMatchesRegularExpression('#Left blank\s*</td>\s*</tr>#', $html);
+        $this->assertStringContainsString('<b>Paint &amp; primer</b>', $html);
+    }
+
+    public function test_empty_qty_and_price_boxes_save_as_zero_and_unit_none_saves_no_unit(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $lead = Lead::where('stage', 'new')->firstOrFail();
+
+        $this->actingAs($estimator)->post('/quotations', [
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [
+                ['description' => 'Priced later', 'quantity' => '', 'unit' => '', 'unit_price' => '150'],
+                ['description' => 'Wall tiling', 'quantity' => '4', 'unit' => 'Sqm', 'unit_price' => '10'],
+            ],
+        ])->assertRedirect();
+
+        $quote = Quotation::where('lead_id', $lead->id)->latest('id')->firstOrFail();
+        $lines = $quote->lineItems()->orderBy('sort_order')->get();
+        $this->assertEquals(0, (float) $lines[0]->quantity);
+        $this->assertSame('', $lines[0]->unit);
+        $this->assertEquals(0, (float) $lines[0]->total_amount);
+        $this->assertSame('Sqm', $lines[1]->unit);
+        $this->assertEquals(40.00, (float) $quote->subtotal);
+
+        // the builder shows the zero quantity as an empty box and the unit as "None"
+        $this->get("/quotations/builder?id={$quote->id}")
+            ->assertOk()
+            ->assertSee('placeholder="0"', false)
+            ->assertDontSee('value="0" placeholder="0"', false);
+
+        // the printed quotation leaves Qty and Unit blank for that row
+        $quote->update(['quote_type' => 'section']);
+        $quote = $quote->fresh(['lead', 'branch', 'lineItems']);
+        $html = view('quotations.pdf.standard', [
+            'quote' => $quote, 'lead' => $quote->lead, 'branch' => $quote->branch, 'items' => $quote->lineItems,
+            'outputMode' => 'tax', 'quoteType' => 'section',
+        ])->render();
+        $this->assertMatchesRegularExpression('#Priced later\s*</td>\s*<td class="c"></td>\s*<td class="c"></td>#', $html);
+        $this->assertMatchesRegularExpression('#Wall tiling\s*</td>\s*<td class="c">4</td>\s*<td class="c">Sqm</td>#', $html);
+    }
+
+    public function test_line_item_unit_is_a_dropdown_and_keeps_an_older_unit(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $quote = Quotation::where('status', 'draft')->firstOrFail();
+        $quote->lineItems()->delete();
+        $quote->lineItems()->create(['sort_order' => 1, 'type' => 'item', 'description' => 'Floor tiling', 'quantity' => 2, 'unit' => 'M²', 'unit_price' => 10, 'total_amount' => 20]);
+        $quote->lineItems()->create(['sort_order' => 2, 'type' => 'item', 'description' => 'Skirting', 'quantity' => 1, 'unit' => 'Mtr', 'unit_price' => 5, 'total_amount' => 5]);
+
+        $builder = $this->actingAs($estimator)->get("/quotations/builder?id={$quote->id}");
+        $builder->assertOk()
+            ->assertSee('<select class="li-in li-unit"', false)
+            ->assertSeeInOrder(['<option value="" >None</option>', '>Nos</option>', '>Sqm</option>', '>M²</option>', '>Lsm</option>', '>M³</option>'], false)
+            ->assertSee('<option value="M²" selected>', false)
+            ->assertSee('<option value="Mtr" selected>', false);
+
+        $this->get(route('quotations.document', ['quotation' => $quote->id, 'mode' => 'tax']))
+            ->assertOk()
+            ->assertSee('M²');
+    }
+
+    public function test_item_description_prints_real_characters_instead_of_html_codes(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $quote = Quotation::firstOrFail();
+        $quote->lineItems()->delete();
+
+        // saved through the model: the codes become the characters they stand for
+        $saved = $quote->lineItems()->create(['sort_order' => 1, 'type' => 'item', 'description' => 'Tiles &amp; grout&nbsp;supply', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 0, 'total_amount' => 0]);
+        $this->assertSame('Tiles & grout supply', $saved->fresh()->getRawOriginal('description'));
+
+        // an older save still holding the codes (even escaped twice) prints cleanly too
+        $old = $quote->lineItems()->create(['sort_order' => 2, 'type' => 'item', 'description' => 'placeholder', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 0, 'total_amount' => 0]);
+        $old->newQuery()->whereKey($old->id)->update(['description' => 'Paint ;&nbsp; &amp;amp;nbsp;primer &lt;b&gt;']);
+
+        $this->actingAs($estimator)
+            ->get(route('quotations.document', ['quotation' => $quote->id, 'mode' => 'tax']))
+            ->assertOk()
+            ->assertSee('Tiles &amp; grout supply', false)
+            ->assertSee('Paint ;   primer &lt;b&gt;', false)
+            ->assertDontSee('&amp;nbsp;', false);
+    }
+
     public function test_quotation_terms_and_conditions_can_be_removed_and_does_not_revert_to_default(): void
     {
         $estimator = User::where('role_name', 'estimation')->first();
@@ -952,7 +1062,7 @@ class QuotationTest extends TestCase
             ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
             ->firstOrFail();
 
-        $engineerDraft = app(\App\Services\QuotationService::class)->createDraft($lead, [
+        $engineerDraft = app(QuotationService::class)->createDraft($lead, [
             'validity_days' => 30,
             'output_type' => 'tax',
             'items' => [

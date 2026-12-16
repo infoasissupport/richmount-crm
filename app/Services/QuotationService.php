@@ -239,7 +239,8 @@ class QuotationService
             if (! in_array($pricing, QuotationLineItem::PRICING, true)) {
                 $pricing = 'priced';
             }
-            $qty = (float) ($item['quantity'] ?? 1);
+            // an emptied Qty box means 0 (as the builder shows it); a row sent without a quantity at all still counts 1
+            $qty = array_key_exists('quantity', $item) ? (float) $item['quantity'] : 1.0;
             $price = $pricing === 'priced' ? (float) ($item['unit_price'] ?? 0) : 0.0;
             if ($blank && $price == 0.0 && $pricing === 'priced') {
                 continue;
@@ -261,7 +262,8 @@ class QuotationService
                 'pricing' => $pricing,
                 'hide_pricing' => $pricing !== 'priced' && ! empty($item['hide_pricing']),
                 'quantity' => $qty,
-                'unit' => mb_substr(trim((string) ($item['unit'] ?? '')), 0, 20) ?: 'Nos',
+                // "None" in the Unit dropdown is kept as no unit; a row sent without a unit at all gets Nos
+                'unit' => array_key_exists('unit', $item) ? mb_substr(trim((string) $item['unit']), 0, 20) : 'Nos',
                 'unit_price' => $price,
                 'total_amount' => $pricing === 'priced' ? $amount : 0,
                 'manual_amount' => $manual,

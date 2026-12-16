@@ -111,6 +111,26 @@ class User extends Authenticatable
     }
 
     /**
+     * Estimation users this user can filter the Leads list by: none for engineers, otherwise
+     * those in the branches this user works in, by name.
+     *
+     * @return Collection<int, User>
+     */
+    public function filterableEstimators(): Collection
+    {
+        if ($this->isEngineer()) {
+            return collect();
+        }
+
+        return static::query()
+            ->where('role_name', 'estimation')
+            ->orderBy('name')
+            ->get(['id', 'name', 'branch_id'])
+            ->filter(fn (User $estimator): bool => $this->canAccessBranch($estimator->branch_id))
+            ->values();
+    }
+
+    /**
      * Whether this user can hold a personal petty cash balance and send/receive cash transfers.
      */
     public function canHoldPettyCash(): bool

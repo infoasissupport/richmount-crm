@@ -58,6 +58,19 @@
                         </select>
                     </span>
 
+                    {{-- Estimation User filter (not shown to engineers) --}}
+                    @if($estimators->isNotEmpty())
+                        <span class="select-wrap mini with-icon">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user"/></svg>
+                            <select name="estimator_id" aria-label="Filter by estimation user" onchange="this.form.submit()">
+                                <option value="">All Estimation Users</option>
+                                @foreach($estimators as $estimator)
+                                    <option value="{{ $estimator->id }}" @selected((string) request('estimator_id') === (string) $estimator->id)>{{ $estimator->name }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    @endif
+
                     <span class="select-wrap mini with-icon">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
                         <select name="period" aria-label="Date period" onchange="this.form.submit()">

@@ -36,7 +36,8 @@ class DashboardController extends Controller
             return response()->json([
                 'success' => true,
                 'data' => [
-                    'kpis' => $kpis,
+                    // the web dashboard's blank placeholder card is left out of the API
+                    'kpis' => array_values(array_filter($kpis, fn (array $kpi): bool => empty($kpi['placeholder']))),
                     'pipeline' => $pipeline,
                     'recent_leads' => $recentLeads,
                     'recent_quotations' => $user->isAccountant()

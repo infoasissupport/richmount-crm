@@ -35,11 +35,11 @@
                         <input name="lead_date" id="leadDateInput" type="date" value="{{ date('Y-m-d') }}" required>
                     </label>
 
-                    {{-- Row 2: Lead Name with Add Client --}}
+                    {{-- Row 2: Client Name with Add Client --}}
                     <div class="field span-2">
-                        <label class="field-label req" for="leadCompanyInput">Lead Name</label>
+                        <label class="field-label req" for="leadCompanyInput">Client Name</label>
                         <div class="input-action">
-                            <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Lead Name" list="clientList" autocomplete="off">
+                            <input name="company_name" id="leadCompanyInput" required maxlength="120" placeholder="Client Name" list="clientList" autocomplete="off">
                             <button type="button" class="btn btn-soft" id="addClientBtn" onclick="openAddClientPrompt()">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
                                 Add Client
@@ -157,7 +157,7 @@
     </div>
 </div>
 
-{{-- Add Client: names a new client for this lead (fills Lead Name and the suggestions); opens above the lead popup --}}
+{{-- Add Client: names a new client for this lead (fills Client Name and the suggestions); opens above the lead popup --}}
 <div class="modal-wrap" id="addClientModal" style="display: none; z-index: 150;" onclick="if(event.target === this) closeAddClientModal()">
     <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="addClientTitle">
         <div class="modal-head">
@@ -169,7 +169,7 @@
         <form id="addClientForm" novalidate onsubmit="event.preventDefault(); saveAddClient();">
             <div class="modal-body">
                 <label class="field">
-                    <span class="field-label req">Lead Name</span>
+                    <span class="field-label req">Client Name</span>
                     <input id="addClientNameInput" maxlength="120" placeholder="e.g. Al Futtaim Group" autocomplete="off">
                 </label>
                 <p class="field-error" id="addClientError" hidden style="color: var(--red); font-size: 12px; margin: 6px 0 0;"></p>
@@ -270,7 +270,7 @@
         var name = input.value.trim();
         var error = document.getElementById('addClientError');
         if (!name) {
-            error.textContent = 'Please enter the lead name.';
+            error.textContent = 'Please enter the client name.';
             error.hidden = false;
             input.focus();
             return;

@@ -451,12 +451,6 @@
                     </div>
 
                     {{-- unit suggestions; any other unit can still be typed --}}
-                    <datalist id="unitList">
-                        @foreach(\App\Models\QuotationLineItem::UNITS as $unitOption)
-                            <option value="{{ $unitOption }}">
-                        @endforeach
-                    </datalist>
-
                     <datalist id="sectionSuggestions">
                         <option value="PRELIMINARIES">
                         <option value="SCOPE OF WORK">
@@ -1658,9 +1652,16 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
     }
 
+    // unformatted text is saved as plain text, so the browser's &nbsp; / &amp; codes never reach the quotation
+    function rteValue(area) {
+        var html = area.innerHTML;
+        if (!area.textContent.trim()) return '';
+        return /<[a-z][^>]*>/i.test(html) ? html : area.textContent.replace(/\u00a0/g, ' ');
+    }
+
     function rteSync(area) {
         var store = area.parentNode.querySelector('.li-desc');
-        store.value = area.textContent.trim() ? area.innerHTML : '';
+        store.value = rteValue(area);
         store.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
@@ -1678,8 +1679,27 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             var store = rte.querySelector('.li-desc');
             var value = store.value;
             // saved descriptions are cleaned HTML; older ones are plain text with line breaks
-            area.innerHTML = /<[a-z][^>]*>/i.test(value) ? value : rteEscape(value).replace(/\n/g, '<br>');
-            store.value = area.textContent.trim() ? area.innerHTML : '';
+            if (/<[a-z][^>]*>/i.test(value)) {
+                area.innerHTML = value;
+                // formatted text saved by the old editor can hold codes like &amp;amp; — show the real characters
+                var walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+                var textDecoder = document.createElement('textarea');
+                for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+                    for (var pass = 0; pass < 3 && /&[#a-z0-9]+;/i.test(node.nodeValue); pass++) {
+                        textDecoder.innerHTML = node.nodeValue;
+                        node.nodeValue = textDecoder.value;
+                    }
+                }
+            } else {
+                // plain text; older saves may still carry codes such as &amp;nbsp; — show the real characters
+                var decoder = document.createElement('textarea');
+                for (var i = 0; i < 3 && /&[#a-z0-9]+;/i.test(value); i++) {
+                    decoder.innerHTML = value;
+                    value = decoder.value;
+                }
+                area.innerHTML = rteEscape(value.replace(/\u00a0/g, ' ')).replace(/\n/g, '<br>');
+            }
+            store.value = rteValue(area);
             area.contentEditable = locked ? 'false' : 'true';
             area.setAttribute('aria-readonly', locked ? 'true' : 'false');
             if (!locked) {
@@ -1889,7 +1909,11 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         var area = row.querySelector('.rte-area');
         area.textContent = desc;
         rteSync(area);
-        row.querySelector('.li-unit').value = unit;
+        var unitSelect = row.querySelector('.li-unit');
+        if (unit && !Array.prototype.some.call(unitSelect.options, function (o) { return o.value === unit; })) {
+            unitSelect.add(new Option(unit, unit));
+        }
+        unitSelect.value = unit || '';
         var qty = row.querySelector('.li-qty');
         if (!parseFloat(qty.value)) qty.value = 1;
         calcRow(qty);

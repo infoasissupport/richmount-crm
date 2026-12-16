@@ -32,7 +32,8 @@ class QuotationLineItem extends Model
     ];
 
     /** Unit suggestions in the builder's unit dropdown (any other unit can still be typed). */
-    public const UNITS = ['Nos', 'Sqm', 'Lsm', 'Mtr', 'Pcs', 'Kg', 'Set', 'Unit'];
+    /** Units offered in the builder's Unit dropdown (M² / M³ use real superscript characters, so they print as such). */
+    public const UNITS = ['Nos', 'Sqm', 'M²', 'Lsm', 'M³'];
 
     /** Pricing modes of an item row. */
     public const PRICING = ['priced', 'included', 'excluded'];

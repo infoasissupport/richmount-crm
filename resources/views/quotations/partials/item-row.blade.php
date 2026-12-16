@@ -40,13 +40,28 @@
         </div>
     </td>
     <td class="num" {!! $cellAttrs !!}>
-        <input class="li-in li-qty" type="number" step="any" min="0" name="{{ $prefix }}[quantity]" value="{{ $item ? (float) $item->quantity : 1 }}" oninput="calcRow(this)" @disabled($kind === 'note') @readonly($isReadOnly) required>
+        <input class="li-in li-qty" type="number" step="any" min="0" name="{{ $prefix }}[quantity]" value="{{ $item && (float) $item->quantity > 0 ? (float) $item->quantity : '' }}" placeholder="0" oninput="calcRow(this)" @disabled($kind === 'note') @readonly($isReadOnly)>
     </td>
     <td {!! $cellAttrs !!}>
-        <input class="li-in li-unit" list="unitList" name="{{ $prefix }}[unit]" value="{{ $item->unit ?? 'Nos' }}" placeholder="unit" @disabled($kind === 'note') @readonly($isReadOnly)>
+        @php
+            // a new row starts at "None"; pick Nos, Sqm, M², Lsm or M³ when it applies
+            $unitValue = (string) ($item->unit ?? '');
+            // a unit saved before the dropdown (e.g. Mtr) stays selectable so the row keeps it
+            $unitOptions = in_array($unitValue, \App\Models\QuotationLineItem::UNITS, true) || $unitValue === ''
+                ? \App\Models\QuotationLineItem::UNITS
+                : [...\App\Models\QuotationLineItem::UNITS, $unitValue];
+        @endphp
+        <span class="select-wrap mini li-unit-wrap">
+            <select class="li-in li-unit" name="{{ $prefix }}[unit]" aria-label="Unit" @disabled($kind === 'note') @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
+                <option value="" @selected($unitValue === '')>None</option>
+                @foreach($unitOptions as $unitOption)
+                    <option value="{{ $unitOption }}" @selected($unitOption === $unitValue)>{{ $unitOption }}</option>
+                @endforeach
+            </select>
+        </span>
     </td>
     <td class="num" {!! $cellAttrs !!}>
-        <input class="li-in li-price" type="number" step="0.01" min="0" name="{{ $prefix }}[unit_price]" value="{{ $item ? (float) $item->unit_price : 0 }}" oninput="calcRow(this)" @disabled($unpriced) @readonly($isReadOnly) required>
+        <input class="li-in li-price" type="number" step="0.01" min="0" name="{{ $prefix }}[unit_price]" value="{{ $item && (float) $item->unit_price > 0 ? (float) $item->unit_price : '' }}" placeholder="0" oninput="calcRow(this)" @disabled($unpriced) @readonly($isReadOnly)>
     </td>
     <td class="num li-total" {!! $cellAttrs !!}>
         <b>{{ $unpriced ? ($kind === 'note' ? '—' : ucfirst($kind)) : 'AED ' . number_format($amount, 2) }}</b>

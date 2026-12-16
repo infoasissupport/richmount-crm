@@ -90,7 +90,7 @@
                             </div>
                         @endif
                     </td>
-                    <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ (float) $item->quantity }}</td>
+                    <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ (float) $item->quantity > 0 ? (float) $item->quantity : '' }}</td>
                     <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $item->unit }}</td>
                     @if($priced)
                         <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $money($item->unit_price) }}</td>

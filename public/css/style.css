@@ -3556,3 +3556,13 @@ textarea:focus, textarea:focus-visible,
 /* Close Lead button on the lead page: a quiet danger action beside Edit Lead */
 .btn.lead-close-btn { color: var(--red); border-color: var(--red-soft); }
 .btn.lead-close-btn:hover { background: var(--red-soft); color: var(--red); }
+
+/* Quotation line items: qty / unit price / amount are plain input boxes (no up-down spinner) */
+.li-in[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.li-in[type=number]::-webkit-inner-spin-button,
+.li-in[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Quotation line items: Unit is a dropdown (Nos, Sqm, M², Lsm, M³) sized like the other row inputs */
+.select-wrap.li-unit-wrap { width: 100px; }
+.select-wrap.li-unit-wrap select.li-unit { width: 100%; min-width: 0; height: 34px; padding: 0 26px 0 8px; font-size: 12.5px; border-radius: 6px; background-position: right 8px center; }
+.items-table .item-row.is-note .li-unit-wrap { visibility: hidden; }

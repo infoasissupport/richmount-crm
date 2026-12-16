@@ -8,6 +8,10 @@ class StoreQuotationRequest extends FormRequest
 {
     public function authorize(): bool
     {
+        if ($this->route('quotation')) {
+            return $this->user()?->can('quotes.edit') ?? false;
+        }
+
         return $this->user()?->can('quotes.create') ?? false;
     }
 

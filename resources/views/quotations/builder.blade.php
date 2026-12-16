@@ -27,7 +27,7 @@
         'rejected' => 'Revision Req.',
         default => ucfirst($quote?->status ?? 'Draft')
     };
-    $isReadOnly = $quote && (in_array($quote->status, ['pending', 'approved', 'sent', 'awarded'], true) || auth()->user()->cannot('update', $quote));
+    $isReadOnly = $quote && (in_array($quote->status, ['approved', 'sent', 'awarded'], true) || auth()->user()->cannot('update', $quote));
 @endphp
 
 <section class="page-head q-head" id="pageHead">
@@ -829,7 +829,7 @@
                 Once approved the quotation can be sent to the customer.
             </p>
         </div>
-        <form action="{{ route('quotations.approve', $quote) }}" method="POST">
+        <form id="approveQuoteForm" action="{{ route('quotations.approve', $quote) }}" method="POST" onsubmit="return submitApproveForm(event, this)">
             @csrf
             <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeApproveModal()">Cancel</button>
@@ -2368,18 +2368,19 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         document.getElementById('sumGrandTotal').textContent = 'AED ' + grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    // Auto-Save Endpoint Hook (supports both existing drafts and newly creating quotations)
-    @if(!$quote || in_array($quote->status, ['draft', 'rejected']))
+    // Auto-Save Endpoint Hook (supports drafts, revision-required, pending editable quotes, and new quotations)
+    @if(!$isReadOnly)
     var isAutosaving = false;
+    var activeSavePromise = null;
     var currentQuoteId = {{ $quote ? $quote->id : 'null' }};
     var currentAutosaveUrl = "{{ $quote ? route('quotations.autosave', $quote) : '' }}";
     var currentUpdateUrl = "{{ $quote ? route('quotations.update', $quote) : '' }}";
     var storeUrl = "{{ route('quotations.store') }}";
 
     function performAutoSave() {
-        if (isAutosaving) return;
+        if (isAutosaving && activeSavePromise) return activeSavePromise;
         var form = document.getElementById('quoteMainForm');
-        if (!form) return;
+        if (!form) return Promise.resolve();
 
         var isNew = !currentQuoteId;
         var url = isNew ? storeUrl : currentAutosaveUrl;
@@ -2393,7 +2394,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         var autoEl = document.getElementById('autosave');
         if (autoEl) autoEl.textContent = 'Saving...';
 
-        fetch(url, {
+        activeSavePromise = fetch(url, {
             method: 'POST',
             body: formData,
             headers: {
@@ -2456,7 +2457,10 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
         })
         .finally(function() {
             isAutosaving = false;
+            activeSavePromise = null;
         });
+
+        return activeSavePromise;
     }
 
     // Auto-save every 30 seconds
@@ -2511,11 +2515,27 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     }
 
     function openApproveModal() {
+        calcTotals();
         var modal = document.getElementById('approveModal');
+        var totalEl = modal ? modal.querySelector('.confirm-text b') : null;
+        var liveTotalEl = document.getElementById('sumGrandTotal');
+        if (totalEl && liveTotalEl) {
+            totalEl.textContent = liveTotalEl.textContent;
+        }
         if (modal) {
             modal.style.display = 'grid';
             modal.classList.add('open');
         }
+    }
+    function submitApproveForm(e, approveForm) {
+        if (typeof performAutoSave !== 'function') return true;
+        e.preventDefault();
+        var btn = approveForm.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        Promise.resolve(performAutoSave()).finally(function () {
+            approveForm.submit();
+        });
+        return false;
     }
     function closeApproveModal() {
         var modal = document.getElementById('approveModal');

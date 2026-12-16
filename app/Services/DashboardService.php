@@ -460,7 +460,8 @@ class DashboardService
     public function getRecentLeads(User $user, array $filters = []): LengthAwarePaginator
     {
         $query = Lead::accessibleBy($user)
-            ->with(['assignedEngineer', 'createdBy', 'branch', 'latestQuotation', 'projects']);
+            ->with(['assignedEngineer', 'createdBy', 'branch', 'latestQuotation', 'projects'])
+            ->withExists(['quotations as has_sent_quotation' => fn ($q) => $q->whereIn('status', ['sent', 'awarded'])]);
 
         $query->search($filters['search'] ?? null);
 
@@ -491,6 +492,7 @@ class DashboardService
         }
 
         return $query->latest('created_at')
+            ->latest('id')
             ->paginate(5)
             ->withQueryString();
     }

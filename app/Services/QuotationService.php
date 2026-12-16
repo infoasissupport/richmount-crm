@@ -349,6 +349,13 @@ class QuotationService
                 'text' => "Cloned from quotation {$source->quote_number}",
             ]);
 
+            $this->recordLeadActivity(
+                $clone,
+                $author,
+                'quote',
+                "Quotation {$clone->quote_number} cloned from {$source->quote_number} by {$author->name}"
+            );
+
             AuditService::log('cloned', $clone, "Cloned quotation {$clone->quote_number} from {$source->quote_number}");
 
             return $clone;
@@ -374,6 +381,13 @@ class QuotationService
             'action' => 'submitted',
             'text' => 'Quotation submitted for approval',
         ]);
+
+        $this->recordLeadActivity(
+            $quotation,
+            $author,
+            'status',
+            "Quotation {$quotation->quote_number} submitted for approval by {$author->name}"
+        );
 
         AuditService::log('submitted', $quotation, "Submitted quotation {$quotation->quote_number} for approval");
 
@@ -444,6 +458,13 @@ class QuotationService
             'text' => "Quotation approved by {$approver->name}",
         ]);
 
+        $this->recordLeadActivity(
+            $quotation,
+            $approver,
+            'status',
+            "Quotation {$quotation->quote_number} approved by {$approver->name}"
+        );
+
         AuditService::log('approved', $quotation, "Approved quotation {$quotation->quote_number}");
 
         $quotation->loadMissing(['lead.assignedEngineer', 'preparedBy']);
@@ -476,11 +497,12 @@ class QuotationService
             'status' => 'Revision Req.',
         ]);
 
-        $quotation->lead?->activities()->create([
-            'user_id' => $approver->id,
-            'kind' => 'status',
-            'text' => "Quotation {$quotation->quote_number} rejected: {$reason}",
-        ]);
+        $this->recordLeadActivity(
+            $quotation,
+            $approver,
+            'status',
+            "Quotation {$quotation->quote_number} rejected: {$reason}"
+        );
 
         QuotationHistory::create([
             'quotation_id' => $quotation->id,
@@ -542,6 +564,13 @@ class QuotationService
                 ],
             ]);
 
+            $this->recordLeadActivity(
+                $quotation,
+                $sender,
+                'status',
+                "Quotation {$quotation->quote_number} sent to {$recipient} via {$mode}"
+            );
+
             AuditService::log('sent', $quotation, "Marked quotation {$quotation->quote_number} as Sent via {$mode}");
 
             return $quotation;
@@ -573,6 +602,13 @@ class QuotationService
                 'action' => 'awarded',
                 'text' => "Quotation marked as Awarded ({$quotation->grand_total} AED)",
             ]);
+
+            $this->recordLeadActivity(
+                $quotation,
+                $user,
+                'status',
+                "Quotation {$quotation->quote_number} marked as Awarded (AED ".number_format((float) $quotation->grand_total, 2).')'
+            );
 
             AuditService::log('awarded', $quotation, "Awarded quotation {$quotation->quote_number}");
 
@@ -694,9 +730,28 @@ class QuotationService
                 'text' => $actionText,
             ]);
 
+            $this->recordLeadActivity(
+                $target,
+                $user,
+                'status',
+                $wasSent
+                    ? $actionText
+                    : "Quotation {$target->quote_number} moved to draft for editing: {$reason}"
+            );
+
             AuditService::log('reopened', $target, $actionText);
 
             return $target;
         });
+    }
+
+    protected function recordLeadActivity(Quotation $quotation, ?User $actor, string $kind, string $text): void
+    {
+        $quotation->lead?->activities()->create([
+            'user_id' => $actor?->id,
+            'kind' => $kind,
+            'text' => $text,
+            'metadata' => ['quotation_id' => $quotation->id],
+        ]);
     }
 }

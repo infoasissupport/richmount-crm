@@ -600,4 +600,70 @@ class LeadTest extends TestCase
 
         $this->assertSame('Updated After Super Admin Grant', $lead->fresh()->subject);
     }
+
+    public function test_lead_activity_timeline_records_and_displays_full_quotation_and_project_lifecycle(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $branch = Branch::findOrFail($estimator->branch_id);
+
+        $this->actingAs($estimator)->post('/leads', [
+            'company_name' => 'Full Timeline Client',
+            'subject' => 'Turnkey Warehouse Fitout',
+            'contact_person' => 'Rami',
+            'phone' => '0509988776',
+            'source' => 'Website',
+            'branch_id' => $branch->id,
+        ])->assertRedirect();
+
+        $lead = Lead::where('company_name', 'Full Timeline Client')->latest('id')->firstOrFail();
+
+        $this->actingAs($superAdmin)->post("/leads/{$lead->id}/assign", [
+            'engineer_id' => $engineer->id,
+        ])->assertRedirect();
+
+        // Draft -> Submit -> Approve -> Send -> Award -> Project
+        $this->actingAs($engineer)->post('/quotations', [
+            'lead_id' => $lead->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'submit_for_approval' => 1,
+            'items' => [
+                ['type' => 'item', 'description' => 'Warehouse Flooring', 'quantity' => 1, 'unit' => 'Lump Sum', 'unit_price' => 1000],
+            ],
+        ])->assertRedirect();
+
+        $quote = \App\Models\Quotation::where('lead_id', $lead->id)->latest('id')->firstOrFail();
+
+        $this->actingAs($estimator)->post(route('quotations.approve', $quote))->assertRedirect();
+        $this->actingAs($estimator)->post(route('quotations.send', $quote), [
+            'share_mode' => 'Email',
+            'recipient' => 'rami@example.com',
+        ])->assertRedirect();
+        $this->actingAs($estimator)->post(route('quotations.award', $quote))->assertRedirect();
+
+        $this->actingAs($superAdmin)->post(route('projects.store'), [
+            'name' => 'Turnkey Warehouse Fitout',
+            'branch_id' => $branch->id,
+            'lead_id' => $lead->id,
+            'quotation_id' => $quote->id,
+            'engineer_id' => $engineer->id,
+            'contract_value' => $quote->grand_total,
+        ])->assertRedirect();
+
+        $html = $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString("Lead {$lead->lead_number} created by {$estimator->name}", $html);
+        $this->assertStringContainsString("Lead assigned to {$engineer->name}", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} created as draft by {$engineer->name}", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} submitted for approval by {$engineer->name}", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} approved by {$estimator->name}", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} sent to rami@example.com via Email", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} marked as Awarded", $html);
+        $this->assertStringContainsString('created by', $html);
+        $this->assertStringContainsString('Open Project', $html);
+    }
 }

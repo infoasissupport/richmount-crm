@@ -89,6 +89,9 @@ class LeadAssignmentNotificationTest extends TestCase
             'assigned_engineer_id' => null,
         ]);
 
+        \Spatie\Permission\Models\Role::findByName('estimation', 'web')->givePermissionTo('leads.edit');
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
         $this->actingAs($estimator);
 
         // Update lead to assign engineer (as in the modal screenshot)

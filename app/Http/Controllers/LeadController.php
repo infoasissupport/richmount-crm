@@ -193,6 +193,7 @@ class LeadController extends Controller
             'quotations' => fn ($q) => auth()->user()
                 ? $q->accessibleBy(auth()->user())->with('preparedBy')
                 : $q->with('preparedBy'),
+            'projects',
             'attachments',
             'activities.user',
             'comments.user',

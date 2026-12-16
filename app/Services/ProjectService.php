@@ -32,6 +32,15 @@ class ProjectService
                 'text' => "Project created by {$author->name}",
             ]);
 
+            if ($project->lead_id) {
+                $project->lead?->activities()->create([
+                    'user_id' => $author->id,
+                    'kind' => 'project',
+                    'text' => "Project {$project->project_number} created by {$author->name}",
+                    'metadata' => ['project_id' => $project->id],
+                ]);
+            }
+
             AuditService::log('created', $project, "Created project {$project->project_number} for {$project->client_name}");
 
             return $project;
@@ -70,6 +79,18 @@ class ProjectService
                 'kind' => 'created',
                 'text' => "Project initiated from awarded quotation {$quotation->quote_number}",
             ]);
+
+            if ($lead) {
+                $lead->activities()->create([
+                    'user_id' => $author->id,
+                    'kind' => 'project',
+                    'text' => "Project {$project->project_number} created from awarded quotation {$quotation->quote_number}",
+                    'metadata' => [
+                        'quotation_id' => $quotation->id,
+                        'project_id' => $project->id,
+                    ],
+                ]);
+            }
 
             AuditService::log('created', $project, "Created project {$project->project_number} from quote {$quotation->quote_number}");
 

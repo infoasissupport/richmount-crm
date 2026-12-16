@@ -166,7 +166,7 @@ class Lead extends Model
 
     public function activities(): HasMany
     {
-        return $this->hasMany(LeadActivity::class)->latest();
+        return $this->hasMany(LeadActivity::class)->latest()->latest('id');
     }
 
     /**

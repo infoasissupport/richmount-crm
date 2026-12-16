@@ -87,7 +87,7 @@ class RolesAndPermissionsSeeder extends Seeder
         $estimation = Role::firstOrCreate(['name' => 'estimation', 'guard_name' => 'web']);
         $estimation->syncPermissions([
             'dashboard.view',
-            'leads.view', 'leads.create', 'leads.edit', 'leads.assign', 'leads.delete',
+            'leads.view', 'leads.create', 'leads.assign', 'leads.delete',
             'quotes.view', 'quotes.create', 'quotes.edit', 'quotes.submit', 'quotes.approve', 'quotes.send', 'quotes.award',
             'projects.view', 'projects.edit',
             'expenses.view', 'expenses.create',

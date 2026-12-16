@@ -50,6 +50,29 @@
         $rows[] = ['kind' => $line->isSection() ? 'section' : ($line->isNote() ? 'note' : 'item'), 'line' => $line, 'subdescs' => []];
     }
 
+    // rows with nothing in Qty / Unit / Rate / Price (description-only rows, items left blank) join the item above
+    // column by column: that item's figure cells span down over them, and they print no figure cells of their own
+    $hasNoFigures = fn (array $row) => $row['kind'] === 'note' || ($row['kind'] === 'item' && ! $row['line']->isUnpriced()
+        && (float) $row['line']->quantity <= 0 && trim((string) $row['line']->unit) === ''
+        && (float) $row['line']->unit_price <= 0 && (float) $row['line']->total_amount <= 0);
+    $figureSpan = [];   // row index => how many rows its figure cells cover
+    $spannedRows = [];  // row index => true when an item above already covers its figure cells
+    $spanOwner = null;
+    foreach ($rows as $i => $row) {
+        if ($row['kind'] === 'section') {
+            $spanOwner = null;
+        } elseif ($hasNoFigures($row) && $spanOwner !== null) {
+            $figureSpan[$spanOwner]++;
+            $spannedRows[$i] = true;
+        } elseif ($hasNoFigures($row)) {
+            $figureSpan[$i] = 1;
+        } else {
+            $figureSpan[$i] = 1;
+            // a "simple" quotation prints photos in a row of their own under the item, which a span cannot cross
+            $spanOwner = ($quoteType === 'simple' && ! empty($row['line']->photos)) ? null : $i;
+        }
+    }
+
     // section subtotals (section type, when more than one section has priced items)
     $sectionTotals = [];
     $current = null;
@@ -200,20 +223,27 @@
                         @endforeach
                     @endif
                 </td>
-                @if($row['kind'] === 'note')
-                    <td colspan="{{ $cols - 2 }}"></td>
+                @php
+                    $span = $figureSpan[$index] ?? 1;
+                    $rowspan = $span > 1 ? ' rowspan=' . $span : '';
+                @endphp
+                @if(isset($spannedRows[$index]))
+                    {{-- the item above covers Qty, Unit, Rate and Price for this row --}}
+                @elseif($hasNoFigures($row))
+                    {{-- nothing to show in Qty, Unit, Rate or Price: one blank cell --}}
+                    <td colspan="{{ $cols - 2 }}"{{ $rowspan }}></td>
                 @elseif($line->isUnpriced() && $line->hide_pricing)
-                    <td class="c" colspan="{{ $cols - 2 }}"><b>{{ ucfirst($line->pricing) }}</b></td>
+                    <td class="c" colspan="{{ $cols - 2 }}"{{ $rowspan }}><b>{{ ucfirst($line->pricing) }}</b></td>
                 @else
-                    <td class="c">{{ $qty($line->quantity) }}</td>
-                    <td class="c">{{ $line->unit }}</td>
+                    <td class="c"{{ $rowspan }}>{{ (float) $line->quantity > 0 ? $qty($line->quantity) : '' }}</td>
+                    <td class="c"{{ $rowspan }}>{{ $line->unit }}</td>
                     @if($priced)
                         @if($line->isUnpriced())
-                            <td class="c"></td>
-                            <td class="c"><b>{{ ucfirst($line->pricing) }}</b></td>
+                            <td class="c"{{ $rowspan }}></td>
+                            <td class="c"{{ $rowspan }}><b>{{ ucfirst($line->pricing) }}</b></td>
                         @else
-                            <td class="c">{{ (float) $line->unit_price > 0 ? $qty($line->unit_price) : '' }}</td>
-                            <td class="r">{{ (float) $line->total_amount > 0 ? $money($line->total_amount) : '' }}</td>
+                            <td class="c"{{ $rowspan }}>{{ (float) $line->unit_price > 0 ? $qty($line->unit_price) : '' }}</td>
+                            <td class="r"{{ $rowspan }}>{{ (float) $line->total_amount > 0 ? $money($line->total_amount) : '' }}</td>
                         @endif
                     @endif
                 @endif

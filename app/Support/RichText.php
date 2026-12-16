@@ -31,7 +31,7 @@ class RichText
     {
         $html = (string) $html;
         if (! self::isHtml($html)) {
-            return $html;
+            return self::decodeEntities($html);
         }
 
         $doc = new DOMDocument;
@@ -51,18 +51,36 @@ class RichText
      */
     public static function toHtml(?string $text): string
     {
-        return self::isHtml($text) ? self::clean($text) : nl2br(e((string) $text), false);
+        return self::isHtml($text) ? self::clean($text) : nl2br(e(self::decodeEntities((string) $text)), false);
     }
 
     /** Plain text (CSV, integrations, previews). */
     public static function toPlain(?string $text): string
     {
         if (! self::isHtml($text)) {
-            return (string) $text;
+            return self::decodeEntities((string) $text);
         }
         $withBreaks = preg_replace(['#<br\s*/?>#i', '#<li>#i'], ["\n", "\n• "], self::clean($text));
 
         return trim(html_entity_decode(strip_tags($withBreaks), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    /**
+     * Turn HTML entities in plain text back into the characters they stand for (&nbsp; becomes a normal space).
+     * The editor used to save unformatted text as its raw HTML, so codes like &amp; and &nbsp; were printed literally.
+     */
+    protected static function decodeEntities(string $text): string
+    {
+        if (! str_contains($text, '&')) {
+            return $text;
+        }
+
+        // saved more than once, a code can be escaped twice (&amp;nbsp;): decode until nothing changes
+        for ($pass = 0; $pass < 3 && preg_match('/&[#a-z0-9]+;/i', $text); $pass++) {
+            $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        return str_replace("\u{00A0}", ' ', $text);
     }
 
     protected static function cleanChildren(DOMNode $node): string
@@ -78,7 +96,8 @@ class RichText
     protected static function cleanNode(DOMNode $node): string
     {
         if ($node->nodeType === XML_TEXT_NODE) {
-            return e($node->nodeValue);
+            // text the old editor escaped once too often (&amp;amp; inside formatted text) prints as the real character
+            return e(self::decodeEntities($node->nodeValue));
         }
         if (! $node instanceof DOMElement) {
             return '';

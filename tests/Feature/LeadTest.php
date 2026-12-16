@@ -763,4 +763,55 @@ class LeadTest extends TestCase
         $this->assertStringContainsString('created by', $html);
         $this->assertStringContainsString('Open Project', $html);
     }
+
+    public function test_create_quotation_button_is_hidden_once_a_quote_is_sent_or_awarded_from_lead(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = Branch::findOrFail($estimator->branch_id);
+
+        $lead = Lead::create([
+            'lead_number' => 'LD-2026-9955',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Sent Quote Hide LLC',
+            'subject' => 'Warehouse Painting',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'sent',
+            'status' => 'Closed',
+            'estimated_value' => 5000,
+        ]);
+
+        \App\Models\Quotation::create([
+            'quote_number' => 'RM-QT-2026-9955',
+            'lead_id' => $lead->id,
+            'branch_id' => $branch->id,
+            'prepared_by_id' => $estimator->id,
+            'quote_date' => now()->toDateString(),
+            'status' => 'sent',
+            'grand_total' => 5000,
+        ]);
+
+        // Lead detail page hides Create Quotation button
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertDontSee('Create Quotation')
+            ->assertDontSee('Open Draft Quotation')
+            ->assertDontSee(route('quotations.builder', ['lead' => $lead->id]), false);
+
+        // Quick view on Leads index and quotable scope also omit Create Quotation
+        $leadsIndexHtml = $this->actingAs($estimator)->get(route('leads.index'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringNotContainsString(route('quotations.builder', ['lead' => $lead->id]), $leadsIndexHtml);
+        $this->assertFalse(Lead::quotable()->where('id', $lead->id)->exists());
+
+        // Awarded leads also hide Create Quotation
+        $lead->update(['stage' => 'awarded', 'status' => 'Won']);
+        $lead->quotations()->update(['status' => 'awarded']);
+
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertDontSee('Create Quotation')
+            ->assertDontSee(route('quotations.builder', ['lead' => $lead->id]), false);
+    }
 }

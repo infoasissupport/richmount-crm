@@ -122,23 +122,27 @@
                                     : null;
                                 $project = $lead->projects->first();
 
-                                // data for the Quick view drawer
-                                $quick = [
-                                    'name' => $leadName,
-                                    'initials' => $initials($leadName),
-                                    'tone' => $avTone($leadName),
-                                    'subject' => $lead->subject,
-                                    'status' => $lead->statusLabel(),
-                                    'statusTone' => $lead->statusTone(),
-                                    'stage' => $lead->stage,
-                                    'url' => route('leads.show', $lead),
-                                    'edit' => auth()->user()->can('update', $lead) ? $editLead : null,
-                                    'createQuoteUrl' => auth()->user()->can('quotes.create')
-                                        ? ($q && $q->status === 'draft'
-                                            ? route('quotations.builder', ['id' => $q->id])
-                                            : route('quotations.builder', ['lead' => $lead->id]))
-                                        : null,
-                                    'createQuoteLabel' => ($q && $q->status === 'draft') ? 'Open Draft Quotation' : 'Create Quotation',
+                                    $hasDraftQuote = $q && $q->status === 'draft';
+                                    $canQuoteFromQuick = auth()->user()->can('quotes.create')
+                                        && ($hasDraftQuote || $lead->canCreateQuotation());
+
+                                    // data for the Quick view drawer
+                                    $quick = [
+                                        'name' => $leadName,
+                                        'initials' => $initials($leadName),
+                                        'tone' => $avTone($leadName),
+                                        'subject' => $lead->subject,
+                                        'status' => $lead->statusLabel(),
+                                        'statusTone' => $lead->statusTone(),
+                                        'stage' => $lead->stage,
+                                        'url' => route('leads.show', $lead),
+                                        'edit' => auth()->user()->can('update', $lead) ? $editLead : null,
+                                        'createQuoteUrl' => $canQuoteFromQuick
+                                            ? ($hasDraftQuote
+                                                ? route('quotations.builder', ['id' => $q->id])
+                                                : route('quotations.builder', ['lead' => $lead->id]))
+                                            : null,
+                                        'createQuoteLabel' => $hasDraftQuote ? 'Open Draft Quotation' : 'Create Quotation',
                                     'rows' => array_values(array_filter([
                                         ['Lead No', $lead->lead_number],
                                         ['Company', $lead->company_name ?: '—'],

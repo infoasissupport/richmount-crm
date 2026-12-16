@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Branch;
 use App\Models\Lead;
+use App\Models\Quotation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -53,6 +54,102 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertSee('Recorded By')
             ->assertSee('"recorded_by":'.json_encode($estimator->name), false);
+    }
+
+    public function test_estimation_user_closes_an_open_lead_with_a_reason(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $lead = Lead::firstOrFail();
+        $lead->update(['branch_id' => $estimator->branch_id, 'status' => 'Open', 'stage' => 'new']);
+
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('id="closeLeadBtn"', false)
+            ->assertSee(route('leads.close', $lead), false);
+
+        $this->actingAs($estimator)
+            ->post(route('leads.close', $lead), ['close_reason' => 'Outside our scope of work'])
+            ->assertRedirect(route('leads.show', $lead));
+
+        $lead->refresh();
+        $this->assertSame('Closed', $lead->status);
+        $this->assertSame('Outside our scope of work', $lead->close_reason);
+        $this->assertSame($estimator->id, $lead->closed_by_id);
+        $this->assertNotNull($lead->closed_at);
+        $this->assertDatabaseHas('lead_activities', [
+            'lead_id' => $lead->id,
+            'text' => "Lead closed by {$estimator->name}. Reason: Outside our scope of work",
+        ]);
+
+        $this->actingAs($estimator)->get(route('leads.show', $lead))
+            ->assertOk()
+            ->assertSee('Reason: Outside our scope of work')
+            ->assertDontSee('id="closeLeadBtn"', false);
+
+        $this->actingAs($estimator)
+            ->post(route('leads.close', $lead), ['close_reason' => 'Closing it twice'])
+            ->assertForbidden();
+    }
+
+    public function test_estimation_user_closes_a_lead_from_the_leads_list(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $lead = Lead::firstOrFail();
+        $lead->update(['branch_id' => $estimator->branch_id, 'status' => 'Open', 'stage' => 'new']);
+
+        $this->actingAs($estimator)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('id="rowCloseLeadModal"', false)
+            ->assertSee('data-close-lead', false);
+
+        $this->actingAs($estimator)
+            ->from(route('leads.index'))
+            ->post(route('leads.close', $lead), [
+                'close_reason' => 'Client cancelled the enquiry',
+                'close_lead_url' => route('leads.close', $lead),
+            ])
+            ->assertRedirect(route('leads.index'));
+
+        $this->assertSame('Closed', $lead->fresh()->status);
+        $this->assertSame('Client cancelled the enquiry', $lead->fresh()->close_reason);
+    }
+
+    public function test_closing_a_lead_requires_a_reason_and_an_estimation_user(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::firstOrFail();
+        $lead->update(['branch_id' => $estimator->branch_id, 'status' => 'Open', 'stage' => 'new']);
+
+        $this->actingAs($estimator)
+            ->from(route('leads.show', $lead))
+            ->post(route('leads.close', $lead), ['close_reason' => ''])
+            ->assertRedirect(route('leads.show', $lead))
+            ->assertSessionHasErrors(['close_reason' => 'Please enter the reason for closing this lead.']);
+
+        $this->actingAs($engineer)
+            ->post(route('leads.close', $lead), ['close_reason' => 'Not my job'])
+            ->assertForbidden();
+
+        $this->assertSame('Open', $lead->fresh()->status);
+    }
+
+    public function test_leads_filter_by_estimation_user(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $otherEstimator = User::factory()->create(['role_name' => 'estimation', 'branch_id' => $estimator->branch_id, 'name' => 'Second Estimator']);
+        $lead = Lead::firstOrFail();
+        $lead->update(['created_by_id' => $otherEstimator->id]);
+
+        $leads = $this->actingAs($superAdmin)->get(route('leads.index', ['estimator_id' => $otherEstimator->id]));
+        $leads->assertOk()->assertSee('All Estimation Users')->assertSee('Second Estimator');
+        $this->assertSame([$lead->id], $leads->viewData('leads')->pluck('id')->all());
+
+        $this->actingAs($superAdmin)->get(route('quotations.index'))->assertOk()->assertDontSee('All Estimation Users');
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->actingAs($engineer)->get(route('leads.index'))->assertOk()->assertDontSee('All Estimation Users');
     }
 
     public function test_engineer_only_sees_assigned_active_leads(): void
@@ -634,7 +731,7 @@ class LeadTest extends TestCase
             ],
         ])->assertRedirect();
 
-        $quote = \App\Models\Quotation::where('lead_id', $lead->id)->latest('id')->firstOrFail();
+        $quote = Quotation::where('lead_id', $lead->id)->latest('id')->firstOrFail();
 
         $this->actingAs($estimator)->post(route('quotations.approve', $quote))->assertRedirect();
         $this->actingAs($estimator)->post(route('quotations.send', $quote), [

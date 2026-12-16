@@ -76,6 +76,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     // Phase 2: Leads Management
     Route::post('/leads/bulk-assign', [LeadController::class, 'bulkAssign'])->name('leads.bulk-assign');
     Route::post('/leads/{lead}/assign', [LeadController::class, 'assign'])->name('leads.assign');
+    Route::post('/leads/{lead}/close', [LeadController::class, 'close'])->name('leads.close');
     Route::post('/leads/{lead}/comments', [LeadController::class, 'storeComment'])->name('leads.comments.store');
     Route::resource('leads', LeadController::class);
 

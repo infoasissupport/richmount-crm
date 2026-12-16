@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Lead\AssignEngineerRequest;
+use App\Http\Requests\Lead\CloseLeadRequest;
 use App\Http\Requests\Lead\StoreLeadCommentRequest;
 use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
@@ -42,6 +43,8 @@ class LeadController extends Controller
             ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
             ->when($request->filled('department'), fn ($q) => $q->where('department', $request->department))
             ->when($request->filled('engineer_id'), fn ($q) => $q->where('assigned_engineer_id', $request->engineer_id))
+            // Estimation User filter: leads that estimation user recorded
+            ->when($request->filled('estimator_id'), fn ($q) => $q->where('created_by_id', $request->integer('estimator_id')))
             // date period, same options as the dashboard's Recent Leads (default: all time)
             ->when(in_array($request->get('period'), ['month', '7', '30', 'year'], true), function ($q) use ($request) {
                 $from = match ($request->get('period')) {
@@ -104,7 +107,9 @@ class LeadController extends Controller
         // KPI tiles follow the table's period filter, with a trend vs the same period last year
         $kpiCards = app(DashboardService::class)->getLeadKpis($user, (string) $request->get('period', 'all'));
 
-        return view('leads.index', compact('leads', 'kpis', 'kpiCards', 'branches', 'engineers', 'nextLeadNumber', 'clientNames'));
+        $estimators = $user->filterableEstimators();
+
+        return view('leads.index', compact('leads', 'kpis', 'kpiCards', 'branches', 'engineers', 'nextLeadNumber', 'clientNames', 'estimators'));
     }
 
     /**
@@ -294,6 +299,41 @@ class LeadController extends Controller
         ]);
 
         return redirect()->to(route('leads.show', $lead).'#leadComments')->with('toast_success', 'Comment added.');
+    }
+
+    /**
+     * Close a lead that can't be taken on, recording why (Close Lead popup).
+     */
+    public function close(CloseLeadRequest $request, Lead $lead): RedirectResponse|JsonResponse
+    {
+        $previousStatus = $lead->statusLabel();
+        $reason = trim($request->validated('close_reason'));
+
+        $lead->update([
+            'status' => 'Closed',
+            'close_reason' => $reason,
+            'closed_by_id' => $request->user()->id,
+            'closed_at' => now(),
+        ]);
+
+        $lead->activities()->create([
+            'user_id' => $request->user()->id,
+            'kind' => 'status',
+            'text' => "Lead closed by {$request->user()->name}. Reason: {$reason}",
+        ]);
+
+        AuditService::log('status_change', $lead, "Lead {$lead->lead_number} closed (was {$previousStatus}). Reason: {$reason}");
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => "Lead {$lead->lead_number} closed.", 'lead' => $lead->fresh()]);
+        }
+
+        // closed from a list row (its popup sends close_lead_url): stay on that list
+        if ($request->filled('close_lead_url')) {
+            return back()->with('toast_success', "Lead {$lead->lead_number} closed.");
+        }
+
+        return redirect()->route('leads.show', $lead)->with('toast_success', "Lead {$lead->lead_number} closed.");
     }
 
     /**

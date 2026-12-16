@@ -36,6 +36,9 @@ class Lead extends Model
         'email',
         'notes',
         'lost_reason',
+        'close_reason',
+        'closed_by_id',
+        'closed_at',
     ];
 
     protected function casts(): array
@@ -43,6 +46,7 @@ class Lead extends Model
         return [
             'lead_date' => 'date',
             'stage_date' => 'datetime',
+            'closed_at' => 'datetime',
             'estimated_value' => 'decimal:2',
         ];
     }
@@ -144,6 +148,14 @@ class Lead extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_id');
+    }
+
+    /**
+     * Who closed the lead by hand (Close Lead, with close_reason).
+     */
+    public function closedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'closed_by_id');
     }
 
     public function quotations(): HasMany

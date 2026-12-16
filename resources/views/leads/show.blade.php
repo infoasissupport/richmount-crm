@@ -17,6 +17,14 @@
         <h1>{{ $lead->company_name }}</h1>
     </div>
     <div class="page-actions">
+        {{-- close a lead that can't be taken on; the popup asks for the reason first --}}
+        @can('close', $lead)
+        <button class="btn btn-ghost lead-close-btn" type="button" id="closeLeadBtn" onclick="openCloseLeadModal()">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            Close Lead
+        </button>
+        @endcan
+
         @can('update', $lead)
         <button class="btn btn-ghost" type="button" onclick="openEditLeadModal(editLeadData)">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
@@ -64,6 +72,18 @@
             </li>
         </ol>
     </section>
+
+    {{-- closed by hand: who, when and why --}}
+    @if($lead->close_reason)
+        <div class="info-box bad" id="leadClosedNote">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+            <span>
+                <strong>Lead closed</strong>
+                by {{ $lead->closedBy?->name ?? 'a user' }}{{ $lead->closed_at ? ' on ' . $lead->closed_at->format('d M Y, h:i A') : '' }}.
+                Reason: {{ $lead->close_reason }}
+            </span>
+        </div>
+    @endif
 
     {{-- Details Grid --}}
     <div class="detail-grid lead-detail-grid">
@@ -159,6 +179,54 @@
 @endcan
 
 @include('quotations.partials.preview-modal')
+
+@can('close', $lead)
+{{-- Close Lead: the reason is required and is shown on the lead and in its activity timeline --}}
+<div class="modal-wrap confirm-wrap" id="closeLeadModal" style="display: none;" onclick="if(event.target === this) closeCloseLeadModal()">
+    <div class="modal confirm-modal reject-modal" role="dialog" aria-modal="true" aria-labelledby="closeLeadTitle">
+        <span class="confirm-icon tone-danger" aria-hidden="true">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+        </span>
+        <h3 id="closeLeadTitle">Close Lead?</h3>
+        <p>Lead <strong>{{ $lead->lead_number }}</strong> will be marked <strong>Closed</strong>. Tell us why it can't be taken on.</p>
+
+        <form id="closeLeadForm" method="POST" action="{{ route('leads.close', $lead) }}">
+            @csrf
+            <div class="field">
+                <label class="label req" for="closeLeadReason">Reason for Closing</label>
+                <textarea class="textarea" id="closeLeadReason" name="close_reason" rows="3" required minlength="3" maxlength="1000" placeholder="e.g. Outside our scope of work, client cancelled the enquiry, or no capacity in this period.">{{ old('close_reason') }}</textarea>
+                @error('close_reason')<small class="field-error" style="color: var(--red); font-size: 12px;">{{ $message }}</small>@enderror
+            </div>
+            <div class="confirm-actions">
+                <button class="btn btn-ghost" type="button" onclick="closeCloseLeadModal()">Cancel</button>
+                <button class="btn btn-danger" type="submit">Close Lead</button>
+            </div>
+        </form>
+    </div>
+</div>
+@push('scripts')
+<script>
+    function openCloseLeadModal() {
+        var m = document.getElementById('closeLeadModal');
+        m.style.display = 'flex';
+        m.classList.add('open');
+        setTimeout(function () { document.getElementById('closeLeadReason').focus(); }, 50);
+    }
+    function closeCloseLeadModal() {
+        var m = document.getElementById('closeLeadModal');
+        m.classList.remove('open');
+        m.style.display = 'none';
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.getElementById('closeLeadModal').style.display !== 'none') closeCloseLeadModal();
+    });
+    // a rejected reason (e.g. too short) reopens the popup with the message
+    @if($errors->has('close_reason'))
+        document.addEventListener('DOMContentLoaded', openCloseLeadModal);
+    @endif
+</script>
+@endpush
+@endcan
 
 {{-- Print lead summary: the popup previews the data, Print confirms and prints #leadPrintSheet --}}
 @php

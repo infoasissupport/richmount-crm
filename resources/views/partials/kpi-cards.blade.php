@@ -6,6 +6,14 @@
 --}}
 <section class="kpi-grid value-colored {{ $gridClass ?? '' }}" id="kpis" aria-label="Key figures">
     @foreach($kpis as $kpi)
+        {{-- a card holding a slot for a future figure: same look as the others, but not a link --}}
+        @if(!empty($kpi['placeholder']))
+            <div class="kpi kpi-placeholder" data-kpi="{{ $kpi['key'] }}">
+                <span class="kpi-value">{{ $kpi['value'] ?? '—' }}</span>
+                <span class="kpi-label">{{ $kpi['label'] ?? '' }}</span>
+            </div>
+            @continue
+        @endif
         <a class="kpi" href="{{ $kpi['href'] }}" data-kpi="{{ $kpi['key'] }}" title="Open {{ $kpi['label'] }}">
             @if(!empty($kpi['trend']))
                 <span class="kpi-top kpi-top-trend">

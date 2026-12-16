@@ -1,7 +1,7 @@
 {{--
     Lead list table shared by the dashboard (Recent Leads) and Lead Management, same columns and cells as the prototype.
     Needs: $leads (paginator, eager-load assignedEngineer, createdBy, branch, latestQuotation, projects).
-    Optional: $emptyText, $nameHeader (name column heading, default "Lead Name"). Include leads.partials.row-tools once on the page for the ⋮ menu, Quick view and edit buttons.
+    Optional: $emptyText, $nameHeader (name column heading, default "Client Name"). Include leads.partials.row-tools once on the page for the ⋮ menu, Quick view and edit buttons.
 --}}
 <div class="table-wrap recent-wrap">
     <table class="table" id="recentTable">
@@ -9,9 +9,8 @@
             <tr>
                 <th>Sl No</th>
                 <th>Lead No</th>
-                <th>{{ $nameHeader ?? 'Lead Name' }}</th>
+                <th>{{ $nameHeader ?? 'Client Name' }}</th>
                 <th>Assigned To</th>
-                <th>Recorded By</th>
                 <th>Source</th>
                 <th>Status</th>
                 <th>
@@ -20,6 +19,7 @@
                         <use href="#i-arrow-down"/>
                     </svg>
                 </th>
+                <th>Recorded By</th>
                 <th class="ta-c">Action</th>
             </tr>
         </thead>
@@ -62,19 +62,6 @@
                             <span style="color: var(--muted); font-size: 11px;">Unassigned</span>
                         @endif
                     </td>
-                    <td class="rl-field rl-recorded" data-label="Recorded By">
-                        @if($lead->createdBy)
-                            <span class="cell-who">
-                                <span class="avatar sm av-{{ $avTone($lead->createdBy->name) }}" aria-hidden="true">{{ $initials($lead->createdBy->name) }}</span>
-                                <span class="cell-text">
-                                    {{ $lead->createdBy->name }}
-                                    <small>{{ $lead->created_at?->format('d M Y, h:i A') }}</small>
-                                </span>
-                            </span>
-                        @else
-                            <span style="color: var(--muted); font-size: 11px;">—</span>
-                        @endif
-                    </td>
                     <td class="rl-field rl-src" data-label="Source">
                         <span class="pill pill-{{ $srcTone }} src-pill">
                             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $srcIcon }}"/></svg>
@@ -92,6 +79,17 @@
                             {{ $lead->lead_date ? $lead->lead_date->format('d M Y') : $lead->created_at->format('d M Y') }}
                         </span>
                     </td>
+                    {{-- who recorded the lead: name only --}}
+                    <td class="rl-field rl-recorded" data-label="Recorded By">
+                        @if($lead->createdBy)
+                            <span class="cell-who">
+                                <span class="avatar sm av-{{ $avTone($lead->createdBy->name) }}" aria-hidden="true">{{ $initials($lead->createdBy->name) }}</span>
+                                <span class="cell-text">{{ $lead->createdBy->name }}</span>
+                            </span>
+                        @else
+                            <span style="color: var(--muted); font-size: 11px;">—</span>
+                        @endif
+                    </td>
                     <td class="ta-c rl-act">
                         <span class="row-actions">
                             <a href="{{ route('leads.show', $lead) }}" class="act view" title="View Lead Details">
@@ -106,6 +104,15 @@
                                     <use href="#i-edit"/>
                                 </svg>
                                 <span class="act-label">Edit</span>
+                            </button>
+                            @endcan
+                            @can('close', $lead)
+                            @php
+                                $closeLead = ['url' => route('leads.close', $lead), 'number' => $lead->lead_number];
+                            @endphp
+                            <button type="button" class="act close-lead" title="Close Lead" aria-label="Close {{ $leadName }}" data-close-lead='@json($closeLead)'>
+                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                                <span class="act-label">Close</span>
                             </button>
                             @endcan
                             @php

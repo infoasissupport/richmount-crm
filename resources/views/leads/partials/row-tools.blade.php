@@ -36,8 +36,68 @@
     </aside>
 </div>
 
+{{-- Close Lead from a row: one popup for the whole table, filled from the clicked button's data-close-lead --}}
+<div class="modal-wrap confirm-wrap" id="rowCloseLeadModal" style="display: none;" onclick="if(event.target === this) closeRowCloseLead()">
+    <div class="modal confirm-modal reject-modal" role="dialog" aria-modal="true" aria-labelledby="rowCloseLeadTitle">
+        <span class="confirm-icon tone-danger" aria-hidden="true">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+        </span>
+        <h3 id="rowCloseLeadTitle">Close Lead?</h3>
+        <p>Lead <strong data-close-number>{{ old('close_lead_number') }}</strong> will be marked <strong>Closed</strong>. Tell us why it can't be taken on.</p>
+        <form id="rowCloseLeadForm" method="POST" action="{{ old('close_lead_url') }}">
+            @csrf
+            <input type="hidden" name="close_lead_url" value="{{ old('close_lead_url') }}">
+            <input type="hidden" name="close_lead_number" value="{{ old('close_lead_number') }}">
+            <div class="field">
+                <label class="label req" for="rowCloseLeadReason">Reason for Closing</label>
+                <textarea class="textarea" id="rowCloseLeadReason" name="close_reason" rows="3" required minlength="3" maxlength="1000" placeholder="e.g. Outside our scope of work, client cancelled the enquiry, or no capacity in this period.">{{ old('close_reason') }}</textarea>
+                @error('close_reason')<small class="field-error" style="color: var(--red); font-size: 12px;">{{ $message }}</small>@enderror
+            </div>
+            <div class="confirm-actions">
+                <button class="btn btn-ghost" type="button" onclick="closeRowCloseLead()">Cancel</button>
+                <button class="btn btn-danger" type="submit">Close Lead</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @push('scripts')
 <script>
+    function openRowCloseLead(d) {
+        const wrap = document.getElementById('rowCloseLeadModal');
+        const form = document.getElementById('rowCloseLeadForm');
+        if (d) {
+            form.action = d.url;
+            form.close_lead_url.value = d.url;
+            form.close_lead_number.value = d.number;
+            wrap.querySelector('[data-close-number]').textContent = d.number;
+            form.close_reason.value = '';
+            wrap.querySelectorAll('.field-error').forEach(el => el.remove());
+        }
+        wrap.style.display = 'flex';
+        wrap.classList.add('open');
+        setTimeout(() => form.close_reason.focus(), 50);
+    }
+    function closeRowCloseLead() {
+        const wrap = document.getElementById('rowCloseLeadModal');
+        wrap.classList.remove('open');
+        wrap.style.display = 'none';
+    }
+    document.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-close-lead]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openRowCloseLead(JSON.parse(btn.dataset.closeLead));
+    }, true);
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.getElementById('rowCloseLeadModal').style.display !== 'none') closeRowCloseLead();
+    });
+    // a rejected reason sends the user back here: reopen the popup with the message
+    @if($errors->has('close_reason') && old('close_lead_url'))
+        document.addEventListener('DOMContentLoaded', () => openRowCloseLead(null));
+    @endif
+
     // Row "more" menus: .popover is position:fixed, so place it under the button (flip up near the bottom edge)
     let openRowMenu = null;
     function closeRowMenu() {

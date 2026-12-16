@@ -119,6 +119,23 @@ class DashboardTest extends TestCase
         $this->assertSame(route('expenses.index').'#pendingExpensesTable', $pendingApprovals['href']);
     }
 
+    public function test_estimation_dashboard_shows_lead_and_quotation_kpis_with_an_empty_slot(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+
+        $response = $this->actingAs($estimator)->get('/');
+
+        $response->assertOk()->assertSee('kpi-placeholder', false);
+        $kpis = collect($response->viewData('kpis'))->keyBy('key');
+        $this->assertSame(['active_leads', 'draft_quotes', 'total_leads', 'total_quotes', 'placeholder'], $kpis->keys()->all());
+        $this->assertSame(number_format(Lead::accessibleBy($estimator)->count()), $kpis['total_leads']['value']);
+        $this->assertSame(number_format(Quotation::accessibleBy($estimator)->count()), $kpis['total_quotes']['value']);
+
+        $token = $estimator->createToken('dashboard-test-token')->plainTextToken;
+        $apiKeys = array_column($this->withHeader('Authorization', "Bearer {$token}")->getJson('/api/v1/dashboard')->assertOk()->json('data.kpis'), 'key');
+        $this->assertSame(['active_leads', 'draft_quotes', 'total_leads', 'total_quotes'], $apiKeys);
+    }
+
     public function test_accountant_does_not_see_leads_and_only_sees_approved_and_awarded_quotations(): void
     {
         $accountant = User::where('role_name', 'accountant')->first();

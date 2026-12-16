@@ -172,14 +172,10 @@ class DashboardService
             ];
         }
 
-        // Estimation KPIs
+        // Estimation KPIs: active leads, quotations in draft / review, lead and quotation totals, and one empty
+        // slot kept for a future figure (rendered as a blank card)
         $activeLeads = (clone $leadQuery)->whereNotIn('status', ['won', 'lost'])->count();
-        $pipelineValue = (clone $leadQuery)->whereNotIn('status', ['won', 'lost'])->sum('estimated_value');
         $draftQuotes = (clone $quoteQuery)->whereIn('status', ['draft', 'submitted'])->count();
-        $sentQuotes = (clone $quoteQuery)->where('status', 'sent')->count();
-        $awardedQuotes = (clone $quoteQuery)->where('status', 'awarded')->count();
-        $totalQuotes = (clone $quoteQuery)->count();
-        $winRate = $totalQuotes > 0 ? round(($awardedQuotes / $totalQuotes) * 100) : 0;
 
         return [
             [
@@ -188,15 +184,6 @@ class DashboardService
                 'value' => number_format($activeLeads),
                 'icon' => 'users',
                 'note' => 'Leads in sales pipeline',
-                'trend' => null,
-                'href' => route('leads.index'),
-            ],
-            [
-                'key' => 'pipeline_value',
-                'label' => 'Pipeline Value',
-                'value' => 'AED '.number_format($pipelineValue, 0),
-                'icon' => 'trending-up',
-                'note' => 'Estimated open quotation value',
                 'trend' => null,
                 'href' => route('leads.index'),
             ],
@@ -210,22 +197,28 @@ class DashboardService
                 'href' => route('quotations.index'),
             ],
             [
-                'key' => 'sent_quotes',
-                'label' => 'Sent to Client',
-                'value' => number_format($sentQuotes),
-                'icon' => 'clock',
-                'note' => 'Awaiting customer award',
+                'key' => 'total_leads',
+                'label' => 'Total Leads',
+                'value' => number_format((clone $leadQuery)->count()),
+                'icon' => 'users',
+                'note' => 'All leads',
                 'trend' => null,
-                'href' => route('quotations.index', ['tab' => 'sent']),
+                'href' => route('leads.index'),
             ],
             [
-                'key' => 'awarded',
-                'label' => "Awarded ({$winRate}% Win)",
-                'value' => number_format($awardedQuotes),
-                'icon' => 'briefcase',
-                'note' => 'Won commercial contracts',
+                'key' => 'total_quotes',
+                'label' => 'Total Quotations',
+                'value' => number_format((clone $quoteQuery)->count()),
+                'icon' => 'file-text',
+                'note' => 'All quotations',
                 'trend' => null,
-                'href' => route('quotations.index', ['tab' => 'awarded']),
+                'href' => route('quotations.index'),
+            ],
+            [
+                'key' => 'placeholder',
+                'label' => 'Empty Slot for Future',
+                'value' => '—',
+                'placeholder' => true,
             ],
         ];
     }
@@ -553,7 +546,8 @@ class DashboardService
     public function getDashboardPayload(User $user): array
     {
         return [
-            'kpis' => $this->getKpis($user),
+            // the web dashboard's blank placeholder card is left out of the API
+            'kpis' => array_values(array_filter($this->getKpis($user), fn (array $kpi): bool => empty($kpi['placeholder']))),
             'pipeline' => $this->getPipeline($user),
             'branches' => Branch::active()->get(['id', 'name', 'code', 'country']),
             'quick_stats' => [

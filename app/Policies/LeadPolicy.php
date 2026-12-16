@@ -66,6 +66,26 @@ class LeadPolicy
         return false;
     }
 
+    /**
+     * Close a lead that can't be taken on (with a reason): estimation users in the lead's branch, and super
+     * admins, while it is still open (not already closed, won or awarded).
+     */
+    public function close(User $user, Lead $lead): bool
+    {
+        $isFinished = $lead->isClosed()
+            || in_array(strtolower((string) $lead->status), ['won', 'awarded', 'lost'], true)
+            || in_array($lead->stage, ['awarded', 'project'], true);
+        if ($isFinished) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return $user->isEstimation() && $user->canAccessBranch($lead->branch_id);
+    }
+
     public function assign(User $user, Lead $lead): bool
     {
         if (! $user->can('leads.assign')) {

@@ -519,6 +519,8 @@ a.pop-item { text-decoration: none; }
   box-shadow: 0 8px 22px rgba(148, 28, 60, .10); 
 }
 .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+/* card keeping a slot in the row for a future figure (estimation dashboard): looks like the others, no hover */
+.kpi.kpi-placeholder:hover { border-color: var(--line); box-shadow: var(--shadow); }
 /* each card gets its own colour, set by position */
 .kpi { --kpi-c: var(--primary); --kpi-soft: var(--primary-soft); }
 .kpi:nth-child(5n+2) { --kpi-c: var(--blue); --kpi-soft: var(--blue-soft); }
@@ -709,6 +711,8 @@ a.pop-item { text-decoration: none; }
 .act.view { color: var(--blue); }
 .act.act-quick { color: var(--purple); border-color: #DCD3F4; }
 .act.edit { color: var(--primary); border-color: #F1C9D3; }
+.act.close-lead { color: var(--red); border-color: var(--red-soft); }
+.act.close-lead:hover { background: var(--red-soft); }
 .act:hover { border-color: #C9CDD3; background: var(--line-soft); }
 /* hover tooltip bubble for action buttons (public/js/tooltips.js) */
 .ui-tip {
@@ -3548,3 +3552,7 @@ textarea:focus, textarea:focus-visible,
 @media (max-width: 1100px) {
   .lead-detail-grid > .detail-stack > .card:last-child > :is(.events, .lc-list) { flex: none; min-height: 0; max-height: 420px; } /* stacked: each list scrolls past 420px */
 }
+
+/* Close Lead button on the lead page: a quiet danger action beside Edit Lead */
+.btn.lead-close-btn { color: var(--red); border-color: var(--red-soft); }
+.btn.lead-close-btn:hover { background: var(--red-soft); color: var(--red); }

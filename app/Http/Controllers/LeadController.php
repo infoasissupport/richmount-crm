@@ -31,6 +31,7 @@ class LeadController extends Controller
 
         $query = Lead::accessibleBy($user)
             ->with(['branch', 'assignedEngineer', 'createdBy', 'latestQuotation.preparedBy', 'projects'])
+            ->withExists(['quotations as has_sent_quotation' => fn ($q) => $q->whereIn('status', ['sent', 'awarded'])])
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $status = strtolower($request->status);

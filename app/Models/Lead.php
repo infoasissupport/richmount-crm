@@ -52,11 +52,16 @@ class Lead extends Model
     }
 
     /**
-     * Leads offered in the "Create Quotation" lead picker: not yet awarded or lost, newest first (50).
+     * Leads offered in the "Create Quotation" lead picker: before a quote is sent, awarded, closed, or lost, newest first (50).
      */
     public function scopeQuotable(Builder $query): Builder
     {
-        return $query->whereNotIn('stage', ['awarded', 'lost'])->latest()->take(50);
+        return $query
+            ->whereNotIn('stage', ['sent', 'awarded', 'project', 'lost', 'closed'])
+            ->where(fn (Builder $q) => $q->whereNull('status')->orWhereNotIn('status', ['Closed', 'closed']))
+            ->whereDoesntHave('quotations', fn (Builder $q) => $q->whereIn('status', ['sent', 'awarded']))
+            ->latest()
+            ->take(50);
     }
 
     /**
@@ -272,6 +277,30 @@ class Lead extends Model
     {
         return in_array(strtolower(trim((string) $this->status)), ['closed', 'sent'], true)
             || strtolower(trim((string) $this->stage)) === 'closed';
+    }
+
+    /**
+     * Whether a new quotation can still be started from this lead (false once a quote is sent/awarded or lead is closed).
+     */
+    public function canCreateQuotation(): bool
+    {
+        if (in_array($this->stage, ['sent', 'awarded', 'project', 'lost', 'closed'], true) || $this->isClosed()) {
+            return false;
+        }
+
+        if ($this->relationLoaded('quotations')) {
+            return ! $this->quotations->contains(fn ($q) => in_array($q->status, ['sent', 'awarded'], true));
+        }
+
+        if ($this->relationLoaded('latestQuotation') && $this->latestQuotation && in_array($this->latestQuotation->status, ['sent', 'awarded'], true)) {
+            return false;
+        }
+
+        if (array_key_exists('has_sent_quotation', $this->attributes)) {
+            return ! (bool) $this->attributes['has_sent_quotation'];
+        }
+
+        return ! $this->quotations()->whereIn('status', ['sent', 'awarded'])->exists();
     }
 
     /**

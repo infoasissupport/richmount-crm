@@ -21,12 +21,18 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class QuotationController extends Controller
 {
+    /** Session key holding the ids of the quotations open as tabs in the builder, in the order they were opened. */
+    private const OPEN_TABS_SESSION_KEY = 'quotations.open_tabs';
+
+    private const MAX_OPEN_TABS = 10;
+
     public function __construct(
         protected QuotationService $quotationService,
         protected PdfService $pdfService
@@ -164,7 +170,7 @@ class QuotationController extends Controller
             if ($existingLocked) {
                 if ($user->can('view', $existingLocked)) {
                     return redirect()->route('quotations.builder', ['id' => $existingLocked->id])
-                        ->with('toast_info', ($existingLocked->quote_number ? "Quotation {$existingLocked->quote_number}" : 'A quotation') . ' already exists for this lead.');
+                        ->with('toast_info', ($existingLocked->quote_number ? "Quotation {$existingLocked->quote_number}" : 'A quotation').' already exists for this lead.');
                 }
 
                 return redirect()->route('leads.show', $lead)
@@ -197,13 +203,8 @@ class QuotationController extends Controller
         // Available leads for switching if drafting a new quote or cloning
         $availableLeads = Lead::accessibleBy($user)->quotable()->get();
 
-        // Open workspace tabs (quotes in draft/pending)
-        $openQuotes = Quotation::accessibleBy($user)
-            ->with('lead')
-            ->whereIn('status', ['draft', 'pending', 'approved'])
-            ->latest()
-            ->take(8)
-            ->get();
+        // Open workspace tabs: the quotations this user opened in the builder, in the order they were opened
+        $openQuotes = $this->openQuotationTabs($request, $quote);
 
         // Branch engineers for reassignment when editing/reopening
         $branchEngineers = User::where('role_name', 'engineer')
@@ -224,6 +225,59 @@ class QuotationController extends Controller
     }
 
     /**
+     * Close a quotation's tab in the builder. Closing the tab being viewed moves to its neighbour, or to the list when it was the last one.
+     */
+    public function closeTab(Request $request, Quotation $quotation): RedirectResponse
+    {
+        $openTabIds = $request->session()->get(self::OPEN_TABS_SESSION_KEY, []);
+        $closedPosition = array_search($quotation->id, $openTabIds, true);
+        $tabIds = array_values(array_diff($openTabIds, [$quotation->id]));
+        $request->session()->put(self::OPEN_TABS_SESSION_KEY, $tabIds);
+
+        if ((int) $request->input('current') !== $quotation->id) {
+            return redirect()->back();
+        }
+
+        if ($tabIds === []) {
+            return redirect()->route('quotations.index');
+        }
+
+        $nextId = $tabIds[min($closedPosition === false ? 0 : $closedPosition, count($tabIds) - 1)];
+
+        return redirect()->route('quotations.builder', ['id' => $nextId]);
+    }
+
+    /**
+     * Remembers the quotation being opened as a tab and returns the user's open tabs that still exist and that they can view.
+     *
+     * @return Collection<int, Quotation>
+     */
+    private function openQuotationTabs(Request $request, ?Quotation $currentQuote): Collection
+    {
+        $tabIds = $request->session()->get(self::OPEN_TABS_SESSION_KEY, []);
+
+        if ($currentQuote && ! in_array($currentQuote->id, $tabIds, true)) {
+            $tabIds[] = $currentQuote->id;
+            $tabIds = array_slice($tabIds, -self::MAX_OPEN_TABS);
+        }
+
+        $quotes = Quotation::accessibleBy($request->user())
+            ->with('lead')
+            ->whereIn('id', $tabIds)
+            ->get()
+            ->keyBy('id');
+
+        if ($currentQuote && ! $quotes->has($currentQuote->id)) {
+            $quotes->put($currentQuote->id, $currentQuote);
+        }
+
+        $tabIds = array_values(array_filter($tabIds, fn (int $id): bool => $quotes->has($id)));
+        $request->session()->put(self::OPEN_TABS_SESSION_KEY, $tabIds);
+
+        return collect($tabIds)->map(fn (int $id): Quotation => $quotes->get($id))->values();
+    }
+
+    /**
      * Store new quotation.
      */
     public function store(StoreQuotationRequest $request): RedirectResponse|JsonResponse
@@ -231,7 +285,7 @@ class QuotationController extends Controller
         $lead = Lead::findOrFail($request->lead_id);
 
         if ($existingQuote = $lead->quotations()->latest('id')->first()) {
-            $message = ($existingQuote->quote_number ? "Quotation {$existingQuote->quote_number}" : 'A quotation') . ' already exists for this lead. Please edit the existing quotation instead.';
+            $message = ($existingQuote->quote_number ? "Quotation {$existingQuote->quote_number}" : 'A quotation').' already exists for this lead. Please edit the existing quotation instead.';
             if ($request->wantsJson()) {
                 return response()->json([
                     'message' => $message,
@@ -345,9 +399,11 @@ class QuotationController extends Controller
         $this->authorize('update', $quotation);
 
         $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
-        $histories = $quote->histories()->with('user:id,name')->get()->map(fn ($h) => [
+        $histories = $quote->histories()->with('user:id,name,role_name')->get()->map(fn ($h) => [
             'text' => $h->text,
             'user' => $h->user?->name ?? 'System',
+            'user_initials' => $h->user?->initials,
+            'user_role' => $h->user?->role_name,
             'created_at_iso' => $h->created_at?->toIso8601String(),
             'created_at_short' => $h->created_at?->format('d M · h:i A') ?? '',
         ]);

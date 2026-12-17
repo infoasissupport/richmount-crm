@@ -318,7 +318,7 @@
             <table class="table cards" id="zohoLogTable">
                 <thead>
                     <tr>
-                        <th>Sl No</th>
+                        <th class="dt-no">Sl No</th>
                         <th>Reference</th>
                         <th>Entity</th>
                         <th>Status</th>
@@ -393,9 +393,7 @@
         </div>
 
         {{-- outside the scrolling table box, so it stays pinned under the rows --}}
-        @if($logs->total() > 0)
-            {{ $logs->withQueryString()->links() }}
-        @endif
+        {{ $logs->withQueryString()->links() }}
     </section>
 </div>
 @endsection

@@ -53,7 +53,7 @@ class ExpenseController extends Controller
         $tab = $request->get('tab', 'all');
 
         // 1. Expense History (shown on Finance instead of here for accountants)
-        $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search']));
+        $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period']));
 
         // 2. Cash in Hand by staff (Accountant & Super Admin see all petty cash holders; others see only themselves)
         $engineersQuery = User::whereIn('role_name', User::PETTY_CASH_ROLES)

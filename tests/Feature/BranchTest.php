@@ -133,4 +133,32 @@ class BranchTest extends TestCase
         $response->assertSessionHas('active_branch_id', 'all');
         $response->assertSessionHas('toast_info');
     }
+
+    public function test_branch_list_pages_ten_rows_at_a_time_while_json_returns_all(): void
+    {
+        $this->actingAs(User::where('email', 'john.doe@richmount.ae')->firstOrFail());
+
+        foreach (range(1, 10) as $index) {
+            Branch::create([
+                'name' => 'Paged Branch '.$index,
+                'short_name' => 'PB'.$index,
+                'code' => 'Paged '.$index,
+                'country' => 'UAE',
+                'quote_format' => 'format_1',
+            ]);
+        }
+        $branchCount = Branch::count();
+
+        $this->get('/branches')
+            ->assertOk()
+            ->assertViewHas('branches', fn ($branches) => $branches->count() === 10 && $branches->total() === $branchCount)
+            ->assertSee('branch_page=2', false);
+
+        $this->get('/branches?branch_page=2')
+            ->assertViewHas('branches', fn ($branches) => $branches->count() === $branchCount - 10);
+
+        $this->getJson('/branches')
+            ->assertOk()
+            ->assertJsonCount($branchCount, 'branches');
+    }
 }

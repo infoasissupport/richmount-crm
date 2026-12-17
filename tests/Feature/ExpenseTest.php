@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
 use App\Models\CompanyCard;
 use App\Models\Expense;
 use App\Models\Project;
@@ -1103,5 +1104,36 @@ TXT;
         $this->assertEquals(180.00, (float) $zeroRated->subtotal);
         $this->assertEquals(0.00, (float) $zeroRated->vat_amount);
         $this->assertEquals(180.00, (float) $zeroRated->grand_total);
+    }
+
+    public function test_expense_history_can_be_limited_to_a_date_period(): void
+    {
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        foreach (['EXP-PERIOD-NEW' => now(), 'EXP-PERIOD-OLD' => now()->subDays(40)] as $number => $date) {
+            Expense::create([
+                'expense_number' => $number,
+                'branch_id' => $branch->id,
+                'user_id' => $admin->id,
+                'category' => 'purchase',
+                'vendor_name' => 'Period Vendor',
+                'date' => $date->toDateString(),
+                'type' => 'cash',
+                'subtotal' => 100,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'grand_total' => 100,
+                'status' => 'pending',
+            ]);
+        }
+
+        $history = fn (array $filters) => app(ExpenseService::class)
+            ->expenseHistory($admin, $filters + ['search' => 'EXP-PERIOD'])
+            ->pluck('expense_number')
+            ->all();
+
+        $this->assertSame(['EXP-PERIOD-NEW'], $history(['period' => '30']));
+        $this->assertEqualsCanonicalizing(['EXP-PERIOD-NEW', 'EXP-PERIOD-OLD'], $history(['period' => 'all']));
     }
 }

@@ -39,6 +39,29 @@ class UserManagementTest extends TestCase
             ->assertViewHas('users', fn ($users) => $users->currentPage() === 1);
     }
 
+    public function test_audit_log_filters_by_search_action_and_period(): void
+    {
+        $admin = User::where('email', 'john.doe@richmount.ae')->first();
+        $this->actingAs($admin);
+
+        AuditLog::query()->delete();
+        AuditLog::create(['user_id' => $admin->id, 'action' => 'login', 'description' => 'Signed in today']);
+        AuditLog::create(['user_id' => $admin->id, 'action' => 'deleted', 'description' => 'Deleted user Old Staff']);
+        $oldEntry = AuditLog::create(['user_id' => $admin->id, 'action' => 'login', 'description' => 'Signed in long ago']);
+        $oldEntry->forceFill(['created_at' => now()->subDays(40)])->save();
+
+        $this->get('/users?audit_search=Old+Staff')
+            ->assertOk()
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->pluck('description')->all() === ['Deleted user Old Staff']);
+
+        $this->get('/users?audit_action=login')
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->total() === 2);
+
+        $this->get('/users?audit_action=login&audit_period=30')
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->pluck('description')->all() === ['Signed in today'])
+            ->assertViewHas('auditActions', fn ($actions) => $actions->all() === ['deleted', 'login']);
+    }
+
     public function test_super_admin_can_view_users_list(): void
     {
         $admin = User::where('email', 'john.doe@richmount.ae')->first();

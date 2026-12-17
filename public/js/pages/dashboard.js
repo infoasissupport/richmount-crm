@@ -46,7 +46,7 @@
     const start = view.recentPage * RECENT_PAGE_SIZE;
     const rows = list.slice(start, start + RECENT_PAGE_SIZE);
     renderRecentPager(list.length, pages, start, rows.length);
-    $('#recentTable').innerHTML = `<thead><tr><th>Sl No</th><th>Lead No</th><th>Lead Name</th><th>Company</th><th>Assigned To</th><th>Source</th><th>Status</th><th>Date ${icon('arrow-down', 'ic sm')}</th><th class="ta-c">Action</th></tr></thead>
+    $('#recentTable').innerHTML = `<thead><tr><th class="dt-no">Sl No</th><th>Lead No</th><th>Lead Name</th><th>Company</th><th>Assigned To</th><th>Source</th><th>Status</th><th>Date ${icon('arrow-down', 'ic sm')}</th><th class="ta-c">Action</th></tr></thead>
       <tbody>${rows.length ? rows.map((l, i) => `<tr>
         <td class="rl-no">${start + i + 1}</td><td class="rl-leadno">${esc(l.leadNumber)}</td><td class="strong rl-name" title="${esc(l.name)}"><span class="cell-who">${avatar(l.name)}<span class="cell-text">${esc(l.name)}</span></span></td>
         <td class="rl-field rl-company" data-label="Company" title="${esc(l.company)}"><span class="cell-text">${esc(l.company)}<small>${esc(R.deptName(l.department))}</small></span></td>

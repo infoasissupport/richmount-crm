@@ -34,26 +34,25 @@
     @if($reportType === 'leads')
         @php
             $figures = [
-                'all' => ['Number of Leads', 'All leads in the period'],
-                'open' => ['Not Assigned / Not Quoted', 'No engineer or no quotation yet'],
-                'sent' => ['Quotes Sent', 'Sent to the client'],
-                'awarded' => ['Quotes Awarded', 'Won by the client'],
-                'pending' => ['Quotes Pending to Send', 'Draft, approval or revision'],
+                'all' => ['Number of Leads'],
+                'open' => ['Not Assigned / Not Quoted'],
+                'sent' => ['Quotes Sent'],
+                'awarded' => ['Quotes Awarded'],
+                'pending' => ['Quotes Pending to Send'],
             ];
             $keepFilters = array_filter($filters);
         @endphp
 
         <section class="kpi-grid five value-colored rep-kpis est-kpis" aria-label="Lead and quotation figures">
-            @foreach($figures as $key => [$label, $note])
+            @foreach($figures as $key => [$label])
                 <a class="kpi {{ $leadView === $key ? 'is-active' : '' }}" href="{{ route('reports.index', array_merge($keepFilters, ['type' => 'leads', 'view' => $key])) }}" @if($leadView === $key) aria-current="true" @endif>
                     <span class="kpi-value">{{ number_format($counts[$key]) }}</span>
                     <span class="kpi-label">{{ $label }}</span>
-                    <span class="kpi-note">{{ $note }}</span>
                 </a>
             @endforeach
         </section>
 
-        <section class="card">
+        <section class="card fill">
             <header class="card-head recent-head">
                 <h2>{{ $figures[$leadView][0] === 'Number of Leads' ? 'Detailed Lead Report' : $figures[$leadView][0] }} ({{ $leads->total() }})</h2>
                 <form class="recent-filters est-filters" method="GET" action="{{ route('reports.index') }}">
@@ -63,8 +62,40 @@
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="search" value="{{ $filters['search'] }}" placeholder="Search leads…" aria-label="Search leads">
                     </label>
-                    <input type="date" name="date_from" value="{{ $filters['date_from'] }}" aria-label="Lead date from">
-                    <input type="date" name="date_to" value="{{ $filters['date_to'] }}" aria-label="Lead date to">
+                    @php
+                        // preset ranges fill date_from / date_to; the one matching the current dates shows as selected
+                        $today = now()->startOfDay();
+                        $rangePresets = [
+                            'all' => ['All Time', null, null],
+                            'today' => ['Today', $today, $today],
+                            '7' => ['Last 7 Days', $today->copy()->subDays(6), $today],
+                            '30' => ['Last 30 Days', $today->copy()->subDays(29), $today],
+                            'month' => ['This Month', $today->copy()->startOfMonth(), $today],
+                            'last_month' => ['Last Month', $today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->subMonthNoOverflow()->endOfMonth()],
+                            'year' => ['This Year', $today->copy()->startOfYear(), $today],
+                        ];
+                        $activeRange = 'custom';
+                        foreach ($rangePresets as $rangeKey => [, $rangeFrom, $rangeTo]) {
+                            if (($filters['date_from'] ?: null) === $rangeFrom?->toDateString() && ($filters['date_to'] ?: null) === $rangeTo?->toDateString()) {
+                                $activeRange = $rangeKey;
+                                break;
+                            }
+                        }
+                    @endphp
+                    <span class="select-wrap with-icon est-range">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                        <select aria-label="Date range" onchange="applyEstRange(this)">
+                            @foreach($rangePresets as $rangeKey => [$rangeLabel, $rangeFrom, $rangeTo])
+                                <option value="{{ $rangeKey }}" data-from="{{ $rangeFrom?->toDateString() }}" data-to="{{ $rangeTo?->toDateString() }}" @selected($activeRange === $rangeKey)>{{ $rangeLabel }}</option>
+                            @endforeach
+                            <option value="custom" @selected($activeRange === 'custom')>Custom Range</option>
+                        </select>
+                    </span>
+                    <span class="est-custom-range" id="estCustomRange" @if($activeRange !== 'custom') hidden @endif>
+                        <input type="date" name="date_from" value="{{ $filters['date_from'] }}" aria-label="Lead date from">
+                        <span class="est-range-sep" aria-hidden="true">to</span>
+                        <input type="date" name="date_to" value="{{ $filters['date_to'] }}" aria-label="Lead date to">
+                    </span>
                     <button class="btn btn-primary btn-sm" type="submit">Apply</button>
                     @if($keepFilters)
                         <a class="btn btn-ghost btn-sm" href="{{ route('reports.index', ['type' => 'leads', 'view' => $leadView]) }}">Clear</a>
@@ -76,8 +107,12 @@
                 <table class="table" id="estLeadReport">
                     <thead>
                         <tr>
+                            <th class="rl-no">Sl No</th>
                             <th>Lead No</th>
-                            <th>Date</th>
+                            <th>
+                                Date
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+                            </th>
                             <th>Client Name</th>
                             <th>Project</th>
                             <th>Assigned Engineer</th>
@@ -101,42 +136,75 @@
                                 };
                             @endphp
                             <tr>
-                                <td class="strong"><a href="{{ route('leads.show', $lead) }}">{{ $lead->lead_number }}</a></td>
-                                <td>{{ $lead->lead_date?->format('d M Y') ?? '—' }}</td>
-                                <td>{{ $lead->customer_name ?: $lead->company_name }}</td>
-                                <td>{{ $lead->subject ?: '—' }}</td>
+                                <td class="rl-no">{{ $leads->firstItem() + $loop->index }}</td>
+                                <td class="rl-leadno">{{ $lead->lead_number }}</td>
+                                <td>
+                                    <span class="cell-date">
+                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                        {{ $lead->lead_date?->format('d M Y') ?? '—' }}
+                                    </span>
+                                </td>
+                                @php $reportClient = $lead->customer_name ?: $lead->company_name; @endphp
+                                <td class="strong" title="{{ $reportClient }}">
+                                    <span class="cell-who">
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($reportClient) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($reportClient) }}</span>
+                                        <span class="cell-text">
+                                            <a href="{{ route('leads.show', $lead) }}" class="rl-link">{{ $reportClient }}</a>
+                                        </span>
+                                    </span>
+                                </td>
+                                <td title="{{ $lead->subject }}">
+                                    <span class="cell-text">
+                                        {{ $lead->subject ?: '—' }}
+                                        <small>{{ $lead->departmentLabel() }}</small>
+                                    </span>
+                                </td>
                                 <td>
                                     @if($lead->assignedEngineer)
-                                        {{ $lead->assignedEngineer->name }}
+                                    <span class="cell-who">
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($lead->assignedEngineer->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($lead->assignedEngineer->name) }}</span>
+                                        <span class="cell-text">
+                                            {{ $lead->assignedEngineer->name }}
+                                            <small>Project Engineer</small>
+                                        </span>
+                                    </span>
                                     @else
                                         <span class="pill pill-red"><i></i>Not Assigned</span>
                                     @endif
                                 </td>
-                                <td>{{ $lead->createdBy?->name ?? '—' }}</td>
+                                <td>
+                                    @if($lead->createdBy)
+                                    <span class="cell-who">
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($lead->createdBy->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($lead->createdBy->name) }}</span>
+                                        <span class="cell-text">
+                                            {{ $lead->createdBy->name }}
+                                        </span>
+                                    </span>
+                                    @else
+                                        <span style="color: var(--muted); font-size: 11px;">—</span>
+                                    @endif
+                                </td>
                                 <td>{{ $quote?->quote_number ?? '—' }}</td>
                                 <td><span class="pill pill-{{ $quoteTone }}"><i></i>{{ $quoteLabel }}</span></td>
-                                <td class="num">{{ $quote ? number_format($quote->grand_total, 2) : '—' }}</td>
+                                <td class="num"><b>{{ $quote ? number_format($quote->grand_total, 2) : '—' }}</b></td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="ta-c empty">No leads match this report.</td>
+                                <td colspan="10" class="ta-c empty">No leads match this report.</td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
-            @if($leads->total() > 0)
-                {{ $leads->links() }}
-            @endif
+            {{ $leads->links() }}
         </section>
 
     @else
         {{-- only the signed-in estimation user's own cash: where it came from and where it went --}}
-        <section class="card">
+        <section class="card fill">
             <header class="card-head ledger-head">
                 <div class="ledger-name">
                     <h2>My Petty Cash</h2>
-                    <small>Cash received and where it was spent</small>
                 </div>
                 <div class="ledger-stats">
                     <div class="ledger-stat">
@@ -171,16 +239,17 @@
                     <tbody>
                         @forelse($ledger['history'] as $entry)
                             <tr>
-                                <td>{{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}</td>
-                                <td>
+                                <td class="l-date">{{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}</td>
+                                <td class="l-type">
                                     <span class="pill pill-{{ $entry['type'] === 'transfer_in' ? 'success' : ($entry['type'] === 'transfer_out' ? 'info' : 'warning') }}">{{ $entry['type_label'] }}</span>
                                 </td>
-                                <td class="strong">{{ $entry['reference'] }}</td>
-                                <td>{{ $entry['description'] }}</td>
-                                <td>{{ $entry['notes'] }}</td>
-                                <td class="num rep-pos">{{ $entry['in'] > 0 ? number_format($entry['in'], 2) : '' }}</td>
-                                <td class="num rep-neg">{{ $entry['out'] > 0 ? number_format($entry['out'], 2) : '' }}</td>
-                                <td class="num"><b>{{ number_format($entry['balance'], 2) }}</b></td>
+                                <td class="strong l-ref">{{ $entry['reference'] }}</td>
+                                <td class="l-desc">{{ $entry['description'] }}</td>
+                                {{-- notes that only repeat the description are left out --}}
+                                <td class="l-notes">{{ trim((string) $entry['notes']) !== trim((string) $entry['description']) ? $entry['notes'] : '' }}</td>
+                                <td class="num rep-pos l-in">{{ $entry['in'] > 0 ? number_format($entry['in'], 2) : '' }}</td>
+                                <td class="num rep-neg l-out">{{ $entry['out'] > 0 ? number_format($entry['out'], 2) : '' }}</td>
+                                <td class="num l-bal {{ $entry['balance'] < 0 ? 'rep-neg' : '' }}"><b>{{ number_format($entry['balance'], 2) }}</b></td>
                             </tr>
                         @empty
                             <tr>
@@ -195,3 +264,26 @@
     @endif
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Date range dropdown: a preset fills the dates and applies at once; Custom Range shows the two date fields
+    function applyEstRange(select) {
+        var option = select.options[select.selectedIndex];
+        var custom = document.getElementById('estCustomRange');
+        var from = select.form.elements['date_from'];
+        var to = select.form.elements['date_to'];
+
+        if (option.value === 'custom') {
+            custom.hidden = false;
+            from.focus();
+            return;
+        }
+
+        custom.hidden = true;
+        from.value = option.dataset.from || '';
+        to.value = option.dataset.to || '';
+        select.form.submit();
+    }
+</script>
+@endpush

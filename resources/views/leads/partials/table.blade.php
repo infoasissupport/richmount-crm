@@ -7,7 +7,7 @@
     <table class="table" id="recentTable">
         <thead>
             <tr>
-                <th>Sl No</th>
+                <th class="rl-no">Sl No</th>
                 <th>Lead No</th>
                 <th>{{ $nameHeader ?? 'Client Name' }}</th>
                 <th>Assigned To</th>

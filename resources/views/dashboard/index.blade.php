@@ -62,9 +62,7 @@
                 'emptyText' => request('search') ? 'No awarded quotations match your search.' : 'No awarded quotations in the selected period.',
             ])
 
-            @if($awardedQuotations->total() > 0)
-                {{ $awardedQuotations->links() }}
-            @endif
+            {{ $awardedQuotations->links() }}
         </article>
     </section>
     @else
@@ -126,9 +124,7 @@
             ])
 
             {{-- outside the scrolling table box, so it stays pinned under the rows --}}
-            @if($recentLeads->total() > 0)
-                {{ $recentLeads->links() }}
-            @endif
+            {{ $recentLeads->links() }}
         </article>
     </section>
     @endif

@@ -221,4 +221,34 @@ class EngineerReportTest extends TestCase
             ->assertSee('EXP-BILL-APPROVED')
             ->assertDontSee('EXP-BILL-PENDING');
     }
+
+    public function test_spend_by_project_filters_by_search_and_payment_and_pages(): void
+    {
+        foreach (range(1, 12) as $index) {
+            $project = Project::create([
+                'project_number' => sprintf('PRJ-SBP-%02d', $index),
+                'name' => 'Spend Page Project '.$index,
+                'branch_id' => $this->branch->id,
+                'client_name' => $index === 1 ? 'Unique Harbour Client' : 'Spend Page Client',
+                'contract_value' => 1000,
+                'status' => 'open',
+            ]);
+            $this->expense($this->engineer, sprintf('EXP-SBP-%02d', $index), 'approved', $index === 2 ? 'card' : 'cash', $project, 100 + $index);
+        }
+
+        $this->actingAs($this->engineer);
+
+        $allProjects = $this->get(route('reports.index', ['type' => 'spend']))->assertOk()->viewData('spend')['projects']->count();
+
+        $this->get(route('reports.index', ['type' => 'spend', 'project_search' => 'PRJ-SBP']))
+            ->assertOk()
+            ->assertViewHas('spendProjects', fn ($rows) => $rows->total() === 12 && $rows->count() === 10 && $rows->lastPage() === 2)
+            ->assertViewHas('spend', fn ($spend) => $spend['projects']->count() === $allProjects);
+
+        $this->get(route('reports.index', ['type' => 'spend', 'project_search' => 'harbour']))
+            ->assertViewHas('spendProjects', fn ($rows) => $rows->pluck('project_number')->all() === ['PRJ-SBP-01']);
+
+        $this->get(route('reports.index', ['type' => 'spend', 'project_search' => 'PRJ-SBP', 'project_paid_by' => 'card']))
+            ->assertViewHas('spendProjects', fn ($rows) => $rows->pluck('project_number')->all() === ['PRJ-SBP-02']);
+    }
 }

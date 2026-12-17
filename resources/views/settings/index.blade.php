@@ -104,7 +104,7 @@
     </div>
 
     {{-- Company & System Info --}}
-    <section class="card" id="about">
+    <section class="card fill" id="about">
         <header class="card-head">
             <h2>Company &amp; ERP Configuration</h2>
         </header>

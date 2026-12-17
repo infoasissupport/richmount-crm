@@ -75,6 +75,7 @@
     'printer': '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/>',
 
     /* sidebar menu icons */
+    'user-plus': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     'nav-dashboard': '<rect width="7" height="9" x="3" y="3" rx="1.5"/><rect width="7" height="5" x="14" y="3" rx="1.5"/><rect width="7" height="9" x="14" y="12" rx="1.5"/><rect width="7" height="5" x="3" y="16" rx="1.5"/>',
     'nav-leads': '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
     'nav-quotes': '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h6"/><path d="M13 2v5a1 1 0 0 0 1 1h5M13 2l6 6v3"/><path d="M8 13h5M8 17h2"/><path d="M19.4 14.6a1.4 1.4 0 0 1 2 2L17 21h-2.5v-2.5z"/>',

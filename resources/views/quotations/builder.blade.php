@@ -746,7 +746,7 @@
                             Quotation History
                         </h2>
                     </header>
-                    <ul class="events" style="max-height: 280px; overflow-y: auto;">
+                    <ul class="events" id="qHistoryList" style="max-height: 280px; overflow-y: auto;">
                         @forelse($quote->histories as $hist)
                             <li class="ev">
                                 <span class="ev-dot"></span>
@@ -2518,6 +2518,41 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 
                     var pillEl = document.getElementById('qDraftStatusPill');
                     if (pillEl) pillEl.innerHTML = '<i></i>Draft';
+                }
+
+                if (Array.isArray(data.histories)) {
+                    var histList = document.getElementById('qHistoryList');
+                    if (histList) {
+                        if (!data.histories.length) {
+                            histList.innerHTML = '<li class="empty-state">No revision history yet.</li>';
+                        } else {
+                            var frag = document.createDocumentFragment();
+                            data.histories.forEach(function (h) {
+                                var li = document.createElement('li');
+                                li.className = 'ev';
+                                var dot = document.createElement('span');
+                                dot.className = 'ev-dot';
+                                var box = document.createElement('div');
+                                var strong = document.createElement('strong');
+                                strong.textContent = h.text || '';
+                                var small = document.createElement('small');
+                                var time = document.createElement('time');
+                                time.setAttribute('data-local-dt', 'short');
+                                if (h.created_at_iso) time.setAttribute('datetime', h.created_at_iso);
+                                time.textContent = (h.created_at_iso && window.formatLocalDateTime)
+                                    ? window.formatLocalDateTime(h.created_at_iso, 'short')
+                                    : (h.created_at_short || '');
+                                small.appendChild(time);
+                                small.appendChild(document.createTextNode(' \u2022 ' + (h.user || 'System')));
+                                box.appendChild(strong);
+                                box.appendChild(small);
+                                li.appendChild(dot);
+                                li.appendChild(box);
+                                frag.appendChild(li);
+                            });
+                            histList.replaceChildren(frag);
+                        }
+                    }
                 }
 
                 if (autoEl && (data.saved_at_iso || data.saved_at || data.auto_saved_at)) {

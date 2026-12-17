@@ -1240,6 +1240,38 @@ class QuotationTest extends TestCase
         ])->assertRedirect();
 
         $this->assertSame(1200.0, (float) $engineerDraft->fresh()->subtotal);
+
+        // Editing history shows Estimation User's edit on both Quotation History and Lead Activity Timeline
+        $expectedHistoryText = "Quotation edited by {$estimator->name} (Estimation User)";
+        $this->get("/quotations/builder?id={$engineerDraft->id}")
+            ->assertOk()
+            ->assertSee($expectedHistoryText)
+            ->assertSee('AED 525.00')
+            ->assertSee('AED 1,260.00');
+
+        $this->get("/leads/{$lead->id}")
+            ->assertOk()
+            ->assertSee("Quotation {$engineerDraft->quote_number} edited by {$estimator->name} (Estimation User)");
+
+        // No-op autosave does not add duplicate history rows; a second changed autosave updates cleanly and returns histories
+        $historyCountBeforeNoop = $engineerDraft->histories()->count();
+        $this->postJson(route('quotations.autosave', $engineerDraft), [
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [
+                ['description' => 'Updated by estimation', 'quantity' => 2, 'unit' => 'Nos', 'unit_price' => 600],
+            ],
+        ])->assertOk();
+        $this->assertSame($historyCountBeforeNoop, $engineerDraft->histories()->count());
+
+        $this->postJson(route('quotations.autosave', $engineerDraft), [
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [
+                ['description' => 'Updated by estimation again', 'quantity' => 3, 'unit' => 'Nos', 'unit_price' => 600],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('histories.0.user', $estimator->name);
     }
 
     public function test_project_engineer_cannot_edit_or_reopen_sent_or_approved_quotations(): void

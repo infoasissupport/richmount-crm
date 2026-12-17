@@ -306,7 +306,7 @@ class Quotation extends Model
 
     public function histories(): HasMany
     {
-        return $this->hasMany(QuotationHistory::class)->latest();
+        return $this->hasMany(QuotationHistory::class)->latest()->latest('id');
     }
 
     public function project(): HasOne

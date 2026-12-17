@@ -345,6 +345,12 @@ class QuotationController extends Controller
         $this->authorize('update', $quotation);
 
         $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
+        $histories = $quote->histories()->with('user:id,name')->get()->map(fn ($h) => [
+            'text' => $h->text,
+            'user' => $h->user?->name ?? 'System',
+            'created_at_iso' => $h->created_at?->toIso8601String(),
+            'created_at_short' => $h->created_at?->format('d M · h:i A') ?? '',
+        ]);
 
         return response()->json([
             'success' => true,
@@ -356,6 +362,7 @@ class QuotationController extends Controller
             'taxable' => $quote->taxable_amount,
             'vat' => $quote->vat_amount,
             'grand_total' => $quote->grand_total,
+            'histories' => $histories,
         ]);
     }
 

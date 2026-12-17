@@ -106,6 +106,9 @@ class QuotationService
     public function autosaveDraft(Quotation $quotation, array $data, ?User $editor = null): Quotation
     {
         return DB::transaction(function () use ($quotation, $data, $editor) {
+            $beforeSnapshot = $editor ? $this->quotationEditSnapshot($quotation) : null;
+            $beforeGrandTotal = (float) $quotation->grand_total;
+
             $headerFields = [];
             foreach (self::HEADER_FIELDS as $field) {
                 if (array_key_exists($field, $data)) {
@@ -133,6 +136,13 @@ class QuotationService
 
             $quotation->recalculateTotals();
             $this->syncAttachments($quotation, $data);
+
+            if ($editor && $beforeSnapshot !== null) {
+                $quotation->unsetRelation('lineItems');
+                $quotation->unsetRelation('attachments');
+                $afterSnapshot = $this->quotationEditSnapshot($quotation->fresh(['lineItems', 'attachments']));
+                $this->recordEditHistoryIfChanged($quotation, $editor, $beforeSnapshot, $afterSnapshot, $beforeGrandTotal);
+            }
 
             return $quotation;
         });
@@ -757,5 +767,147 @@ class QuotationService
             'text' => $text,
             'metadata' => ['quotation_id' => $quotation->id],
         ]);
+    }
+
+    /**
+     * Normalized state of a quotation for detecting whether a save/autosave actually changed anything.
+     *
+     * @return array<string, mixed>
+     */
+    protected function quotationEditSnapshot(Quotation $quotation): array
+    {
+        $quotation->loadMissing(['lineItems', 'attachments']);
+
+        return [
+            'details' => [
+                'quote_date' => $quotation->quote_date?->format('Y-m-d'),
+                'validity_days' => (int) $quotation->validity_days,
+                'output_type' => (string) $quotation->output_type,
+                'client_company' => (string) ($quotation->client_company ?? ''),
+                'client_address' => (string) ($quotation->client_address ?? ''),
+                'pr_number' => (string) ($quotation->pr_number ?? ''),
+                'site_visited_by' => (string) ($quotation->site_visited_by ?? ''),
+                'project_title' => (string) ($quotation->project_title ?? ''),
+                'poc_name' => (string) ($quotation->poc_name ?? ''),
+                'poc_position' => (string) ($quotation->poc_position ?? ''),
+                'poc_phone' => (string) ($quotation->poc_phone ?? ''),
+            ],
+            'pricing' => [
+                'discount_type' => (string) $quotation->discount_type,
+                'discount_value' => number_format((float) $quotation->discount_value, 2, '.', ''),
+                'vat_rate' => number_format((float) $quotation->vat_rate, 4, '.', ''),
+            ],
+            'clauses' => [
+                'technical_description' => (string) ($quotation->technical_description ?? ''),
+                'terms_conditions' => (string) ($quotation->terms_conditions ?? ''),
+                'payment_terms' => (string) ($quotation->payment_terms ?? ''),
+                'internal_notes' => (string) ($quotation->internal_notes ?? ''),
+            ],
+            'items' => $quotation->lineItems->sortBy('sort_order')->values()->map(fn ($item) => [
+                'type' => (string) $item->type,
+                'pricing' => (string) ($item->pricing ?? 'priced'),
+                'hide_pricing' => (bool) $item->hide_pricing,
+                'description' => (string) $item->description,
+                'quantity' => number_format((float) $item->quantity, 4, '.', ''),
+                'unit' => (string) ($item->unit ?? ''),
+                'unit_price' => number_format((float) $item->unit_price, 2, '.', ''),
+                'manual_amount' => (bool) $item->manual_amount,
+                'total_amount' => number_format((float) $item->total_amount, 2, '.', ''),
+                'photos' => array_values($item->photos ?? []),
+                'photo_captions' => array_values($item->photo_captions ?? []),
+            ])->all(),
+            'attachments' => $quotation->attachments->pluck('file_path')->sort()->values()->all(),
+        ];
+    }
+
+    /**
+     * Record a QuotationHistory (and LeadActivity) entry when an editor changes a quotation.
+     * Collapses consecutive autosaves by the same user within 60 seconds so the history stays concise.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     */
+    protected function recordEditHistoryIfChanged(
+        Quotation $quotation,
+        User $editor,
+        array $before,
+        array $after,
+        float $beforeGrandTotal
+    ): void {
+        $changedParts = array_values(array_filter([
+            $before['items'] !== $after['items'] ? 'line items' : null,
+            $before['pricing'] !== $after['pricing'] ? 'discount / VAT' : null,
+            $before['details'] !== $after['details'] ? 'client & project details' : null,
+            $before['clauses'] !== $after['clauses'] ? 'scope / terms / notes' : null,
+            $before['attachments'] !== $after['attachments'] ? 'attachments' : null,
+        ]));
+
+        if ($changedParts === []) {
+            return;
+        }
+
+        $latestHistory = $quotation->histories()->latest()->latest('id')->first();
+        $isBurstAutosave = $latestHistory
+            && $latestHistory->action === 'edited'
+            && (int) $latestHistory->user_id === (int) $editor->id
+            && $latestHistory->created_at?->gt(now()->subMinute());
+
+        $baseTotal = $isBurstAutosave && is_array($latestHistory->metadata) && isset($latestHistory->metadata['before_total'])
+            ? (float) $latestHistory->metadata['before_total']
+            : $beforeGrandTotal;
+
+        $beforeTotalFmt = number_format($baseTotal, 2);
+        $afterTotalFmt = number_format((float) $quotation->grand_total, 2);
+        $totalNote = $beforeTotalFmt !== $afterTotalFmt ? " (Total AED {$beforeTotalFmt} → AED {$afterTotalFmt})" : '';
+
+        if ($isBurstAutosave && is_array($latestHistory->metadata) && is_array($latestHistory->metadata['parts'] ?? null)) {
+            $changedParts = array_values(array_unique(array_merge($latestHistory->metadata['parts'], $changedParts)));
+        }
+
+        $partsText = implode(', ', $changedParts);
+        $historyText = Str::limit("Quotation edited by {$editor->name} ({$editor->role_label}) — updated {$partsText}{$totalNote}", 250);
+        $leadText = Str::limit("Quotation {$quotation->quote_number} edited by {$editor->name} ({$editor->role_label}) — updated {$partsText}{$totalNote}", 250);
+
+        if ($isBurstAutosave) {
+            $leadActivityId = is_array($latestHistory->metadata) ? ($latestHistory->metadata['lead_activity_id'] ?? null) : null;
+
+            $latestHistory->update([
+                'text' => $historyText,
+                'metadata' => array_filter([
+                    'before_total' => $baseTotal,
+                    'parts' => $changedParts,
+                    'lead_activity_id' => $leadActivityId,
+                ], fn ($v) => $v !== null),
+            ]);
+
+            if ($leadActivityId) {
+                $quotation->lead?->activities()
+                    ->whereKey($leadActivityId)
+                    ->update(['text' => $leadText]);
+            }
+
+            return;
+        }
+
+        $leadActivity = $quotation->lead?->activities()->create([
+            'user_id' => $editor->id,
+            'kind' => 'quote',
+            'text' => $leadText,
+            'metadata' => ['quotation_id' => $quotation->id],
+        ]);
+
+        QuotationHistory::create([
+            'quotation_id' => $quotation->id,
+            'user_id' => $editor->id,
+            'action' => 'edited',
+            'text' => $historyText,
+            'metadata' => array_filter([
+                'before_total' => $baseTotal,
+                'parts' => $changedParts,
+                'lead_activity_id' => $leadActivity?->id,
+            ], fn ($v) => $v !== null),
+        ]);
+
+        AuditService::log('updated', $quotation, "Edited quotation {$quotation->quote_number}: {$partsText}{$totalNote}");
     }
 }

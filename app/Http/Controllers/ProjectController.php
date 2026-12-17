@@ -118,7 +118,7 @@ class ProjectController extends Controller
         $data = $request->validated();
         $poFile = $data['po_file'] ?? null;
         $projectDocuments = $data['project_documents'] ?? [];
-        unset($data['po_file'], $data['project_documents']);
+        unset($data['po_file'], $data['project_documents'], $data['work_authorization']);
 
         if ($poFile) {
             $data['client_po_file'] = $poFile->store('project_po', 'public');

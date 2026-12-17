@@ -14,25 +14,23 @@
 <section class="page-head project-detail-head" id="pageHead">
     <div>
         @include('partials.page-back')
-        <h1>{{ $project->project_number }} &bull; {{ $project->name }}</h1>
-        <p class="sub">{{ $project->client_name }} &bull; {{ $project->branch->name }}</p>
+        {{-- status badge beside the title, as on the quotation page --}}
+        <div class="q-title-row">
+            <h1>{{ $project->project_number }} &bull; {{ $project->name }}</h1>
+            <span class="pill pill-{{ $project->statusTone() }}"><i></i>{{ $project->statusLabel() }}</span>
+        </div>
     </div>
 
     <div class="page-actions">
-        {{-- Status Pill --}}
-        <span class="pill pill-{{ $project->statusTone() }}" style="margin-right: 6px;">
-            <i></i>{{ $project->statusLabel() }}
-        </span>
-
         {{-- Add / Edit PO button --}}
         @can('projects.open')
             @if(!$project->hasClientPo() && $project->status !== 'closed')
-            <button class="btn btn-ghost" type="button" onclick="openRecordPoModal()">
+            <button class="btn btn-act btn-act-po" type="button" onclick="openRecordPoModal()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
                 Add PO
             </button>
             @elseif($project->status !== 'closed')
-            <button class="btn btn-ghost" type="button" onclick="openRecordPoModal()" title="Update Client PO">
+            <button class="btn btn-act btn-act-po" type="button" onclick="openRecordPoModal()" title="Update Client PO">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                 Edit PO
             </button>
@@ -57,7 +55,7 @@
             @can('projects.edit')
             <form action="{{ route('projects.start-work', $project) }}" method="POST" style="display:inline;">
                 @csrf
-                <button class="btn {{ $project->status === 'open' ? 'btn-primary' : 'btn-soft' }}" type="submit" title="Start work on site">
+                <button class="btn btn-act btn-act-start" type="submit" title="Start work on site">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hard-hat"/></svg>
                     Start Work
                 </button>
@@ -68,7 +66,7 @@
         {{-- In Progress actions: Complete Work & Put On Hold --}}
         @if($project->status === 'inprogress')
             @can('projects.edit')
-            <button class="btn btn-ghost" type="button" onclick="openHoldModal()">
+            <button class="btn btn-act btn-act-hold" type="button" onclick="openHoldModal()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg>
                 Put On Hold
             </button>
@@ -106,7 +104,7 @@
         {{-- Add Project Expense --}}
         @if($project->canRecordExpenses())
         @can('expenses.create')
-        <button class="btn btn-ghost" type="button" onclick="openExpenseModal({{ $project->id }})">
+        <button class="btn btn-act btn-act-expense" type="button" onclick="openExpenseModal({{ $project->id }})">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg>
             Add Expense
         </button>
@@ -115,7 +113,7 @@
 
         @if($project->status === 'inprogress')
             @can('invoices.create')
-            <button class="btn btn-ghost" type="button" onclick="openInvoiceModal(false)">
+            <button class="btn btn-act btn-act-invoice" type="button" onclick="openInvoiceModal(false)">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-invoice"/></svg>
                 Progress Invoice
             </button>
@@ -123,7 +121,7 @@
         @endif
 
         {{-- Vendor PO --}}
-        <button class="btn btn-soft" type="button" onclick="openVendorPoModal()">
+        <button class="btn btn-act btn-act-vendor" type="button" onclick="openVendorPoModal()">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
             Vendor PO
         </button>
@@ -285,28 +283,34 @@
                 <dd>{{ $project->assignedEngineer?->name ?? 'Unassigned' }}</dd>
 
                 <dt>Client PO Number</dt>
-                <dd>
-                    {{ $project->client_po_number ?? 'PO Pending' }}
+                {{-- PO number (or a PO Pending badge) with a matching-height Add / Edit PO button on one line --}}
+                <dd class="po-inline">
+                    @if($project->client_po_number)
+                        <span class="po-inline-number">{{ $project->client_po_number }}</span>
+                    @else
+                        <span class="pill pill-amber"><i></i>PO Pending</span>
+                    @endif
                     @can('projects.open')
                         @if($project->status !== 'closed')
-                            <button type="button" class="btn btn-ghost xs" style="padding: 2px 8px; font-size: 11px; margin-left: 8px;" onclick="openRecordPoModal()">
-                                {{ $project->hasClientPo() ? 'Edit PO' : '+ Add PO' }}
+                            <button type="button" class="btn btn-act btn-act-po po-inline-btn" onclick="openRecordPoModal()">
+                                <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $project->hasClientPo() ? 'edit' : 'plus' }}"/></svg>
+                                {{ $project->hasClientPo() ? 'Edit PO' : 'Add PO' }}
                             </button>
                         @endif
                     @endcan
                 </dd>
 
                 <dt>Client PO Date</dt>
-                <dd>{{ $project->client_po_date ? $project->client_po_date->format('d M Y') : '&mdash;' }}</dd>
+                <dd>{{ $project->client_po_date ? $project->client_po_date->format('d M Y') : '—' }}</dd>
 
                 <dt>Start Date</dt>
-                <dd>{{ $project->start_date ? $project->start_date->format('d M Y') : '&mdash;' }}</dd>
+                <dd>{{ $project->start_date ? $project->start_date->format('d M Y') : '—' }}</dd>
 
                 <dt>Work Completed</dt>
-                <dd>{{ $project->actual_end_date ? $project->actual_end_date->format('d M Y') : '&mdash;' }}</dd>
+                <dd>{{ $project->actual_end_date ? $project->actual_end_date->format('d M Y') : '—' }}</dd>
 
                 <dt>Closed</dt>
-                <dd>{{ $project->closed_at ? $project->closed_at->format('d M Y') : '&mdash;' }}</dd>
+                <dd>{{ $project->closed_at ? $project->closed_at->format('d M Y') : '—' }}</dd>
 
                 <dt>Zoho Books</dt>
                 <dd>
@@ -462,10 +466,12 @@
 
     {{-- Project Expenses Section --}}
     <section class="card" id="projExpenses" >
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>
                 Project Expenses
             </h2>
+            {{-- same filter bar design as the Leads / Projects lists --}}
+            <div class="head-actions">
             <form method="GET" action="{{ route('projects.show', $project) }}" class="recent-filters project-expense-filters">
                 @if(request()->filled('vendor_pos_page'))
                     <input type="hidden" name="vendor_pos_page" value="{{ request('vendor_pos_page') }}">
@@ -480,7 +486,7 @@
                 <span class="select-wrap mini with-icon">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
                     <select name="expense_status" aria-label="Filter expenses by status" onchange="this.form.submit()">
-                        <option value="">All statuses</option>
+                        <option value="">All Status</option>
                         @foreach(['pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected'] as $statusValue => $statusLabel)
                             <option value="{{ $statusValue }}" {{ $expenseStatus === $statusValue ? 'selected' : '' }}>{{ $statusLabel }}</option>
                         @endforeach
@@ -495,6 +501,7 @@
                 </button>
                 @endcan
             @endif
+            </div>
         </header>
 
         <div class="table-wrap page">
@@ -508,8 +515,8 @@
                         <th>Vendor / Description</th>
                         <th>Type</th>
                         <th>Vehicle</th>
-                        <th class="num">Amount (AED)</th>
                         <th>Status</th>
+                        <th class="num">Amount (AED)</th>
                         <th class="ta-c">Receipt</th>
                     </tr>
                 </thead>
@@ -531,7 +538,6 @@
                                 <span class="pill pill-{{ $exp->type === 'cash' ? 'primary' : 'purple' }}">{{ ucfirst($exp->type) }}</span>
                             </td>
                             <td class="px-vehicle" data-label="Vehicle">{{ $exp->vehicle?->display_label ?? '—' }}</td>
-                            <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
                             <td class="px-status">
                                 @php
                                     $eTone = match($exp->status) {
@@ -542,6 +548,7 @@
                                 @endphp
                                 <span class="pill pill-{{ $eTone }}">{{ ucfirst($exp->status) }}</span>
                             </td>
+                            <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
                             <td class="ta-c px-act">
                                 @if($exp->receipt_file)
                                     {{-- images and PDFs open in the preview popup (public/js/file-preview.js); other files in a new tab --}}

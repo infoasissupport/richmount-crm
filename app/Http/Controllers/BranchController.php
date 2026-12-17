@@ -21,8 +21,33 @@ class BranchController extends Controller
     {
         $this->authorize('viewAny', Branch::class);
 
-        $branches = Branch::withCount(['users', 'engineers'])->latest()->get();
-        $engineers = User::where('role_name', 'engineer')->with('branch')->get();
+        $branchSearch = trim((string) $request->query('branch_search', ''));
+        $branchStatus = (string) $request->query('branch_status', '');
+        $engineerSearch = trim((string) $request->query('engineer_search', ''));
+        $engineerBranch = (string) $request->query('engineer_branch', '');
+
+        $branches = Branch::withCount(['users', 'engineers'])
+            ->when($branchSearch !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->where('code', 'like', "%{$branchSearch}%")
+                ->orWhere('name', 'like', "%{$branchSearch}%")
+                ->orWhere('address', 'like', "%{$branchSearch}%")
+                ->orWhere('trn_number', 'like', "%{$branchSearch}%")))
+            ->when(in_array($branchStatus, ['active', 'inactive'], true), fn ($query) => $query->where('is_active', $branchStatus === 'active'))
+            ->latest()
+            ->get();
+
+        $engineers = User::where('role_name', 'engineer')
+            ->with('branch')
+            ->when($engineerSearch !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->where('name', 'like', "%{$engineerSearch}%")
+                ->orWhere('email', 'like', "%{$engineerSearch}%")
+                ->orWhere('phone', 'like', "%{$engineerSearch}%")
+                ->orWhere('engineer_code', 'like', "%{$engineerSearch}%")))
+            ->when($engineerBranch === 'none', fn ($query) => $query->whereNull('branch_id'))
+            ->when(ctype_digit($engineerBranch), fn ($query) => $query->where('branch_id', (int) $engineerBranch))
+            ->get();
+
+        $branchOptions = Branch::orderBy('name')->get(['id', 'name']);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -31,7 +56,7 @@ class BranchController extends Controller
             ]);
         }
 
-        return view('branches.index', compact('branches', 'engineers'));
+        return view('branches.index', compact('branches', 'engineers', 'branchOptions', 'branchSearch', 'branchStatus', 'engineerSearch', 'engineerBranch'));
     }
 
     /**
@@ -93,6 +118,7 @@ class BranchController extends Controller
             if ($request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 422);
             }
+
             return redirect()->route('branches.index')->with('toast_error', $msg);
         }
 
@@ -121,14 +147,14 @@ class BranchController extends Controller
         $branchId = $request->input('branch_id');
 
         if ($branchId === 'all') {
-            if (!$user->all_branches && !$user->isSuperAdmin() && !$user->isAccountant()) {
+            if (! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
                 return redirect()->back()->with('toast_error', 'You only have access to your assigned branch.');
             }
             session(['active_branch_id' => 'all']);
             $label = 'All Branches';
         } else {
             $branch = Branch::findOrFail($branchId);
-            if (!$user->canAccessBranch($branch->id)) {
+            if (! $user->canAccessBranch($branch->id)) {
                 return redirect()->back()->with('toast_error', 'Access denied to this branch.');
             }
             session(['active_branch_id' => $branch->id]);

@@ -75,7 +75,7 @@
                 @endcan
             @elseif($quote->status === 'approved')
                 @can('reopen', $quote)
-                <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
+                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
                 </button>
@@ -88,7 +88,7 @@
                 @endcan
             @elseif($quote->status === 'sent')
                 @can('reopen', $quote)
-                <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
+                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
                 </button>
@@ -143,24 +143,37 @@
 <div class="dash-scroll q-builder-scroll">
     {{-- Open Quotation Workspace Tabs (not in the edit popup) --}}
     @unless(request()->boolean('embed'))
-    <div class="ws-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; gap: 8px;">
-        <div style="display: flex; align-items: center; gap: 10px; overflow-x: auto; flex: 1;">
+    <nav class="qtabs" aria-label="Open quotations">
+        <span class="qtabs-label">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
+            Open quotes
+        </span>
+        <div class="qtabs-list">
             @if($quote)
-                <div class="ws-tab active" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1.5px solid var(--primary, #A30D2D); color: var(--primary, #A30D2D); font-weight: 500;">
-                    <span>{{ $quote->quote_number }} - {{ $quote->lead->company_name }}</span>
-                    <a href="{{ route('quotations.index') }}" title="Close" style="color: var(--primary); text-decoration: none; font-size: 13px; line-height: 1; opacity: 0.8;">&times;</a>
+                <div class="qtab active" aria-current="page">
+                    <span class="qtab-dot st-{{ $quote->status }}" title="{{ ucfirst($quote->status) }}"></span>
+                    <span class="qtab-text">
+                        <strong>{{ $quote->quote_number }}</strong>
+                        <small>{{ $quote->lead->company_name }}</small>
+                    </span>
+                    <a class="qtab-close" href="{{ route('quotations.index') }}" title="Close" aria-label="Close {{ $quote->quote_number }}">
+                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                    </a>
                 </div>
             @endif
             @foreach($openQuotes ?? [] as $oq)
                 @if(!$quote || $quote->id !== $oq->id)
-                    <a class="ws-tab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; background: #f8fafc; border: 1px solid #e2e8f0; color: #475569;">
-                        <span>{{ $oq->quote_number }}</span>
-                        <small style="color: #94a3b8;">({{ $oq->lead->company_name }})</small>
+                    <a class="qtab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" title="{{ $oq->quote_number }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
+                        <span class="qtab-dot st-{{ $oq->status }}"></span>
+                        <span class="qtab-text">
+                            <strong>{{ $oq->quote_number }}</strong>
+                            <small>{{ $oq->lead->company_name }}</small>
+                        </span>
                     </a>
                 @endif
             @endforeach
         </div>
-    </div>
+    </nav>
     @endunless
 
     {{-- Workflow Status Stepper --}}
@@ -388,12 +401,12 @@
                             <thead>
                                 <tr>
                                     <th style="width: 4%;">#</th>
-                                    <th style="width: 45%;">Description</th>
+                                    <th style="width: 52%;">Description</th>
                                     <th class="num" style="width: 10%;">Qty</th>
                                     <th style="width: 11%;">Unit</th>
-                                    <th class="num" style="width: 13%;">Unit Price (AED)</th>
-                                    <th class="num" style="width: 13%;">Total Amount</th>
-                                    <th class="ta-c" style="width: 120px;">Actions</th>
+                                    <th class="num th-price" style="width: 13%;">Unit Price<br>(AED)</th>
+                                    <th class="num" style="width: 10%;">Total Amount</th>
+                                    <th class="ta-c" style="width: 96px;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="itemsBody">
@@ -887,9 +900,9 @@
                 <input type="hidden" name="start_date" value="{{ now()->toDateString() }}">
 
                 <div class="modal-body create-project-body">
-                    @if($errors->hasAny(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description']))
+                    @if($errors->hasAny(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'work_authorization', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description']))
                         <div class="create-project-errors" role="alert">
-                            @foreach(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description'] as $projectField)
+                            @foreach(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'work_authorization', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description'] as $projectField)
                                 @foreach($errors->get($projectField) as $error)
                                     <div>{{ $error }}</div>
                                 @endforeach
@@ -900,82 +913,81 @@
                         </div>
                     @endif
 
-                    <label class="field create-project-quote">
-                        <span class="field-label">Awarded Quotation</span>
-                        <span class="create-project-quote-number">{{ $quote->quote_number }} · {{ $lead->company_name }} — AED {{ number_format($quote->subtotal, 2) }}</span>
-                    </label>
-
-                    <div class="create-project-summary" aria-label="Quotation details">
-                        <span>Customer</span><strong>{{ $lead->company_name }}</strong>
-                        <span>Quotation</span><strong>{{ $quote->quote_number }}</strong>
-                        <span>Branch</span><strong>{{ $quote->branch->name }}</strong>
-                        <span>Engineer</span><strong>{{ $lead->assignedEngineer?->name ?? 'Not assigned' }}</strong>
-                        <span>Subject</span><strong>{{ $lead->subject }}</strong>
-                        <span class="create-project-summary-total">Quotation amount (excl. VAT)</span>
-                        <strong class="create-project-summary-total">AED {{ number_format($quote->subtotal, 2) }}</strong>
+                    {{-- the awarded quotation this project comes from, in one strip --}}
+                    <div class="cp-quote" aria-label="Awarded quotation">
+                        <div><span>Quotation</span><strong>{{ $quote->quote_number }}</strong></div>
+                        <div><span>Customer</span><strong>{{ $lead->company_name }}</strong></div>
+                        <div><span>Branch</span><strong>{{ $quote->branch->name }}</strong></div>
+                        <div class="cp-quote-amount"><span>Amount (excl. VAT)</span><strong>AED {{ number_format($quote->subtotal, 2) }}</strong></div>
                     </div>
 
-                    <label class="field">
-                        <span class="field-label">Project Name</span>
-                        <input name="name" type="text" required maxlength="200" value="{{ old('name', $lead->subject) }}">
-                    </label>
+                    <fieldset class="cp-section">
+                        <legend>Project</legend>
+                        <div class="create-project-grid">
+                            <label class="field">
+                                <span class="field-label req">Project Name</span>
+                                <input name="name" type="text" required maxlength="200" value="{{ old('name', $lead->subject) }}">
+                            </label>
+                            <label class="field">
+                                <span class="field-label">Assigned Engineer</span>
+                                <select name="engineer_id">
+                                    <option value="">Select engineer</option>
+                                    @foreach($branchEngineers as $engineer)
+                                        <option value="{{ $engineer->id }}" @selected(old('engineer_id', $lead->assigned_engineer_id) == $engineer->id)>{{ $engineer->name }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="field-label">RFQ / PR Number <small class="create-project-hint">(from the lead)</small></span>
+                                <input type="text" value="{{ $lead->rfq_number ?: 'Not provided' }}" readonly>
+                            </label>
+                            <label class="field create-project-work-authorization">
+                                <span class="field-label">Work Authorization</span>
+                                {{-- "Purchase Order received" makes the four PO fields below mandatory (StoreProjectRequest) --}}
+                                <select id="projectAuthorizationStatus" name="work_authorization" aria-label="Work Authorization" onchange="syncPoRequirement()">
+                                    <option value="po_received" @selected(old('work_authorization') === 'po_received')>Purchase Order received</option>
+                                    <option value="email_approved" @selected(old('work_authorization') === 'email_approved')>Approved by email — PO to follow</option>
+                                    <option value="po_pending" @selected(old('work_authorization', 'po_pending') === 'po_pending')>Not received yet (PO Pending)</option>
+                                </select>
+                            </label>
+                        </div>
+                    </fieldset>
 
-                    <div class="create-project-grid">
+                    <fieldset class="cp-section">
+                        <legend>Purchase Order</legend>
+                        <div class="create-project-grid cp-po-grid">
+                            <label class="field">
+                                <span class="field-label" data-po-label>PO Number</span>
+                                <input id="projectPoNumber" name="client_po_number" type="text" maxlength="100" value="{{ old('client_po_number') }}" placeholder="Optional — e.g. PO-2026-4471" data-po-field>
+                            </label>
+                            <label class="field">
+                                <span class="field-label" data-po-label>PO Date</span>
+                                <input id="projectPoDate" name="client_po_date" type="date" value="{{ old('client_po_date', now()->toDateString()) }}" data-po-field>
+                            </label>
+                            <label class="field">
+                                <span class="field-label" data-po-label>PO Value (AED)</span>
+                                <input id="projectPoValue" name="client_po_amount" type="number" step="0.01" min="0" value="{{ old('client_po_amount', $quote->subtotal) }}" data-po-field>
+                            </label>
+                        </div>
                         <label class="field">
-                            <span class="field-label">RFQ / PR Number</span>
-                            <input type="text" value="{{ $lead->rfq_number ?: 'Not provided' }}" readonly>
-                            <small class="create-project-hint">Taken from the lead.</small>
+                            <span class="field-label" data-po-label>PO Document</span>
+                            <input id="projectPoFile" name="po_file" type="file" accept=".pdf,.jpg,.jpeg,.png" data-po-field>
                         </label>
-                        <label class="field">
-                            <span class="field-label">Assigned Engineer</span>
-                            <select name="engineer_id">
-                                <option value="">Select engineer</option>
-                                @foreach($branchEngineers as $engineer)
-                                    <option value="{{ $engineer->id }}" @selected(old('engineer_id', $lead->assigned_engineer_id) == $engineer->id)>{{ $engineer->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                    </div>
+                    </fieldset>
 
-                    <label class="field create-project-work-authorization">
-                        <span class="field-label">Work Authorization</span>
-                        <select id="projectAuthorizationStatus" aria-label="Work Authorization">
-                            <option value="po_received">Purchase Order received</option>
-                            <option value="email_approved">Approved by email — PO to follow</option>
-                            <option value="po_pending" selected>Not received yet (PO Pending)</option>
-                        </select>
-                    </label>
-
-                    <div class="create-project-grid">
-                        <label class="field">
-                            <span class="field-label">PO Number</span>
-                            <input id="projectPoNumber" name="client_po_number" type="text" maxlength="100" value="{{ old('client_po_number') }}" placeholder="Optional — e.g. PO-2026-4471">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">PO Date</span>
-                            <input id="projectPoDate" name="client_po_date" type="date" value="{{ old('client_po_date', now()->toDateString()) }}">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">PO Value (AED)</span>
-                            <input name="client_po_amount" type="number" step="0.01" min="0" value="{{ old('client_po_amount', $quote->subtotal) }}">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">PO Document</span>
-                            <input name="po_file" type="file" accept=".pdf,.jpg,.jpeg,.png">
-                            <small class="create-project-hint">PDF, JPG, JPEG, or PNG</small>
-                        </label>
-                    </div>
-
-                    <label class="field">
-                        <span class="field-label">Project Documents</span>
-                        <input name="project_documents[]" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.dwg,.xls,.xlsx,.doc,.docx">
-                        <small class="create-project-hint">PDF, images, drawings, spreadsheets, or documents. Multiple files allowed.</small>
-                    </label>
-
-                    <label class="field">
-                        <span class="field-label">Project Description</span>
-                        <textarea name="description" rows="3" maxlength="2000" placeholder="Scope, site address, key milestones...">{{ old('description', $quote->technical_description) }}</textarea>
-                    </label>
+                    <fieldset class="cp-section">
+                        <legend>Documents &amp; Notes</legend>
+                        <div class="cp-stack">
+                            <label class="field">
+                                <span class="field-label">Project Documents</span>
+                                <input name="project_documents[]" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.dwg,.xls,.xlsx,.doc,.docx">
+                            </label>
+                            <label class="field">
+                                <span class="field-label">Project Description</span>
+                                <textarea name="description" rows="3" maxlength="2000" placeholder="Scope, site address, key milestones...">{{ old('description', $quote->technical_description) }}</textarea>
+                            </label>
+                        </div>
+                    </fieldset>
                 </div>
 
                 <div class="modal-foot">
@@ -1035,10 +1047,10 @@
                     <label class="field" style="margin: 0;">
                         <span class="field-label">Mode of Share</span>
                         <span class="select-wrap">
-                            <select name="share_mode" id="shareModeSelect">
-                                <option value="Email" selected>Email</option>
-                                <option value="WhatsApp">WhatsApp</option>
-                                <option value="Direct Download">Direct Download</option>
+                            <select name="share_mode" id="shareModeSelect" required>
+                                @foreach(\App\Models\Quotation::SHARE_MODES as $shareMode)
+                                    <option value="{{ $shareMode }}" @selected($loop->first)>{{ $shareMode }}</option>
+                                @endforeach
                             </select>
                         </span>
                     </label>
@@ -1057,8 +1069,8 @@
 
                 {{-- Send to --}}
                 <label class="field" style="margin-bottom: 14px;">
-                    <span class="field-label req">Send to</span>
-                    <input type="email" name="recipient" id="sendToInput" required value="{{ $lead->email ?? '' }}" placeholder="name@company.com">
+                    <span class="field-label">Send to <small style="color: var(--muted); font-weight: 400;">(optional)</small></span>
+                    <input type="email" name="recipient" id="sendToInput" value="{{ $lead->email ?? '' }}" placeholder="name@company.com">
                 </label>
 
                 {{-- Message --}}
@@ -1297,7 +1309,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                 if (cellContent) {
                     var cell = cellContent.closest('td');
                     cell.rowSpan = rowspan;
-                    cell.style.verticalAlign = 'middle';
                 }
             });
         });
@@ -1326,7 +1337,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                 itemNo = 0;
             }
             if (row.classList.contains('item-row')) {
-                var noEl = row.querySelector('.li-no');
+                var noEl = row.querySelector('.li-no-badge') || row.querySelector('.li-no');
                 if (row.dataset.kind === 'note') {
                     if (noEl) noEl.textContent = '';
                 } else {
@@ -1887,8 +1898,50 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             });
             textarea.value = (current ? current + '\n' : '') + (lastNumber + 1) + '. ' + text;
         }
+        renumberClauses(textarea);
         touchField(textarea);
     }
+
+    // Terms & Conditions / Payment Terms: numbered lines ("1. …" or "1) …") always count 1, 2, 3… in order,
+    // so removing or moving a clause never leaves a gap; the cursor stays where it was
+    var CLAUSE_NUMBER = /^(\s*)(\d+)([.)])/;
+    function renumberClauses(textarea) {
+        var lines = textarea.value.split('\n');
+        var next = 0;
+        var renumbered = lines.map(function (line) {
+            var m = line.match(CLAUSE_NUMBER);
+            if (!m) return line;
+            next++;
+            return m[1] + next + m[3] + line.slice(m[0].length);
+        });
+        var value = renumbered.join('\n');
+        if (value === textarea.value) return false;
+
+        var caret = textarea.selectionStart, start = 0, shift = 0;
+        for (var i = 0; i < lines.length; i++) {
+            var diff = renumbered[i].length - lines[i].length;
+            if (caret <= start + lines[i].length) {
+                var number = lines[i].match(CLAUSE_NUMBER);
+                if (number && caret - start >= number[0].length) shift += diff;
+                break;
+            }
+            shift += diff;
+            start += lines[i].length + 1;
+        }
+        var focused = document.activeElement === textarea;
+        textarea.value = value;
+        if (focused) textarea.setSelectionRange(caret + shift, caret + shift);
+        return true;
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target.matches && e.target.matches('.clause-field textarea') && !e.target.readOnly) renumberClauses(e.target);
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+        // a quotation saved with a gap in its numbering is corrected as soon as it is opened for editing
+        document.querySelectorAll('.clause-field textarea').forEach(function (textarea) {
+            if (!textarea.readOnly) renumberClauses(textarea);
+        });
+    });
 
     function addTechCatalogItem(text) {
         var textarea = document.getElementById('technicalDescriptionInput');
@@ -2591,6 +2644,21 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             modal.classList.add('open');
         }
     }
+    // Work Authorization "Purchase Order received": PO Number, Date, Value and Document must all be filled in
+    function syncPoRequirement() {
+        var select = document.getElementById('projectAuthorizationStatus');
+        if (!select) return;
+        var required = select.value === 'po_received';
+        document.querySelectorAll('#createProjectModal [data-po-field]').forEach(function (input) {
+            input.required = required;
+            if (input.id === 'projectPoNumber') input.placeholder = required ? 'e.g. PO-2026-4471' : 'Optional — e.g. PO-2026-4471';
+        });
+        document.querySelectorAll('#createProjectModal [data-po-label]').forEach(function (label) {
+            label.classList.toggle('req', required);
+        });
+    }
+    document.addEventListener('DOMContentLoaded', syncPoRequirement);
+
     function closeCreateProjectModal() {
         var modal = document.getElementById('createProjectModal');
         if (modal) {
@@ -2598,7 +2666,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
             modal.style.display = 'none';
         }
     }
-    @if($errors->hasAny(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description']))
+    @if($errors->hasAny(['name', 'branch_id', 'lead_id', 'quotation_id', 'engineer_id', 'contract_value', 'work_authorization', 'client_po_number', 'client_po_date', 'client_po_amount', 'po_file', 'project_documents', 'description']))
     openCreateProjectModal();
     @endif
 

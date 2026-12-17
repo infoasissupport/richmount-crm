@@ -312,7 +312,7 @@ background: rgba(255, 255, 255, .08);
   display: flex; align-items:center; justify-content: space-between;
    gap: 10px; 
 }
-.page-head h1 { text-transform: capitalize; font-size: 25px; font-weight: 600; letter-spacing: -.3px; line-height: 1.15; }
+.page-head h1 { text-transform: capitalize; font-size: 20px; font-weight: 600; letter-spacing: -.3px; line-height: 1.15; }
 .page-head p { text-transform: capitalize; color: var(--text-2); margin-top: 4px; font-size: 13.5px; }
 .page-actions { display: flex; align-items: stretch; gap: 7px; }
 .project-detail-head { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -353,6 +353,15 @@ background: rgba(255, 255, 255, .08);
 .btn-danger { background: var(--red); color: #fff; }
 .btn-danger:hover { background: #B42A2A; }
 .btn-success { background: var(--green); color: #fff; }
+/* quotation builder header: each action in its own colour, PDF red, Clone teal, Draft amber (the app's draft status colour), Edit purple */
+.btn-pdf { background: #D32F2F; color: #fff; border: 1px solid #D32F2F; }
+.btn-pdf:hover { background: #B71C1C; border-color: #B71C1C; }
+.btn-clone { background: #0E8A8A; color: #fff; border: 1px solid #0E8A8A; }
+.btn-clone:hover { background: #0B6F6F; border-color: #0B6F6F; }
+.btn-draft { background: var(--amber); color: #fff; border: 1px solid var(--amber); }
+.btn-draft:hover { background: #9A6106; border-color: #9A6106; }
+.btn-edit { background: var(--purple); color: #fff; border: 1px solid var(--purple); }
+.btn-edit:hover { background: #57319E; border-color: #57319E; }
 .btn .ic { width: 17px; height: 17px; }
 
 .split-btn { display: flex; position: relative; }
@@ -2150,7 +2159,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .kpi.static:hover { transform: none; border-color: var(--line); box-shadow: var(--shadow); }
 
 /* quotation editor */
-.q-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.q-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
 .q-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .q-side {
   display: flex;
@@ -2248,7 +2257,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .rte-area { min-height: 70px; max-height: calc(5 * 1.45em + 14px); overflow-x: hidden; overflow-y: auto; padding: 7px 8px; font-size: 12.5px; line-height: 1.45; color: var(--text); outline: 0; white-space: normal; overflow-wrap: anywhere; }
 .rte-area:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .li-unit { width: 100px; }
-.li-qty { width: 76px; text-align: left; }
+.li-qty {  text-align: left; }
 .li-price { width: 112px; text-align: left; }
 .li-total { font-weight: 600; color: var(--text); min-width: 110px; }
 .items-hint { margin: 8px 0 0; }
@@ -2265,10 +2274,11 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .li-photo .ph-cap:focus { outline: 0; }
 /* row type, hide pricing, sub-description under the description */
 .li-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.li-opts .select-wrap.mini select { height: 28px; font-size: 12px; }
+.li-opts .select-wrap.mini select { height: 30px; font-size: 12px; border-radius: 6px; }
 .li-opts .li-hide { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .li-opts .li-hide[hidden] { display: none; }
-.li-opts .subdesc-add-btn { font-size: 11px; padding: 2px 8px; color: var(--muted); }
+/* same 30px height and corners as the item-type dropdown beside it */
+.li-opts .subdesc-add-btn { height: 30px; font-size: 12px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
 .items-table .item-row.is-unpriced .li-total b { color: var(--muted); font-weight: 600; }
 
 /* Read-only quotation builder (pending / approved / sent / awarded or non-editable views) */
@@ -2334,9 +2344,9 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .q-summary .sum-row.grand { border-bottom: 0; border-top: 2px solid var(--primary); margin-top: 6px; padding-top: 10px; font-size: 15px; color: var(--text); font-weight: 700; }
 .q-summary .sum-row.grand b { color: var(--primary); font-size: 17px; }
 .disc-ctl { display: inline-flex; gap: 6px; align-items: center; }
-.disc-ctl input { width: 100px; height: 32px; padding: 0 8px;
+.disc-ctl input { width: 80px; height: 32px; padding: 0 8px;
    border: 1px solid var(--line); border-radius: 6px; text-align: left; font-size: 12.5px; }
-.q-summary .select-wrap.mini select { min-width: 72px; }
+.q-summary .select-wrap.mini select { min-width: 0; width: 66px; padding: 0 24px 0 9px; background-position: right 8px center; }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line-soft); border-radius: 8px; }
 .file-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -2765,11 +2775,11 @@ textarea:focus, textarea:focus-visible,
   grid-row: 1 / span 2; align-self: center;
   width: 36px; height: 36px; border-radius: 10px; flex: none;
   display: grid; place-items: center;
-  background: #fff; border: 1px solid var(--line); color: var(--text-2);
+  background: var(--dark); border: 1px solid var(--dark); color: #fff;
   box-shadow: var(--shadow); text-decoration: none;
   transition: border-color .15s, color .15s, background .15s;
 }
-.page-back:hover { border-color: var(--primary-line); color: var(--primary); background: var(--primary-soft); }
+.page-back:hover { border-color: #24246a; color: #fff; background: #24246a; }
 .page-back .ic { width: 18px; height: 18px; }
 /* a header with only the title: keep the button on the title's line */
 .page-head > div:has(> .page-back):not(:has(> :nth-child(3))) > .page-back { grid-row: 1; }
@@ -3157,19 +3167,22 @@ textarea:focus, textarea:focus-visible,
    long vendor names / descriptions stop at two lines (full text on hover) */
 @media (min-width: 1200px) {
   #pexList { table-layout: fixed; }
-  #pexList th, #pexList td { padding-left: 5px; padding-right: 5px; }
-  #pexList th { white-space: normal; line-height: 1.25; }
+  #pexList th, #pexList td { padding-left: 8px; padding-right: 8px; }
+  #pexList th:first-child, #pexList td:first-child { padding-left: 14px; }
+  #pexList th:last-child, #pexList td:last-child { padding-right: 14px; }
+  #pexList th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pexList td { overflow: hidden; text-overflow: ellipsis; }
   #pexList td.px-type, #pexList td.px-status, #pexList td.px-act { text-overflow: clip; }
-  #pexList th:nth-child(1) { width: 98px; }
-  #pexList th:nth-child(2) { width: 76px; }
-  #pexList th:nth-child(3) { width: 88px; }
-  #pexList th:nth-child(4) { width: 12%; }
-  #pexList th:nth-child(6) { width: 64px; }
-  #pexList th:nth-child(7) { width: 7%; }
-  #pexList th:nth-child(8) { width: 78px; }
-  #pexList th:nth-child(9) { width: 92px; }
-  #pexList th:nth-child(10) { width: 54px; }
+  /* No · Date · Submitted By · Category · Vendor / Description (takes the rest) · Type · Vehicle · Status · Amount · Receipt */
+  #pexList th:nth-child(1) { width: 118px; }
+  #pexList th:nth-child(2) { width: 92px; }
+  #pexList th:nth-child(3) { width: 120px; }
+  #pexList th:nth-child(4) { width: 13%; }
+  #pexList th:nth-child(6) { width: 74px; }
+  #pexList th:nth-child(7) { width: 10%; }
+  #pexList th:nth-child(8) { width: 96px; }
+  #pexList th:nth-child(9) { width: 112px; }
+  #pexList th:nth-child(10) { width: 76px; }
   #pexList td.px-who b, #pexList td.px-who .px-sub { display: block; overflow: hidden; text-overflow: ellipsis; }
   #pexList td.px-cat, #pexList td.px-vehicle { white-space: normal; line-height: 1.35; }
   #pexList td.px-vendor { white-space: normal; }
@@ -3378,7 +3391,7 @@ textarea:focus, textarea:focus-visible,
 /* Builder, 992px and below: one column, with the Summary card moved up to sit right under Line Items
    (the two columns dissolve into one ordered list: cards up to Line Items, Summary, the remaining main cards, the rest of the sidebar) */
 @media (max-width: 992px) {
-  .q-layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .q-layout { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
   .q-main > *, .q-side > * { width: 100%; min-width: 0; box-sizing: border-box; }
   .q-main, .q-side { display: contents; }
   .q-main > * { order: 1; }
@@ -3386,10 +3399,10 @@ textarea:focus, textarea:focus-visible,
   .q-main > .q-items-card ~ * { order: 3; }
   .q-side > * { order: 4; }
 }
-/* 992px and below: the Summary's Discount and VAT controls get the same width and shape (number box + 76px unit box),
+/* 992px and below: the Summary's Discount and VAT controls get the same width and shape (number box + 66px unit box),
    so both line up on the right edge with the amounts */
 @media (max-width: 992px) {
-  .q-summary .disc-ctl, .q-summary .vat-input { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; width: min(220px, 60%); flex: none; }
+  .q-summary .disc-ctl, .q-summary .vat-input { display: grid; grid-template-columns: minmax(0, 1fr) 66px; gap: 6px; width: min(160px, 55%); flex: none; }
   .q-summary .disc-ctl input, .q-summary .vat-input input { width: 100%; height: 34px; padding: 0 8px; text-align: left; font-size: 13px; }
   .q-summary .disc-ctl .select-wrap.mini { display: block; width: 100%; }
   .q-summary .disc-ctl .select-wrap.mini select { width: 100%; min-width: 0; height: 34px; }
@@ -3408,6 +3421,11 @@ textarea:focus, textarea:focus-visible,
   body.print-one-card .lead-print-sheet .qdoc { max-width: none; padding: 14mm 14mm 10mm; }
   body.print-one-card .lead-print-sheet .qd-box { margin-top: 14px; }
   body.print-one-card .lead-print-sheet .qd-box td { font-size: 12px; padding: 7px 8px; }
+  /* every cell gets a solid black grid line, thick enough not to vanish when the browser scales the page to fit */
+  body.print-one-card .lead-print-sheet .qd-box { border: 1.5px solid #000; border-collapse: collapse; table-layout: fixed; width: 100%; }
+  body.print-one-card .lead-print-sheet .qd-box th,
+  body.print-one-card .lead-print-sheet .qd-box td { border: 1.2px solid #000; }
+  body.print-one-card .lead-print-sheet .qd-box td.k { width: 45%; }
   body.print-one-card .lead-print-sheet .lead-print-notes-cell { min-height: 80px; height: 80px; vertical-align: top; }
   body.print-one-card .lead-print-sheet .qd-foot { margin-top: 28px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body.print-one-card .lead-print-sheet .qd-box th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -3557,12 +3575,121 @@ textarea:focus, textarea:focus-visible,
 .btn.lead-close-btn { color: var(--red); border-color: var(--red-soft); }
 .btn.lead-close-btn:hover { background: var(--red-soft); color: var(--red); }
 
-/* Quotation line items: qty / unit price / amount are plain input boxes (no up-down spinner) */
-.li-in[type=number] { -moz-appearance: textfield; appearance: textfield; }
-.li-in[type=number]::-webkit-inner-spin-button,
-.li-in[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Quotation line items and totals (discount, VAT %): plain input boxes, no up-down spinner */
+.li-in[type=number], #discountValue, #vatPercent { -moz-appearance: textfield; appearance: textfield; }
+.li-in[type=number]::-webkit-inner-spin-button, #discountValue::-webkit-inner-spin-button, #vatPercent::-webkit-inner-spin-button,
+.li-in[type=number]::-webkit-outer-spin-button, #discountValue::-webkit-outer-spin-button, #vatPercent::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* Quotation line items: Unit is a dropdown (Nos, Sqm, M², Lsm, M³) sized like the other row inputs */
 .select-wrap.li-unit-wrap { width: 100px; }
 .select-wrap.li-unit-wrap select.li-unit { width: 100%; min-width: 0; height: 34px; padding: 0 26px 0 8px; font-size: 12.5px; border-radius: 6px; background-position: right 8px center; }
 .items-table .item-row.is-note .li-unit-wrap { visibility: hidden; }
+
+/* Quotation line items: narrower Qty / Unit / Unit Price boxes */
+
+.items-table .select-wrap.li-unit-wrap { width: 78px; }
+.items-table .select-wrap.li-unit-wrap select.li-unit { padding: 0 22px 0 6px; background-position: right 5px center; }
+.items-table .li-price { width: 80px; }
+/* the three boxes fill their own columns so the gaps between them are even */
+.items-table th.th-price { white-space: normal; line-height: 1.25; width: 92px !important; }
+.items-table td .li-price { width: 80px; }
+.items-table td:has(> .li-qty), .items-table td:has(> .li-unit-wrap), .items-table td:has(> .li-price) { width: 1%; }
+
+/* Create Project popup (quotation builder): quote strip + Project / Purchase Order / Documents sections */
+#createProjectModal .create-project-body { gap: 14px; }
+#createProjectModal .cp-quote { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #FAFAFB; }
+#createProjectModal .cp-quote > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#createProjectModal .cp-quote span { color: var(--muted); font-size: 11.5px; }
+#createProjectModal .cp-quote strong { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#createProjectModal .cp-quote-amount { text-align: right; }
+#createProjectModal .cp-quote-amount strong { color: var(--primary); }
+#createProjectModal .cp-section { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#createProjectModal .cp-section legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--text); text-transform: uppercase; letter-spacing: .4px; }
+#createProjectModal .cp-section .field { margin: 0; }
+#createProjectModal .cp-po-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#createProjectModal .cp-section textarea { min-height: 76px; }
+@media (max-width: 768px) {
+  #createProjectModal .cp-quote { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #createProjectModal .cp-quote-amount { text-align: left; }
+  #createProjectModal .cp-po-grid { grid-template-columns: minmax(0, 1fr); }
+}
+#createProjectModal .cp-stack { display: flex; flex-direction: column; gap: 12px; }
+#createProjectModal .cp-stack textarea { width: 100%; min-height: 96px; }
+
+/* Quotation builder: strip of open quotations (number, customer, status dot) above the stepper */
+.qtabs { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); min-width: 0; }
+.qtabs-label { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 11.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding-right: 12px; border-right: 1px solid var(--line); }
+.qtabs-list { display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin; padding: 2px 0; }
+.qtab { display: inline-flex; align-items: center; gap: 9px; flex: none; max-width: 240px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--bg); color: var(--text-2); text-decoration: none; transition: background .15s, border-color .15s; }
+.qtab:hover { background: #fff; border-color: var(--line); }
+.qtab.active { background: var(--primary-soft); border-color: var(--primary-line); color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); padding-left: 12px; }
+.qtab-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.qtab-text strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.qtab-text small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; }
+.qtab.active .qtab-text small { color: #B05873; }
+.qtab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.qtab-dot.st-draft { background: var(--amber); }
+.qtab-dot.st-pending { background: var(--blue); }
+.qtab-dot.st-approved { background: var(--green); }
+.qtab-dot.st-sent { background: var(--purple); }
+.qtab-dot.st-awarded { background: var(--primary); }
+.qtab-dot.st-rejected { background: var(--red); }
+.qtab-close { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--primary); opacity: .75; flex: none; }
+.qtab-close:hover { background: var(--primary-soft-2); opacity: 1; }
+@media (max-width: 768px) { .qtabs-label { display: none; } .qtabs { padding-left: 8px; } }
+
+/* Quotation line items: each item reads as one block. Every cell starts at the top; qty, unit, rate, amount and
+   the row buttons line up with the first line of the description (below its 33px toolbar), and one tool line
+   (photo, row type, hide qty / rate, + sub-description) sits under the editor. */
+.items-table .item-row > td { vertical-align: top; padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--line); }
+.items-table .item-row:first-child > td { border-top: 0; }
+.items-table .item-row:hover > td, .items-table .item-row:hover + .subdesc-row > td { background: #FCFCFE; }
+.items-table .item-row > td.num, .items-table .item-row > td:has(> .li-unit-wrap), .items-table .item-row > td:last-child { padding-top: 45px; }
+#quoteMainForm.is-readonly .items-table .item-row > td.num, #quoteMainForm.is-readonly .items-table .item-row > td:has(> .li-unit-wrap) { padding-top: 12px; }
+.items-table .item-row > td.li-no { padding-top: 45px; }
+#quoteMainForm.is-readonly .items-table .item-row > td.li-no { padding-top: 14px; }
+.li-no-badge { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--gray-soft); color: var(--text-2); font-size: 11.5px; font-weight: 700; }
+.li-no-badge:empty { display: none; }
+.items-table .li-total b { display: flex; align-items: center; justify-content: flex-end; min-height: 34px; white-space: nowrap; }
+.li-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+/* the row-type controls join the photo button on one wrapping line */
+.li-tools .li-opts { display: contents; }
+.li-tools .li-photo:empty { display: none; }
+.items-table .item-row.is-note .li-tools .li-photo { display: none; }
+.items-table .subdesc-row > td { vertical-align: top; }
+.items-table .subdesc-row > td:last-child { padding-top: 14px; }
+/* the photo button is icon-only on the tool line (title "Add up to 3 photos"); the row-type dropdown fits its text */
+.li-tools .li-photo .ph-add { width: 30px; padding: 0; justify-content: center; }
+.li-tools .li-photo .ph-add .ph-add-text { display: none; }
+.li-tools .li-kind-wrap select.li-kind { min-width: 0; padding: 0 26px 0 9px; background-position: right 8px center; }
+.li-tools .subdesc-add-btn { padding: 0 9px; }
+.items-table .item-row > td.li-total { min-width: 92px; }
+
+/* Project page header (desktop): title + status badge on the left, action buttons on the right */
+@media (min-width: 769px) {
+  #pageHead.project-detail-head { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
+  #pageHead.project-detail-head .page-actions { width: auto; margin-left: auto; justify-content: flex-end; }
+}
+
+/* Project page header actions: each action its own solid colour (the main next step stays burgundy .btn-primary).
+   On phones the buttons are white tiles (rule above) and only the icon takes the action's colour. */
+.btn-act { --act: var(--text-2); --act-hover: var(--text); background: var(--act); border: 1px solid var(--act); color: #fff; }
+.btn-act:hover { background: var(--act-hover); border-color: var(--act-hover); }
+.btn-act-po { --act: var(--blue); --act-hover: #2255AA; }
+.btn-act-start { --act: var(--green); --act-hover: #18733F; }
+.btn-act-hold { --act: var(--amber); --act-hover: #9A6106; }
+.btn-act-expense { --act: #0E8A8A; --act-hover: #0B6F6F; }
+.btn-act-invoice { --act: var(--purple); --act-hover: #57319E; }
+.btn-act-vendor { --act: #C2410C; --act-hover: #9A3412; }
+@media (max-width: 768px) {
+  #pageHead.project-detail-head .page-actions .btn.btn-act .ic { color: var(--act); }
+}
+
+/* Project details, Client PO Number: value or PO Pending badge, then a small Add / Edit PO button, all on one line */
+.po-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.po-inline .pill { height: 26px; padding: 0 10px; }
+.po-inline-number { font-weight: 600; color: var(--text); }
+.btn.po-inline-btn { height: 26px; padding: 0 10px; gap: 4px; font-size: 11.5px; border-radius: 6px; }
+.btn.po-inline-btn .ic { width: 13px; height: 13px; }
+/* Project Expenses status filter: same width as the status filter on the Leads list */
+#projExpenses .recent-filters .select-wrap.with-icon select { min-width: 180px; }

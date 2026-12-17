@@ -6,7 +6,7 @@
 @include('quotations.partials.pdf-buttons')
 @if($quote)
     @can('quotes.create')
-    <button class="btn btn-ghost" type="button" onclick="openCloneModal()">
+    <button class="btn btn-clone" type="button" onclick="openCloneModal()">
         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clipboard"/></svg>
         Clone
     </button>
@@ -14,7 +14,7 @@
 @endif
 @if(! $quote || in_array($quote->status, ['draft', 'rejected'], true) || ($quote->status === 'pending' && auth()->user()->can('update', $quote)))
     {{-- a new quotation: Save Draft creates it; pending editable quotes show Save Changes --}}
-    <button class="btn btn-ghost" type="button" onclick="submitQuoteForm()">
+    <button class="btn btn-draft" type="button" onclick="submitQuoteForm()">
         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bookmark"/></svg>
         {{ $quote && $quote->status === 'pending' ? 'Save Changes' : 'Save Draft' }}
     </button>

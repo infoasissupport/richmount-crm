@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Quotation\AutosaveQuotationRequest;
 use App\Http\Requests\Quotation\PreviewQuotationRequest;
+use App\Http\Requests\Quotation\SendQuotationRequest;
 use App\Http\Requests\Quotation\StoreQuotationRequest;
 use App\Models\Branch;
 use App\Models\Lead;
@@ -388,11 +389,9 @@ class QuotationController extends Controller
     /**
      * Mark quotation as Sent to customer.
      */
-    public function send(Quotation $quotation, Request $request): RedirectResponse|JsonResponse
+    public function send(Quotation $quotation, SendQuotationRequest $request): RedirectResponse|JsonResponse
     {
-        $this->authorize('send', $quotation);
-
-        $this->quotationService->sendToCustomer($quotation, $request->user(), $request->all());
+        $this->quotationService->sendToCustomer($quotation, $request->user(), $request->validated());
 
         if ($request->wantsJson()) {
             return response()->json(['success' => true, 'message' => "Quotation {$quotation->quote_number} sent to customer."]);

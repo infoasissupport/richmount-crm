@@ -6,9 +6,11 @@ use App\Models\Branch;
 use App\Models\Lead;
 use App\Models\Quotation;
 use App\Models\QuotationAttachment;
+use App\Models\QuotationLineItem;
 use App\Models\User;
 use App\Notifications\QuotationApprovedNotification;
 use App\Services\DashboardService;
+use App\Services\PdfService;
 use App\Services\QuotationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -371,6 +373,34 @@ class QuotationTest extends TestCase
         $this->assertEquals($original->lineItems->count(), $clone->lineItems()->count());
     }
 
+    public function test_send_quotation_offers_the_share_modes_and_the_email_is_optional(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $quote = Quotation::where('status', 'draft')->firstOrFail();
+        $quote->update(['status' => 'approved']);
+
+        $this->actingAs($superAdmin)->get("/quotations/builder?id={$quote->id}")
+            ->assertOk()
+            ->assertSeeInOrder(['>Gmail</option>', '>Domain Email (Info)</option>', '>Client Portal</option>', '>Tender Submission (Physical)</option>', '>WhatsApp</option>'], false)
+            ->assertDontSee('>Direct Download</option>', false);
+
+        // a mode outside the list or a malformed email is refused
+        $this->post(route('quotations.send', $quote), ['share_mode' => 'Fax'])->assertSessionHasErrors('share_mode');
+        $this->post(route('quotations.send', $quote), ['share_mode' => 'Gmail', 'recipient' => 'not-an-email'])->assertSessionHasErrors('recipient');
+        $this->assertSame('approved', $quote->fresh()->status);
+
+        // sent through the client portal with no email
+        $this->post(route('quotations.send', $quote), ['share_mode' => 'Client Portal', 'recipient' => ''])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame('sent', $quote->fresh()->status);
+        $this->assertDatabaseHas('quotation_histories', [
+            'quotation_id' => $quote->id,
+            'action' => 'sent',
+            'text' => "Quotation {$quote->quote_number} sent via Client Portal",
+        ]);
+    }
+
     public function test_full_quotation_approval_workflow(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();
@@ -723,7 +753,7 @@ class QuotationTest extends TestCase
     public function test_pdf_rows_without_figures_merge_into_the_item_above_column_by_column(): void
     {
         $quote = Quotation::firstOrFail();
-        $quote->update(['quote_type' => 'section']);
+        $quote->update(['quote_type' => 'section', 'technical_description' => "Remove old tiles.\nLay new <porcelain> tiles."]);
         $quote->lineItems()->delete();
         $quote->lineItems()->create(['sort_order' => 1, 'type' => 'item', 'description' => 'Supply works', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100]);
         $quote->lineItems()->create(['sort_order' => 2, 'type' => 'note', 'description' => 'Site access by client', 'quantity' => 0, 'unit' => '', 'unit_price' => 0, 'total_amount' => 0]);
@@ -744,6 +774,10 @@ class QuotationTest extends TestCase
         $this->assertStringNotContainsString('<td', $noteRow);
         $this->assertMatchesRegularExpression('#Left blank\s*</td>\s*</tr>#', $html);
         $this->assertStringContainsString('<b>Paint &amp; primer</b>', $html);
+        // the technical description prints in its own box, line by line and escaped
+        $this->assertStringContainsString('TECHNICAL DESCRIPTION &amp; SCOPE OF WORK:', $html);
+        $this->assertStringContainsString('Remove old tiles.<br />', $html);
+        $this->assertStringContainsString('Lay new &lt;porcelain&gt; tiles.', $html);
     }
 
     public function test_empty_qty_and_price_boxes_save_as_zero_and_unit_none_saves_no_unit(): void
@@ -787,6 +821,51 @@ class QuotationTest extends TestCase
         $this->assertMatchesRegularExpression('#Wall tiling\s*</td>\s*<td class="c">4</td>\s*<td class="c">Sqm</td>#', $html);
     }
 
+    public function test_pdf_address_band_is_drawn_on_the_last_page_instead_of_adding_a_page(): void
+    {
+        $quote = Quotation::with(['lead', 'branch'])->firstOrFail();
+        $quote->quote_type = 'multiple';
+        $quote->poc_name = 'Ali Khan';
+        $quote->poc_position = 'Project Engineer';
+        $quote->poc_phone = '+971 50 333 4455';
+        $quote->setRelation('lineItems', collect([
+            new QuotationLineItem(['type' => 'item', 'pricing' => 'priced', 'description' => 'Wall tiling', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100]),
+        ]));
+
+        $pdf = app(PdfService::class)->quotationPdf($quote, 'tax')->output();
+
+        $this->assertSame(1, preg_match_all('#/Type\s*/Page[^s]#', $pdf));
+        preg_match_all('#stream\r?\n(.*?)\r?\nendstream#s', $pdf, $streams);
+        $pages = collect($streams[1])->map(fn (string $stream) => @gzuncompress($stream))->filter();
+        $this->assertTrue($pages->contains(fn (string $page) => str_contains($page, 'POINT OF CONTACT') && str_contains($page, 'Office No. 05')));
+        $this->assertFalse($pages->contains(fn (string $page) => str_contains($page, 'Page Continues')));
+    }
+
+    public function test_pdf_pulls_a_small_spill_over_back_instead_of_printing_a_nearly_empty_page(): void
+    {
+        $service = app(PdfService::class);
+        $normalLayout = new \ReflectionMethod($service, 'renderStandardQuotation');
+        $quote = Quotation::with(['lead', 'branch'])->firstOrFail();
+        $quote->quote_type = 'multiple';
+        $quote->poc_name = 'Ali Khan';
+        $quote->poc_position = 'Project Engineer';
+        $quote->poc_phone = '+971 50 333 4455';
+        $quote->setRelation('lineItems', collect(range(1, 8))->map(fn (int $i) => new QuotationLineItem(['type' => 'item', 'pricing' => 'priced', 'description' => "Item {$i}", 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100])));
+
+        // add scope lines until the normal layout just spills onto a second page
+        for ($lines = 1; $lines <= 60; $lines++) {
+            $quote->technical_description = implode("\n", array_map(fn (int $i) => "Scope line {$i}", range(1, $lines)));
+            $data = ['quote' => $quote, 'lead' => $quote->lead, 'branch' => $quote->branch, 'items' => $quote->lineItems, 'outputMode' => 'tax', 'quoteType' => 'multiple'];
+            [, $pages] = $normalLayout->invoke($service, $data, false);
+            if ($pages === 2) {
+                break;
+            }
+        }
+        $this->assertSame(2, $pages);
+
+        $this->assertSame(1, $service->quotationPdf($quote, 'tax')->getDomPDF()->getCanvas()->get_page_count());
+    }
+
     public function test_line_item_unit_is_a_dropdown_and_keeps_an_older_unit(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
@@ -827,6 +906,26 @@ class QuotationTest extends TestCase
             ->assertSee('Tiles &amp; grout supply', false)
             ->assertSee('Paint ;   primer &lt;b&gt;', false)
             ->assertDontSee('&amp;nbsp;', false);
+    }
+
+    public function test_terms_and_payment_clauses_are_renumbered_when_one_is_removed(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $lead = Lead::where('stage', 'new')->firstOrFail();
+
+        $this->actingAs($estimator)->post('/quotations', [
+            'lead_id' => $lead->id,
+            'branch_id' => $lead->branch_id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'terms_conditions' => "1. Permits by client.\n3. Water by client.\n4) Valid for 30 days.\nNote: prices in AED.",
+            'payment_terms' => "2. 50% advance.\n5. Balance on handover.",
+            'items' => [['description' => 'Wall tiling', 'quantity' => '4', 'unit' => 'Sqm', 'unit_price' => '10']],
+        ])->assertRedirect();
+
+        $quote = Quotation::where('lead_id', $lead->id)->latest('id')->firstOrFail();
+        $this->assertSame("1. Permits by client.\n2. Water by client.\n3) Valid for 30 days.\nNote: prices in AED.", $quote->terms_conditions);
+        $this->assertSame("1. 50% advance.\n2. Balance on handover.", $quote->payment_terms);
     }
 
     public function test_quotation_terms_and_conditions_can_be_removed_and_does_not_revert_to_default(): void

@@ -7,6 +7,8 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\WorkCompletionCertificate;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Dompdf\Canvas;
+use Dompdf\FontMetrics;
 use Illuminate\Http\Response;
 
 class PdfService
@@ -27,8 +29,75 @@ class PdfService
     }
 
     /**
+     * The burgundy company address band (in place of pdf.partials.address-band), just under the content of the last
+     * page; drawn rather than laid out, so when that page is full it squeezes into the bottom margin instead of being
+     * pushed onto a page of its own.
+     *
+     * @param  Canvas  $canvas
+     * @param  FontMetrics  $fontMetrics
+     */
+    protected function drawAddressBand($canvas, $fontMetrics, float $contentEnd): void
+    {
+        $side = 33.0;          // the page's 44px side margin, in points
+        $pageHeight = $canvas->get_height();
+        $height = 19.5;        // 26px, as in pdf.partials.address-band
+        $size = 9.0;
+        $top = $contentEnd + 10.0; // just under the content
+        if ($top + $height > $pageHeight - 4.0) {
+            // the last page is (nearly) full: a slimmer band in the narrow bottom margin, just clear of the content
+            $height = 13.0;
+            $size = 7.5;
+            $top = min(max($contentEnd + 2.0, $pageHeight - 15.0), $pageHeight - 1.0 - $height);
+        }
+        $radius = $height / 2;
+        $width = $canvas->get_width() - 2 * $side;
+        $burgundy = [155 / 255, 27 / 255, 58 / 255];
+
+        // a pill: a rectangle with a filled half circle at each end
+        $canvas->filled_rectangle($side + $radius, $top, $width - 2 * $radius, $height, $burgundy);
+        $canvas->circle($side + $radius, $top + $radius, $radius, $burgundy, null, [], true);
+        $canvas->circle($side + $width - $radius, $top + $radius, $radius, $burgundy, null, [], true);
+
+        $text = 'Office No. 05, Al Wasl Building, Street 47, Ras Al Khor 2. Dubai UAE';
+        $font = $fontMetrics->getFont('Helvetica');
+        $x = $side + ($width - $fontMetrics->getTextWidth($text, $font, $size)) / 2;
+        $y = $top + ($height - $fontMetrics->getFontHeight($font, $size)) / 2;
+        $canvas->text($x, $y, $text, $font, $size, [1, 1, 1]);
+    }
+
+    /** A last page whose content ends above this point (in points from the top) is worth trying to avoid. */
+    private const SHORT_LAST_PAGE = 260.0;
+
+    /**
+     * Renders quotations.pdf.standard (compact: tighter spacing) with the address band under the content of the
+     * last page, drawn when the #pdf-end marker (the end of the content) is drawn, on that same page.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: \Barryvdh\DomPDF\PDF, 1: int, 2: float|null} the PDF, its page count and where the content of the last page ends
+     */
+    protected function renderStandardQuotation(array $data, bool $compact): array
+    {
+        $contentEnd = null;
+        $pdf = Pdf::loadView('quotations.pdf.standard', $data + ['compact' => $compact]);
+        $pdf->setPaper('a4', 'portrait');
+        $pdf->getDomPDF()->setCallbacks([[
+            'event' => 'end_frame',
+            'f' => function ($frame, $canvas, $fontMetrics) use (&$contentEnd): void {
+                $node = $frame->get_node();
+                if ($node instanceof \DOMElement && $node->getAttribute('id') === 'pdf-end') {
+                    $contentEnd = (float) $frame->get_position('y');
+                    $this->drawAddressBand($canvas, $fontMetrics, $contentEnd);
+                }
+            },
+        ]]);
+        $pdf->render();
+
+        return [$pdf, $pdf->getDomPDF()->getCanvas()->get_page_count(), $contentEnd];
+    }
+
+    /**
      * The quotation as a rendered A4 PDF. Quotations with a type (Simple / Multiple Items / Section-Based) use the
-     * company layout in quotations.pdf.standard, with "Page Continues..." on every page but the last; older
+     * company layout in quotations.pdf.standard (tightened when that saves a nearly empty last page); older
      * quotations saved before types existed keep their branch's format. Needs lead, branch and lineItems loaded
      * (or set, for the builder's preview of an unsaved quotation).
      */
@@ -43,15 +112,17 @@ class PdfService
         ];
 
         if (array_key_exists((string) $quotation->quote_type, Quotation::TYPES)) {
-            $pdf = Pdf::loadView('quotations.pdf.standard', $data + ['quoteType' => $quotation->quote_type]);
-            $pdf->setPaper('a4', 'portrait');
-            $pdf->render();
-            $pdf->getDomPDF()->getCanvas()->page_script(function (int $pageNumber, int $pageCount, $canvas, $fontMetrics) {
-                if ($pageNumber < $pageCount) {
-                    $font = $fontMetrics->getFont('Helvetica', 'italic');
-                    $canvas->text($canvas->get_width() - 125, $canvas->get_height() - 34, 'Page Continues...', $font, 8, [0.1, 0.1, 0.1]);
+            $data += ['quoteType' => $quotation->quote_type];
+            [$pdf, $pages, $lastPageEnd] = $this->renderStandardQuotation($data, false);
+
+            // only a little spilled onto the last page (e.g. the last rows of Point of Contact): lay it out again
+            // with tighter spacing, and keep that version when it saves the page
+            if ($pages > 1 && $lastPageEnd !== null && $lastPageEnd < self::SHORT_LAST_PAGE) {
+                [$compactPdf, $compactPages] = $this->renderStandardQuotation($data, true);
+                if ($compactPages < $pages) {
+                    return $compactPdf;
                 }
-            });
+            }
 
             return $pdf;
         }

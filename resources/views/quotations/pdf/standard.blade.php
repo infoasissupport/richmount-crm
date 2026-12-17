@@ -113,7 +113,8 @@
     <meta charset="utf-8">
     <title>{{ $quote->quote_number }} - Quotation</title>
     <style>
-        @page { margin: 34px 44px 60px 44px; }
+        /* the bottom margin leaves room for the address band when the last page is full (App\Services\PdfService) */
+        @page { margin: 26px 44px 20px 44px; }
         body { font-family: Helvetica, Arial, sans-serif; font-size: 10px; color: #111; line-height: 1.3; margin: 0; }
         table { border-collapse: collapse; width: 100%; }
         td, th { vertical-align: top; }
@@ -145,13 +146,35 @@
         .total .amt { text-align: right; white-space: nowrap; }
         .words td { background: #d5efd9; border: 1px solid #111; padding: 7px 6px; text-align: center; font-weight: bold; font-size: 10.5px; }
 
-        .box { margin-top: 10px; page-break-inside: avoid; }
+        .box { margin-top: 8px; page-break-inside: avoid; }
+        /* clause and scope boxes may continue on the next page instead of leaving a gap at the bottom of this one */
+        .box.flow { page-break-inside: auto; }
+        .box.flow .bh { page-break-after: avoid; }
         .box .bh { background: #dae8fc; border: 1px solid #111; padding: 5px 5px; font-weight: bold; font-size: 10.5px; }
         .box .bb { border: 1px solid #111; border-top: none; padding: 4px 5px; font-size: 10px; }
         .box .bb div { margin: 1.5px 0; }
         .hl { color: #c00000; }
-        .poc td { border: 1px solid #111; padding: 4px 5px; font-size: 10.5px; }
+        .poc tr { page-break-inside: avoid; }
+        .poc td { border: 1px solid #111; padding: 3px 5px; font-size: 10.5px; }
         .poc .k { font-weight: bold; width: 56%; }
+
+        @if($compact ?? false)
+            /* tighter spacing, used when it keeps a little spill-over off a page of its own (App\Services\PdfService) */
+            body { line-height: 1.2; }
+            h1 { font-size: 21px; margin: 6px 0 8px; }
+            .grid td { padding: 3px 5px; }
+            .project { margin: 6px 0; padding: 4px 6px; min-height: 0; }
+            .items th { padding: 4px 4px; }
+            .items td { padding: 3px 4px; }
+            .items .sec { padding: 4px 4px; }
+            .total td { padding: 3px 6px; }
+            .words td { padding: 4px 6px; }
+            .box { margin-top: 6px; }
+            .box .bh { padding: 3px 5px; }
+            .box .bb { padding: 3px 5px; }
+            .box .bb div { margin: 0.5px 0; }
+            .poc td { padding: 2px 5px; }
+        @endif
     </style>
 </head>
 <body>
@@ -281,8 +304,16 @@
         @endif
     </table>
 
+    @if(trim((string) $quote->technical_description) !== '')
+        {{-- a long scope may run onto the next page (.box.flow) --}}
+        <div class="box flow">
+            <div class="bh">TECHNICAL DESCRIPTION &amp; SCOPE OF WORK:</div>
+            <div class="bb" style="line-height: 1.45;">{!! nl2br(e(trim($quote->technical_description))) !!}</div>
+        </div>
+    @endif
+
     @if($terms)
-        <div class="box">
+        <div class="box flow">
             <div class="bh">TERMS AND CONDITIONS:</div>
             <div class="bb">
                 @foreach($terms as $line)<div>{!! $clause($line) !!}</div>@endforeach
@@ -291,7 +322,7 @@
     @endif
 
     @if($payment)
-        <div class="box">
+        <div class="box flow">
             <div class="bh">PAYMENT TERMS:</div>
             <div class="bb">
                 @foreach($payment as $i => $line)<div>{!! $paymentClause($line, $i) !!}</div>@endforeach
@@ -300,9 +331,10 @@
     @endif
 
     @if($hasContact)
-        <div class="box">
+        {{-- may continue on the next page between rows, rather than jumping whole and leaving a gap --}}
+        <div class="box flow">
             <table class="poc">
-                <tr><td colspan="2" style="background: #dae8fc; font-weight: bold;">POINT OF CONTACT</td></tr>
+                <tr style="page-break-after: avoid;"><td colspan="2" style="background: #dae8fc; font-weight: bold;">POINT OF CONTACT</td></tr>
                 <tr><td class="k">Engineer Name:</td><td>{{ $quote->poc_name }}</td></tr>
                 <tr><td class="k">Position:</td><td>{{ $quote->poc_position }}</td></tr>
                 <tr><td class="k">Contact Number:</td><td>{{ $quote->poc_phone }}</td></tr>
@@ -310,6 +342,7 @@
         </div>
     @endif
 
-    @include('pdf.partials.address-band')
+    {{-- end of the content: the address band is drawn just below this point (App\Services\PdfService) --}}
+    <div id="pdf-end" style="height: 0;"></div>
 </body>
 </html>

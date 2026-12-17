@@ -550,17 +550,19 @@ class QuotationService
                 'stage_date' => now(),
             ]);
 
-            $mode = $options['share_mode'] ?? 'Email';
-            $recipient = $options['recipient'] ?? ($lead->email ?? 'customer');
+            $mode = $options['share_mode'] ?? Quotation::SHARE_MODES[0];
+            // the recipient email is optional (e.g. Client Portal, Tender Submission): the history then names only the mode
+            $recipient = trim((string) ($options['recipient'] ?? ''));
+            $sentText = "Quotation {$quotation->quote_number} sent ".($recipient !== '' ? "to {$recipient} " : '')."via {$mode}";
 
             QuotationHistory::create([
                 'quotation_id' => $quotation->id,
                 'user_id' => $sender->id,
                 'action' => 'sent',
-                'text' => "Quotation {$quotation->quote_number} sent to {$recipient} via {$mode}",
+                'text' => $sentText,
                 'metadata' => [
                     'share_mode' => $mode,
-                    'recipient' => $recipient,
+                    'recipient' => $recipient !== '' ? $recipient : null,
                     'output_mode' => $options['output_mode'] ?? 'Total + Tax',
                     'message' => $options['message'] ?? null,
                 ],
@@ -570,7 +572,7 @@ class QuotationService
                 $quotation,
                 $sender,
                 'status',
-                "Quotation {$quotation->quote_number} sent to {$recipient} via {$mode}"
+                $sentText
             );
 
             AuditService::log('sent', $quotation, "Marked quotation {$quotation->quote_number} as Sent via {$mode}");

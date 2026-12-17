@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,6 +20,9 @@ class Quotation extends Model
      *
      * @var array<string, string>
      */
+    /** How a quotation was shared with the customer (Send Quotation popup's Mode of Share). */
+    public const SHARE_MODES = ['Gmail', 'Domain Email (Info)', 'Client Portal', 'Tender Submission (Physical)', 'WhatsApp'];
+
     public const TYPES = [
         'simple' => 'Simple Quotation',
         'multiple' => 'Multiple Items Quotation',
@@ -135,6 +139,35 @@ class Quotation extends Model
             'vat_amount' => 'decimal:2',
             'grand_total' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Numbered clause lines ("1. …" / "1) …") count 1, 2, 3… in order, so a clause removed from the middle
+     * never leaves a gap in the printed quotation. Unnumbered lines are left as they are.
+     */
+    public static function renumberClauses(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        $next = 0;
+
+        return preg_replace_callback('/^(\h*)\d+([.)])/m', function (array $match) use (&$next): string {
+            $next++;
+
+            return $match[1].$next.$match[2];
+        }, $text);
+    }
+
+    protected function termsConditions(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value) => self::renumberClauses($value));
+    }
+
+    protected function paymentTerms(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value) => self::renumberClauses($value));
     }
 
     /**

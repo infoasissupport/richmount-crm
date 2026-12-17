@@ -27,10 +27,30 @@
 <div class="dash-scroll">
     {{-- Branches Card --}}
     <section class="card" id="branchesTable">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>
                 All Branches
             </h2>
+            {{-- same filter bar as the other lists; keeps the engineers filter when this one changes --}}
+            <div class="head-actions">
+            <form method="GET" action="{{ route('branches.index') }}" class="recent-filters">
+                @foreach(['engineer_search' => $engineerSearch, 'engineer_branch' => $engineerBranch] as $keepName => $keepValue)
+                    @if($keepValue !== '')<input type="hidden" name="{{ $keepName }}" value="{{ $keepValue }}">@endif
+                @endforeach
+                <label class="search-input recent-search">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input type="search" name="branch_search" value="{{ $branchSearch }}" placeholder="Search code, name, address, TRN..." aria-label="Search branches" onchange="this.form.submit()">
+                </label>
+                <span class="select-wrap mini with-icon">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                    <select name="branch_status" aria-label="Filter branches by status" onchange="this.form.submit()">
+                        <option value="">All Status</option>
+                        <option value="active" @selected($branchStatus === 'active')>Active</option>
+                        <option value="inactive" @selected($branchStatus === 'inactive')>Inactive</option>
+                    </select>
+                </span>
+            </form>
+            </div>
         </header>
 
         <div class="table-wrap page">
@@ -99,7 +119,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="empty">No branches configured.</td>
+                            <td colspan="9" class="empty">{{ $branchSearch !== '' || $branchStatus !== '' ? 'No branches match your filters.' : 'No branches configured.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -109,10 +129,31 @@
 
     {{-- Engineers by Branch Card --}}
     <section class="card" id="engineersTable">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>
                 Engineers by Branch
             </h2>
+            <div class="head-actions">
+            <form method="GET" action="{{ route('branches.index') }}#engineersTable" class="recent-filters">
+                @foreach(['branch_search' => $branchSearch, 'branch_status' => $branchStatus] as $keepName => $keepValue)
+                    @if($keepValue !== '')<input type="hidden" name="{{ $keepName }}" value="{{ $keepValue }}">@endif
+                @endforeach
+                <label class="search-input recent-search">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input type="search" name="engineer_search" value="{{ $engineerSearch }}" placeholder="Search name, email, phone, code..." aria-label="Search engineers" onchange="this.form.submit()">
+                </label>
+                <span class="select-wrap mini with-icon">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                    <select name="engineer_branch" aria-label="Filter engineers by branch" onchange="this.form.submit()">
+                        <option value="">All Branches</option>
+                        @foreach($branchOptions as $branchOption)
+                            <option value="{{ $branchOption->id }}" @selected($engineerBranch === (string) $branchOption->id)>{{ $branchOption->name }}</option>
+                        @endforeach
+                        <option value="none" @selected($engineerBranch === 'none')>Unassigned</option>
+                    </select>
+                </span>
+            </form>
+            </div>
         </header>
 
         <div class="table-wrap page">
@@ -147,7 +188,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="empty">No project engineers found.</td>
+                            <td colspan="7" class="empty">{{ $engineerSearch !== '' || $engineerBranch !== '' ? 'No engineers match your filters.' : 'No project engineers found.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>

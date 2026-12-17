@@ -11,12 +11,14 @@
     $manual = (bool) ($item->manual_amount ?? false);
     $amount = (float) ($item->total_amount ?? 0);
     $rowspan ??= 1;
-    $cellAttrs = $rowspan > 1 ? 'rowspan="' . $rowspan . '" style="vertical-align: middle;"' : '';
+    $cellAttrs = $rowspan > 1 ? 'rowspan="' . $rowspan . '"' : '';
 @endphp
 <tr class="item-row {{ $unpriced ? 'is-unpriced' : '' }} {{ $kind === 'note' ? 'is-note' : '' }}" data-kind="{{ $kind }}">
-    <td class="li-no" {!! $cellAttrs !!}>{{ $number }}</td>
+    <td class="li-no" {!! $cellAttrs !!}><span class="li-no-badge">{{ $number }}</span></td>
     <td>
         @include('quotations.partials.rte', ['name' => "{$prefix}[description]", 'value' => $item->description ?? '', 'placeholder' => 'Item specifications & scope', 'isReadOnly' => $isReadOnly])
+        {{-- one tool line under the editor: photos, row type, hide qty / rate, + sub-description --}}
+        <div class="li-tools">
         @include('quotations.partials.line-photos', ['prefix' => $prefix, 'photos' => $item->photos ?? [], 'captions' => $item->photo_captions ?? [], 'isReadOnly' => $isReadOnly])
         <div class="li-opts">
             <input type="hidden" class="li-type" name="{{ $prefix }}[type]" value="{{ $kind === 'note' ? 'note' : 'item' }}">
@@ -35,8 +37,9 @@
                 Hide qty / rate
             </label>
             @unless($isReadOnly)
-            <button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" title="Add a sub-description line to this item">+ Sub-description</button>
+            <button type="button" class="btn btn-ghost btn-xs subdesc-add-btn" onclick="addSubDescRow(this)" title="Add a sub-description line to this item" aria-label="Add a sub-description line">+ Sub-desc</button>
             @endunless
+        </div>
         </div>
     </td>
     <td class="num" {!! $cellAttrs !!}>

@@ -63,8 +63,19 @@ class QuotationTest extends TestCase
         $this->actingAs($engineer);
 
         $lead = Lead::where('assigned_engineer_id', $engineer->id)
-            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
-            ->first();
+            ->whereDoesntHave('quotations')
+            ->first()
+            ?? Lead::create([
+                'lead_number' => 'LD-2026-9802',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Builder Fresh Client LLC',
+                'subject' => 'Interior Scope',
+                'branch_id' => $engineer->branch_id,
+                'assigned_engineer_id' => $engineer->id,
+                'created_by_id' => $engineer->id,
+                'stage' => 'new',
+                'status' => 'New',
+            ]);
         $this->assertNotNull($lead);
 
         $response = $this->get('/quotations/builder?lead='.$lead->id);
@@ -220,7 +231,20 @@ class QuotationTest extends TestCase
         $engineer = User::where('role_name', 'engineer')->first();
         $this->actingAs($engineer);
 
-        $lead = Lead::where('assigned_engineer_id', $engineer->id)->first();
+        $lead = Lead::where('assigned_engineer_id', $engineer->id)
+            ->whereDoesntHave('quotations')
+            ->first()
+            ?? Lead::create([
+                'lead_number' => 'LD-2026-9803',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'JSON Store Fresh Client LLC',
+                'subject' => 'Partition Scope',
+                'branch_id' => $engineer->branch_id,
+                'assigned_engineer_id' => $engineer->id,
+                'created_by_id' => $engineer->id,
+                'stage' => 'new',
+                'status' => 'New',
+            ]);
         $this->assertNotNull($lead);
 
         $storeResponse = $this->postJson(route('quotations.store'), [

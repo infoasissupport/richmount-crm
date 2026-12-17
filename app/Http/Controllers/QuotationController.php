@@ -147,20 +147,47 @@ class QuotationController extends Controller
             $this->authorize('create', Quotation::class);
             $lead = Lead::accessibleBy($user)->with('branch')->findOrFail($request->lead);
 
-            // Reuse an existing draft quotation on this lead instead of starting a duplicate draft
-            $existingDraft = Quotation::accessibleBy($user)
+            // Reuse an existing draft or rejected quotation on this lead instead of creating a duplicate
+            $existingEditable = Quotation::accessibleBy($user)
                 ->where('lead_id', $lead->id)
-                ->where('status', 'draft')
+                ->whereIn('status', ['draft', 'rejected'])
                 ->latest('id')
                 ->first();
-            if ($existingDraft) {
-                return redirect()->route('quotations.builder', ['id' => $existingDraft->id]);
+            if ($existingEditable) {
+                return redirect()->route('quotations.builder', ['id' => $existingEditable->id]);
+            }
+
+            // Once a quotation has been submitted for approval (or approved/sent/awarded), do not allow starting another from the lead
+            $existingLocked = Quotation::where('lead_id', $lead->id)
+                ->whereIn('status', ['pending', 'approved', 'sent', 'awarded'])
+                ->latest('id')
+                ->first();
+            if ($existingLocked) {
+                if ($user->can('view', $existingLocked)) {
+                    return redirect()->route('quotations.builder', ['id' => $existingLocked->id])
+                        ->with('toast_info', "Quotation {$existingLocked->quote_number} already exists for this lead.");
+                }
+
+                return redirect()->route('leads.show', $lead)
+                    ->with('toast_info', "A quotation already exists for lead {$lead->lead_number}.");
             }
         } else {
             $this->authorize('create', Quotation::class);
-            // Find first available lead
-            $lead = Lead::accessibleBy($user)->where('stage', 'new')->latest()->first()
+            // Find first available quotable lead without an existing quotation
+            $lead = Lead::accessibleBy($user)->quotable()->whereDoesntHave('quotations')->where('stage', 'new')->latest()->first()
+                ?? Lead::accessibleBy($user)->quotable()->whereDoesntHave('quotations')->latest()->first()
+                ?? Lead::accessibleBy($user)->quotable()->latest()->first()
                 ?? Lead::accessibleBy($user)->latest()->first();
+
+            if ($lead) {
+                $existingQuote = Quotation::accessibleBy($user)
+                    ->where('lead_id', $lead->id)
+                    ->latest('id')
+                    ->first();
+                if ($existingQuote) {
+                    return redirect()->route('quotations.builder', ['id' => $existingQuote->id]);
+                }
+            }
         }
 
         if (! $lead) {
@@ -203,6 +230,23 @@ class QuotationController extends Controller
     public function store(StoreQuotationRequest $request): RedirectResponse|JsonResponse
     {
         $lead = Lead::findOrFail($request->lead_id);
+
+        if ($existingQuote = $lead->quotations()->latest('id')->first()) {
+            $message = "Quotation {$existingQuote->quote_number} already exists for this lead. Please edit the existing quotation instead.";
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'message' => $message,
+                    'errors' => ['lead_id' => [$message]],
+                    'existing_quotation_id' => $existingQuote->id,
+                ], 422);
+            }
+
+            return redirect()->to($request->user()->can('view', $existingQuote)
+                ? $this->builderUrl($existingQuote->id, $request)
+                : route('leads.show', $lead))
+                ->with('toast_info', $message);
+        }
+
         $quote = $this->quotationService->createDraft($lead, $request->validated(), $request->user());
         $submitted = $this->submitAfterSave($request, $quote);
 

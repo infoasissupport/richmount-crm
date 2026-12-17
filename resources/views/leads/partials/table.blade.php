@@ -122,9 +122,9 @@
                                     : null;
                                 $project = $lead->projects->first();
 
-                                    $hasDraftQuote = $q && $q->status === 'draft';
+                                    $hasEditableQuote = $q && in_array($q->status, ['draft', 'rejected'], true);
                                     $canQuoteFromQuick = auth()->user()->can('quotes.create')
-                                        && ($hasDraftQuote || $lead->canCreateQuotation());
+                                        && ($hasEditableQuote || $lead->canCreateQuotation());
 
                                     // data for the Quick view drawer
                                     $quick = [
@@ -138,11 +138,13 @@
                                         'url' => route('leads.show', $lead),
                                         'edit' => auth()->user()->can('update', $lead) ? $editLead : null,
                                         'createQuoteUrl' => $canQuoteFromQuick
-                                            ? ($hasDraftQuote
+                                            ? ($hasEditableQuote
                                                 ? route('quotations.builder', ['id' => $q->id])
                                                 : route('quotations.builder', ['lead' => $lead->id]))
                                             : null,
-                                        'createQuoteLabel' => $hasDraftQuote ? 'Open Draft Quotation' : 'Create Quotation',
+                                        'createQuoteLabel' => $hasEditableQuote
+                                            ? ($q->status === 'rejected' ? 'Edit Rejected Quotation' : 'Open Draft Quotation')
+                                            : 'Create Quotation',
                                     'rows' => array_values(array_filter([
                                         ['Lead No', $lead->lead_number],
                                         ['Company', $lead->company_name ?: '—'],

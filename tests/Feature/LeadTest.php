@@ -507,8 +507,19 @@ class LeadTest extends TestCase
             ->first() ?? User::where('role_name', 'estimation')->firstOrFail();
 
         $newLead = Lead::where('assigned_engineer_id', $engineer->id)
-            ->whereDoesntHave('quotations', fn ($q) => $q->where('status', 'draft'))
-            ->firstOrFail();
+            ->whereDoesntHave('quotations')
+            ->first()
+            ?? Lead::create([
+                'lead_number' => 'LD-2026-9801',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Fresh Engineer Lead LLC',
+                'subject' => 'Fresh Scope',
+                'branch_id' => $engineer->branch_id,
+                'assigned_engineer_id' => $engineer->id,
+                'created_by_id' => $estimator->id,
+                'stage' => 'new',
+                'status' => 'New',
+            ]);
 
         $this->actingAs($engineer)
             ->get(route('leads.show', $newLead))
@@ -829,5 +840,83 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertDontSee('Create Quotation')
             ->assertDontSee(route('quotations.builder', ['lead' => $lead->id]), false);
+    }
+
+    public function test_once_quote_is_submitted_for_approval_lead_cannot_create_another_and_rejected_routes_to_existing_quote(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $branch = Branch::findOrFail($engineer->branch_id);
+        $estimator->update(['branch_id' => $branch->id, 'all_branches' => false]);
+
+        $lead = Lead::create([
+            'lead_number' => 'LD-2026-9966',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Single Quote Flow LLC',
+            'subject' => 'Epoxy Paint',
+            'branch_id' => $branch->id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'new',
+            'status' => 'Opened',
+        ]);
+
+        // Engineer creates & submits quotation for approval
+        $this->actingAs($engineer)->post('/quotations', [
+            'lead_id' => $lead->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'submit_for_approval' => 1,
+            'items' => [
+                ['type' => 'item', 'description' => 'Floor coating', 'quantity' => 5, 'unit' => 'Sqm', 'unit_price' => 100],
+            ],
+        ])->assertRedirect();
+
+        $quote = \App\Models\Quotation::where('lead_id', $lead->id)->firstOrFail();
+        $this->assertSame('pending', $quote->status);
+
+        // Once sent for approval: Create Quotation button is hidden for both engineer and estimator
+        foreach ([$engineer, $estimator] as $viewer) {
+            $this->actingAs($viewer)->get(route('leads.show', $lead->fresh()))
+                ->assertOk()
+                ->assertDontSee('Create Quotation')
+                ->assertDontSee('Open Draft Quotation')
+                ->assertDontSee('Edit Rejected Quotation')
+                ->assertDontSee(route('quotations.builder', ['lead' => $lead->id]), false);
+        }
+        $this->assertFalse(Lead::quotable()->where('id', $lead->id)->exists());
+
+        // Direct /quotations/builder?lead=... redirects to the existing pending quote; POST /quotations blocks duplicate
+        $this->actingAs($engineer)->get(route('quotations.builder', ['lead' => $lead->id]))
+            ->assertRedirect(route('quotations.builder', ['id' => $quote->id]));
+        $this->actingAs($engineer)->postJson('/quotations', [
+            'lead_id' => $lead->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [['description' => 'Duplicate', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 10]],
+        ])->assertUnprocessable();
+        $this->assertSame(1, $lead->quotations()->count());
+
+        // Estimation User rejects -> lead routes ONLY to editing the existing rejected quote
+        $this->actingAs($estimator)->post(route('quotations.reject', $quote), ['reason' => 'Adjust rate'])
+            ->assertRedirect();
+        $this->assertSame('rejected', $quote->fresh()->status);
+
+        $this->actingAs($engineer)->get(route('leads.show', $lead->fresh()))
+            ->assertOk()
+            ->assertSee('Edit Rejected Quotation')
+            ->assertSee(route('quotations.builder', ['id' => $quote->id]), false)
+            ->assertDontSee(route('quotations.builder', ['lead' => $lead->id]), false);
+
+        $this->actingAs($engineer)->get(route('quotations.builder', ['lead' => $lead->id]))
+            ->assertRedirect(route('quotations.builder', ['id' => $quote->id]));
+        $this->actingAs($engineer)->postJson('/quotations', [
+            'lead_id' => $lead->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [['description' => 'Duplicate after reject', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 10]],
+        ])->assertUnprocessable();
+
+        $this->assertSame(1, $lead->quotations()->count());
     }
 }

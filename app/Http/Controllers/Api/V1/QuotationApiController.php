@@ -63,6 +63,18 @@ class QuotationApiController extends Controller
     public function store(StoreQuotationRequest $request): JsonResponse
     {
         $lead = Lead::findOrFail($request->lead_id);
+
+        if ($existingQuote = $lead->quotations()->latest('id')->first()) {
+            $message = "Quotation {$existingQuote->quote_number} already exists for this lead. Please edit the existing quotation instead.";
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+                'errors' => ['lead_id' => [$message]],
+                'existing_quotation_id' => $existingQuote->id,
+            ], 422);
+        }
+
         $quote = $this->quotationService->createDraft($lead, $request->validated(), $request->user());
         $submitted = false;
         if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote)) {

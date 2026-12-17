@@ -114,7 +114,18 @@ class MobileApiTest extends TestCase
     public function test_mobile_quotation_builder_meta_full_create_preview_and_poc_endpoints(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
-        $lead = Lead::accessibleBy($engineer)->firstOrFail();
+        $lead = Lead::accessibleBy($engineer)->whereDoesntHave('quotations')->first()
+            ?? Lead::create([
+                'lead_number' => 'LD-2026-9805',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Mobile Quote Fresh LLC',
+                'subject' => 'Mobile Quotation Scope',
+                'branch_id' => $engineer->branch_id,
+                'assigned_engineer_id' => $engineer->id,
+                'created_by_id' => $engineer->id,
+                'stage' => 'new',
+                'status' => 'New',
+            ]);
         $token = $engineer->createToken('flutter-test')->plainTextToken;
         $headers = ['Authorization' => 'Bearer ' . $token];
 

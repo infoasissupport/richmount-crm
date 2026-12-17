@@ -52,14 +52,17 @@ class Lead extends Model
     }
 
     /**
-     * Leads offered in the "Create Quotation" lead picker: before a quote is sent, awarded, closed, or lost, newest first (50).
+     * Leads offered in the "Create Quotation" lead picker: open leads that do not already have an in-flight/sent quote, newest first (50).
      */
     public function scopeQuotable(Builder $query): Builder
     {
         return $query
             ->whereNotIn('stage', ['sent', 'awarded', 'project', 'lost', 'closed'])
             ->where(fn (Builder $q) => $q->whereNull('status')->orWhereNotIn('status', ['Closed', 'closed']))
-            ->whereDoesntHave('quotations', fn (Builder $q) => $q->whereIn('status', ['sent', 'awarded']))
+            ->where(function (Builder $q) {
+                $q->whereDoesntHave('quotations', fn (Builder $qq) => $qq->whereIn('status', ['pending', 'approved', 'sent', 'awarded']))
+                    ->orWhereHas('quotations', fn (Builder $qq) => $qq->whereIn('status', ['draft', 'rejected']));
+            })
             ->latest()
             ->take(50);
     }
@@ -280,7 +283,8 @@ class Lead extends Model
     }
 
     /**
-     * Whether a new quotation can still be started from this lead (false once a quote is sent/awarded or lead is closed).
+     * Whether a brand-new quotation can still be started directly from this lead
+     * (false once any quotation exists on the lead or the lead is sent/awarded/closed/lost).
      */
     public function canCreateQuotation(): bool
     {
@@ -289,18 +293,18 @@ class Lead extends Model
         }
 
         if ($this->relationLoaded('quotations')) {
-            return ! $this->quotations->contains(fn ($q) => in_array($q->status, ['sent', 'awarded'], true));
+            return $this->quotations->isEmpty();
         }
 
-        if ($this->relationLoaded('latestQuotation') && $this->latestQuotation && in_array($this->latestQuotation->status, ['sent', 'awarded'], true)) {
+        if ($this->relationLoaded('latestQuotation') && $this->latestQuotation !== null) {
             return false;
         }
 
-        if (array_key_exists('has_sent_quotation', $this->attributes)) {
-            return ! (bool) $this->attributes['has_sent_quotation'];
+        if (array_key_exists('has_existing_quotation', $this->attributes)) {
+            return ! (bool) $this->attributes['has_existing_quotation'];
         }
 
-        return ! $this->quotations()->whereIn('status', ['sent', 'awarded'])->exists();
+        return ! $this->quotations()->exists();
     }
 
     /**

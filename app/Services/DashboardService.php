@@ -464,7 +464,7 @@ class DashboardService
     {
         $query = Lead::accessibleBy($user)
             ->with(['assignedEngineer', 'createdBy', 'branch', 'latestQuotation', 'projects'])
-            ->withExists(['quotations as has_sent_quotation' => fn ($q) => $q->whereIn('status', ['sent', 'awarded'])]);
+            ->withExists('quotations as has_existing_quotation');
 
         $query->search($filters['search'] ?? null);
 

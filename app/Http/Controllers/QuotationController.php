@@ -173,6 +173,7 @@ class QuotationController extends Controller
 
         // Open workspace tabs (quotes in draft/pending)
         $openQuotes = Quotation::accessibleBy($user)
+            ->with('lead')
             ->whereIn('status', ['draft', 'pending', 'approved'])
             ->latest()
             ->take(8)

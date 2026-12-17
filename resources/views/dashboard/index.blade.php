@@ -12,7 +12,7 @@
     <div class="page-actions">
         @can('leads.create')
         <a class="btn btn-primary btn-lg" href="{{ route('leads.create') }}" id="newLeadBtn" onclick="event.preventDefault(); openNewLeadModal();">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus-circle"/></svg>
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
             New Lead
         </a>
         @endcan

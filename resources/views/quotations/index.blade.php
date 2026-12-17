@@ -404,10 +404,10 @@
                     <label class="field" style="margin: 0;">
                         <span class="field-label">Mode of Share</span>
                         <span class="select-wrap">
-                            <select name="share_mode">
-                                <option value="Email" selected>Email</option>
-                                <option value="WhatsApp">WhatsApp</option>
-                                <option value="Direct Download">Direct Download</option>
+                            <select name="share_mode" required>
+                                @foreach(\App\Models\Quotation::SHARE_MODES as $shareMode)
+                                    <option value="{{ $shareMode }}" @selected($loop->first)>{{ $shareMode }}</option>
+                                @endforeach
                             </select>
                         </span>
                     </label>
@@ -426,8 +426,8 @@
 
                 {{-- Send to --}}
                 <label class="field" style="margin-bottom: 14px;">
-                    <span class="field-label req">Send to</span>
-                    <input type="email" name="recipient" id="smSendToInput" required placeholder="name@company.com">
+                    <span class="field-label">Send to <small style="color: var(--muted); font-weight: 400;">(optional)</small></span>
+                    <input type="email" name="recipient" id="smSendToInput" placeholder="name@company.com">
                 </label>
 
                 {{-- Message --}}

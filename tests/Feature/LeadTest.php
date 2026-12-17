@@ -134,6 +134,22 @@ class LeadTest extends TestCase
         $this->assertSame('Open', $lead->fresh()->status);
     }
 
+    public function test_lead_module_first_card_reads_active_leads_for_project_engineers(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+
+        $this->actingAs($engineer)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Active Leads')
+            ->assertDontSee('Total Leads');
+
+        $this->actingAs($estimator)->get(route('leads.index'))
+            ->assertOk()
+            ->assertSee('Total Leads')
+            ->assertDontSee('Active Leads');
+    }
+
     public function test_leads_filter_by_estimation_user(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
@@ -735,7 +751,7 @@ class LeadTest extends TestCase
 
         $this->actingAs($estimator)->post(route('quotations.approve', $quote))->assertRedirect();
         $this->actingAs($estimator)->post(route('quotations.send', $quote), [
-            'share_mode' => 'Email',
+            'share_mode' => 'Gmail',
             'recipient' => 'rami@example.com',
         ])->assertRedirect();
         $this->actingAs($estimator)->post(route('quotations.award', $quote))->assertRedirect();
@@ -758,7 +774,7 @@ class LeadTest extends TestCase
         $this->assertStringContainsString("Quotation {$quote->quote_number} created as draft by {$engineer->name}", $html);
         $this->assertStringContainsString("Quotation {$quote->quote_number} submitted for approval by {$engineer->name}", $html);
         $this->assertStringContainsString("Quotation {$quote->quote_number} approved by {$estimator->name}", $html);
-        $this->assertStringContainsString("Quotation {$quote->quote_number} sent to rami@example.com via Email", $html);
+        $this->assertStringContainsString("Quotation {$quote->quote_number} sent to rami@example.com via Gmail", $html);
         $this->assertStringContainsString("Quotation {$quote->quote_number} marked as Awarded", $html);
         $this->assertStringContainsString('created by', $html);
         $this->assertStringContainsString('Open Project', $html);
@@ -781,7 +797,7 @@ class LeadTest extends TestCase
             'estimated_value' => 5000,
         ]);
 
-        \App\Models\Quotation::create([
+        Quotation::create([
             'quote_number' => 'RM-QT-2026-9955',
             'lead_id' => $lead->id,
             'branch_id' => $branch->id,

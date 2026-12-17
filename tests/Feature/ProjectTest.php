@@ -548,6 +548,47 @@ class ProjectTest extends TestCase
         Storage::disk('public')->assertExists($project->documents()->where('kind', 'general')->value('file_path'));
     }
 
+    public function test_purchase_order_received_requires_po_number_date_value_and_document(): void
+    {
+        Storage::fake('public');
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $quote = Quotation::where('status', 'awarded')->firstOrFail();
+        $quote->project?->delete();
+        $base = ['name' => $quote->lead->subject, 'quotation_id' => $quote->id, 'work_authorization' => 'po_received'];
+
+        $this->actingAs($accountant)
+            ->post(route('projects.store'), $base + ['client_po_number' => '', 'client_po_date' => '', 'client_po_amount' => ''])
+            ->assertSessionHasErrors(['client_po_number', 'client_po_date', 'client_po_amount', 'po_file']);
+        $this->assertFalse(Project::where('quotation_id', $quote->id)->exists());
+
+        // the builder shows the four PO fields as mandatory once "Purchase Order received" is chosen
+        $this->get("/quotations/builder?id={$quote->id}")->assertOk()
+            ->assertSee('name="work_authorization"', false)
+            ->assertSee('data-po-field', false);
+
+        $this->post(route('projects.store'), $base + [
+            'client_po_number' => 'PO-2026-4471',
+            'client_po_date' => '2026-12-17',
+            'client_po_amount' => 1500,
+            'po_file' => UploadedFile::fake()->createWithContent('po.pdf', '%PDF-1.4 purchase order'),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('open', Project::where('quotation_id', $quote->id)->value('status'));
+    }
+
+    public function test_po_details_stay_optional_when_the_po_is_still_pending(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $quote = Quotation::where('status', 'awarded')->firstOrFail();
+        $quote->project?->delete();
+
+        $this->actingAs($accountant)->post(route('projects.store'), [
+            'name' => $quote->lead->subject,
+            'quotation_id' => $quote->id,
+            'work_authorization' => 'email_approved',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('popending', Project::where('quotation_id', $quote->id)->value('status'));
+    }
+
     public function test_project_cannot_be_created_from_a_non_awarded_quotation(): void
     {
         $accountant = User::where('role_name', 'accountant')->first();

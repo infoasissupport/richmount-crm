@@ -40,7 +40,7 @@ class DashboardService
             return [
                 [
                     'key' => 'my_leads',
-                    'label' => 'My Leads',
+                    'label' => 'Total Leads',
                     'value' => number_format($myLeadsCount),
                     'icon' => 'users',
                     'note' => 'Assigned site leads',
@@ -87,59 +87,61 @@ class DashboardService
         }
 
         if ($user->isAccountant()) {
-            // Accountant Tailored KPIs
-            $awardedQuotes = Quotation::where('status', 'awarded')->count();
-            $awaitingActivation = Project::where('status', 'popending')->count();
-            $pendingApprovals = Expense::where('status', 'pending')->count() + Transfer::where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))->count();
-            $clearedExpenses = Expense::where('status', 'approved')->sum('grand_total');
-            $totalInvoiced = Invoice::whereNotIn('status', ['draft', 'void'])->sum('grand_total');
+            // Accountant KPIs: the work waiting on Accounts, in the order it comes up
+            $awaitingProjectCreation = Quotation::accessibleBy($user)->where('status', 'awarded')->whereDoesntHave('project')->count();
+            $pendingPo = Project::accessibleBy($user)->where('status', 'popending')->count();
+            $pendingExpenseApprovals = Expense::where('status', 'pending')->count();
+            $pendingTransfers = Transfer::where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)
+                ->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))->count();
+            // work completed (WCC issued) but no final invoice raised yet
+            $pendingToInvoice = Project::accessibleBy($user)->where('status', 'completed')->count();
 
             return [
                 [
-                    'key' => 'awarded',
-                    'label' => 'Awarded Quotes',
-                    'value' => number_format($awardedQuotes),
+                    'key' => 'awaiting_project_creation',
+                    'label' => 'Awaiting Project Creation',
+                    'value' => number_format($awaitingProjectCreation),
                     'icon' => 'trending-up',
-                    'note' => 'Ready for project PO',
+                    'note' => 'Awarded quotes without a project',
                     'trend' => null,
-                    'href' => route('quotations.index', ['tab' => 'awarded']),
+                    'href' => route('projects.index').'#activationTable',
                 ],
                 [
-                    'key' => 'awaiting_activation',
-                    'label' => 'Awaiting Activation',
-                    'value' => number_format($awaitingActivation),
+                    'key' => 'pending_po',
+                    'label' => 'Pending PO',
+                    'value' => number_format($pendingPo),
                     'icon' => 'clock',
-                    'note' => 'Projects pending PO',
+                    'note' => 'Projects waiting for the client PO',
                     'trend' => null,
-                    'href' => route('projects.index'),
+                    'href' => route('projects.index', ['tab' => 'popending']),
                 ],
                 [
                     'key' => 'pending_approvals',
                     'label' => 'Pending Approvals',
-                    'value' => number_format($pendingApprovals),
+                    'value' => number_format($pendingExpenseApprovals),
                     'icon' => 'alert',
-                    'note' => 'Expenses & transfers to review',
+                    'note' => 'Expense bills to review',
                     'trend' => null,
                     // the accountant reviews expense bills on the Expenses page (Pending Approval/Confirmation tab)
                     'href' => route('expenses.index').'#pendingExpensesTable',
                 ],
                 [
-                    'key' => 'expenses',
-                    'label' => 'Cleared Expenses',
-                    'value' => 'AED '.number_format($clearedExpenses, 2),
+                    'key' => 'transfer_pending',
+                    'label' => 'Transfer Pending',
+                    'value' => number_format($pendingTransfers),
                     'icon' => 'wallet',
-                    'note' => 'Total approved costs',
+                    'note' => 'Internal transfers to confirm',
                     'trend' => null,
-                    'href' => route('finance.index').'#expensesTable',
+                    'href' => route('finance.index').'#pendingTransfersTable',
                 ],
                 [
-                    'key' => 'invoiced',
-                    'label' => 'Total Invoiced',
-                    'value' => 'AED '.number_format($totalInvoiced, 2),
+                    'key' => 'pending_to_invoice',
+                    'label' => 'Pending to Invoice',
+                    'value' => number_format($pendingToInvoice),
                     'icon' => 'file-text',
-                    'note' => 'Client billings issued',
+                    'note' => 'Completed projects to invoice',
                     'trend' => null,
-                    'href' => route('finance.index'),
+                    'href' => route('projects.index', ['tab' => 'completed']),
                 ],
             ];
         }
@@ -302,7 +304,8 @@ class DashboardService
         $leadQuery = Lead::accessibleBy($user);
 
         return [
-            $this->periodKpi($period, 'leads', 'Total Leads', 'users',
+            // project engineers see the leads they are working on, so their card reads "Active Leads"
+            $this->periodKpi($period, 'leads', $user->isEngineer() ? 'Active Leads' : 'Total Leads', 'users',
                 fn ($a, $b) => (clone $leadQuery)->whereBetween('created_at', [$a, $b])->count(),
                 false, route('leads.index'), 'New enquiries this period'),
             ...$this->quotationStageKpis($user, $period),

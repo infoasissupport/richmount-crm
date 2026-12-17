@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Expense;
 use App\Models\Lead;
+use App\Models\Project;
 use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
@@ -98,25 +99,28 @@ class DashboardTest extends TestCase
         $this->assertSame($rejectedBefore + 1, (int) $kpiValue('expenses_rejected'));
     }
 
-    public function test_accountant_dashboard_shows_financial_approval_kpis(): void
+    public function test_accountant_dashboard_shows_the_five_accounts_work_queues(): void
     {
-        $accountant = User::where('role_name', 'accountant')->first();
-        $this->actingAs($accountant);
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $awarded = Quotation::where('status', 'draft')->firstOrFail();
+        $awarded->update(['status' => 'awarded']);
+        $kpis = fn () => collect($this->actingAs($accountant)->get('/')->assertOk()->viewData('kpis'))->keyBy('key');
 
-        $response = $this->get('/');
-        $response->assertOk();
+        $cards = $kpis();
+        $this->assertSame(['awaiting_project_creation', 'pending_po', 'pending_approvals', 'transfer_pending', 'pending_to_invoice'], $cards->keys()->all());
+        $this->assertSame(['Awaiting Project Creation', 'Pending PO', 'Pending Approvals', 'Transfer Pending', 'Pending to Invoice'], $cards->pluck('label')->all());
+        $this->assertSame(number_format(Project::where('status', 'popending')->count()), $cards['pending_po']['value']);
+        $this->assertSame(number_format(Project::where('status', 'completed')->count()), $cards['pending_to_invoice']['value']);
+        $this->assertSame(number_format(Expense::where('status', 'pending')->count()), $cards['pending_approvals']['value']);
+        $this->assertSame(route('expenses.index').'#pendingExpensesTable', $cards['pending_approvals']['href']);
 
-        /** @var array $kpis */
-        $kpis = $response->viewData('kpis');
-        $keys = array_column($kpis, 'key');
-
-        $this->assertContains('awarded', $keys);
-        $this->assertContains('pending_approvals', $keys);
-        $this->assertContains('invoiced', $keys);
-
-        // Pending Approvals opens the Expense Bills section on the Expenses page
-        $pendingApprovals = collect($kpis)->firstWhere('key', 'pending_approvals');
-        $this->assertSame(route('expenses.index').'#pendingExpensesTable', $pendingApprovals['href']);
+        // once a project is created for an awarded quote, it drops off Awaiting Project Creation
+        $waiting = (int) $cards['awaiting_project_creation']['value'];
+        $project = Project::firstOrFail()->replicate();
+        $project->project_number .= '-NEW';
+        $project->quotation_id = $awarded->id;
+        $project->save();
+        $this->assertSame(number_format($waiting - 1), $kpis()['awaiting_project_creation']['value']);
     }
 
     public function test_estimation_dashboard_shows_lead_and_quotation_kpis_with_an_empty_slot(): void

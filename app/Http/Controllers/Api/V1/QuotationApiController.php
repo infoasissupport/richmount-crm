@@ -64,7 +64,7 @@ class QuotationApiController extends Controller
         $lead = Lead::findOrFail($request->lead_id);
 
         if ($existingQuote = $lead->quotations()->latest('id')->first()) {
-            $message = "Quotation {$existingQuote->quote_number} already exists for this lead. Please edit the existing quotation instead.";
+            $message = ($existingQuote->quote_number ? "Quotation {$existingQuote->quote_number}" : 'A quotation') . ' already exists for this lead. Please edit the existing quotation instead.';
 
             return response()->json([
                 'success' => false,
@@ -83,7 +83,9 @@ class QuotationApiController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $submitted ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Quotation created.',
+            'message' => $submitted
+                ? ($quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.')
+                : 'Draft quotation created.',
             'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ], 201);
     }
@@ -99,9 +101,11 @@ class QuotationApiController extends Controller
             $submitted = true;
         }
 
+        $quoteLabel = $quote->quote_number ? "Quotation {$quote->quote_number}" : 'Draft quotation';
+
         return response()->json([
             'success' => true,
-            'message' => $submitted ? "Quotation {$quote->quote_number} saved and submitted for approval." : "Quotation {$quote->quote_number} saved.",
+            'message' => $submitted ? "{$quoteLabel} saved and submitted for approval." : "{$quoteLabel} saved.",
             'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ]);
     }
@@ -351,9 +355,11 @@ class QuotationApiController extends Controller
             $request->filled('engineer_id') ? (int) $request->input('engineer_id') : null
         );
 
+        $quoteLabel = $quote->quote_number ? "Quotation {$quote->quote_number}" : 'Draft quotation';
+
         return response()->json([
             'success' => true,
-            'message' => "Quotation {$quote->quote_number} moved back to Draft.",
+            'message' => "{$quoteLabel} moved back to Draft.",
             'quotation' => $quote->load('lineItems'),
         ]);
     }

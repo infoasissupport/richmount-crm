@@ -219,24 +219,38 @@ class Quotation extends Model
     }
 
     /**
-     * Generate sequential quotation number.
+     * Human-friendly identifier when the quotation hasn't been sent (and thus has no quote_number yet).
+     */
+    public function displayNumber(string $fallback = 'Draft'): string
+    {
+        return $this->quote_number ?: $fallback;
+    }
+
+    /**
+     * Generate sequential quotation number (collision-safe even if drafts are sent out of order).
      */
     public static function nextQuoteNumber(): string
     {
         $year = date('Y');
         $prefix = "RM-QT-{$year}-";
 
-        $latest = static::withTrashed()
+        $existingNumbers = static::withTrashed()
+            ->whereNotNull('quote_number')
             ->where(function ($q) use ($prefix) {
                 $q->where('quote_number', 'like', "{$prefix}%")
                     ->orWhere('quote_number', 'like', "%{$prefix}%");
             })
-            ->orderByDesc('id')
-            ->first();
+            ->pluck('quote_number');
 
         $seq = 1;
-        if ($latest && preg_match('/RM-QT-\d{4}-(\d+)/', $latest->quote_number, $matches)) {
-            $seq = ((int) $matches[1]) + 1;
+        foreach ($existingNumbers as $num) {
+            if (preg_match('/RM-QT-\d{4}-(\d+)/', (string) $num, $matches)) {
+                $seq = max($seq, ((int) $matches[1]) + 1);
+            }
+        }
+
+        while (static::withTrashed()->where('quote_number', $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT))->exists()) {
+            $seq++;
         }
 
         return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);

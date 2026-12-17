@@ -29,7 +29,7 @@
                     <td class="dt-no rq-no" data-label="Sl No">{{ $quotations->firstItem() + $loop->index }}</td>
                     <td class="rq-quote" data-label="Quote No">
                         <a href="{{ route('quotations.builder', ['id' => $q->id, 'preview' => 1]) }}" style="font-weight: 600; color: var(--primary);">
-                            {{ $q->quote_number }}
+                            {{ $q->displayNumber() }}
                         </a>
                     </td>
                     <td class="strong rq-client" data-label="Client" title="{{ $client }}">

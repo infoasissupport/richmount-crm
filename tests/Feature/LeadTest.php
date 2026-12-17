@@ -765,6 +765,8 @@ class LeadTest extends TestCase
             'share_mode' => 'Gmail',
             'recipient' => 'rami@example.com',
         ])->assertRedirect();
+        $quote->refresh();
+        $this->assertNotNull($quote->quote_number);
         $this->actingAs($estimator)->post(route('quotations.award', $quote))->assertRedirect();
 
         $this->actingAs($superAdmin)->post(route('projects.store'), [
@@ -782,9 +784,9 @@ class LeadTest extends TestCase
 
         $this->assertStringContainsString("Lead {$lead->lead_number} created by {$estimator->name}", $html);
         $this->assertStringContainsString("Lead assigned to {$engineer->name}", $html);
-        $this->assertStringContainsString("Quotation {$quote->quote_number} created as draft by {$engineer->name}", $html);
-        $this->assertStringContainsString("Quotation {$quote->quote_number} submitted for approval by {$engineer->name}", $html);
-        $this->assertStringContainsString("Quotation {$quote->quote_number} approved by {$estimator->name}", $html);
+        $this->assertStringContainsString("Draft quotation created by {$engineer->name}", $html);
+        $this->assertStringContainsString("Draft quotation submitted for approval by {$engineer->name}", $html);
+        $this->assertStringContainsString("Draft quotation approved by {$estimator->name}", $html);
         $this->assertStringContainsString("Quotation {$quote->quote_number} sent to rami@example.com via Gmail", $html);
         $this->assertStringContainsString("Quotation {$quote->quote_number} marked as Awarded", $html);
         $this->assertStringContainsString('created by', $html);

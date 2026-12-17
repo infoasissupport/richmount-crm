@@ -1,14 +1,14 @@
 {{-- ?embed=1: shown inside the Quotations list's edit popup (layouts.embed, no sidebar / top bar / tabs bar) --}}
 @extends(request()->boolean('embed') ? 'layouts.embed' : 'layouts.app')
 
-@section('title', ($quote ? $quote->quote_number : 'New Quotation') . ' · Builder')
+@section('title', ($quote ? $quote->displayNumber('Draft Quotation') : 'New Quotation') . ' · Builder')
 @section('page_id', 'quote')
 
 @section('breadcrumbs')
     <svg class="ic sep" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-right"/></svg>
     <a class="crumb" href="{{ route('quotations.index') }}">Quotations</a>
     <svg class="ic sep" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-    <span class="crumb current">{{ $quote ? $quote->quote_number : 'New Draft' }}</span>
+    <span class="crumb current">{{ $quote ? $quote->displayNumber() : 'New Draft' }}</span>
 @endsection
 
 @section('content')
@@ -34,7 +34,7 @@
     <div>
         @include('partials.page-back')
         <div class="q-title-row">
-            <h1 id="qPageHeadTitle">{{ $quote ? 'Quotation ' . $quote->quote_number : 'New Quotation' }}</h1>
+            <h1 id="qPageHeadTitle">{{ $quote ? ($quote->quote_number ? 'Quotation ' . $quote->quote_number : 'Draft Quotation') : 'New Quotation' }}</h1>
             @if($quote)
                 <span class="pill pill-{{ $statusTone }}"><i></i>{{ $statusLabel }}</span>
             @else
@@ -153,20 +153,20 @@
                 <div class="qtab active" aria-current="page">
                     <span class="qtab-dot st-{{ $quote->status }}" title="{{ ucfirst($quote->status) }}"></span>
                     <span class="qtab-text">
-                        <strong>{{ $quote->quote_number }}</strong>
+                        <strong>{{ $quote->displayNumber() }}</strong>
                         <small>{{ $quote->lead->company_name }}</small>
                     </span>
-                    <a class="qtab-close" href="{{ route('quotations.index') }}" title="Close" aria-label="Close {{ $quote->quote_number }}">
+                    <a class="qtab-close" href="{{ route('quotations.index') }}" title="Close" aria-label="Close {{ $quote->displayNumber() }}">
                         <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
                     </a>
                 </div>
             @endif
             @foreach($openQuotes ?? [] as $oq)
                 @if(!$quote || $quote->id !== $oq->id)
-                    <a class="qtab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" title="{{ $oq->quote_number }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
+                    <a class="qtab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" title="{{ $oq->displayNumber() }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
                         <span class="qtab-dot st-{{ $oq->status }}"></span>
                         <span class="qtab-text">
-                            <strong>{{ $oq->quote_number }}</strong>
+                            <strong>{{ $oq->displayNumber() }}</strong>
                             <small>{{ $oq->lead->company_name }}</small>
                         </span>
                     </a>
@@ -277,7 +277,7 @@
                     </header>
 
                     <dl class="kv cols-2" id="qLeadKv">
-                        <dt>Quote Number</dt><dd><b id="qLeadQuoteNumber">{{ $quote ? $quote->quote_number : 'Auto-generated on save' }}</b></dd>
+                        <dt>Quote Number</dt><dd><b id="qLeadQuoteNumber">{{ $quote?->quote_number ?: 'Generated when sent' }}</b></dd>
                         <dt>Lead Number</dt><dd>{{ $lead->lead_number }}</dd>
                         <dt>Customer</dt><dd><strong>{{ $lead->company_name }}</strong></dd>
                         <dt>Contact</dt><dd>{{ $lead->contact_person }} ({{ $lead->phone }})</dd>
@@ -780,7 +780,7 @@
         </div>
         <div class="modal-body">
             <p class="confirm-text">
-                <b>{{ $quote ? $quote->quote_number : 'New quotation' }}</b> &middot; <span style="text-transform: capitalize;">{{ $lead->company_name }}</span><br>
+                <b>{{ $quote ? $quote->displayNumber('Draft quotation') : 'New quotation' }}</b> &middot; <span style="text-transform: capitalize;">{{ $lead->company_name }}</span><br>
                 Grand total <b id="submitConfirmTotal">AED 0.00</b> (incl. VAT <span id="submitConfirmVat">AED 0.00</span>).
                 The approver is notified and the quotation becomes read-only until it is approved or returned.
             </p>
@@ -798,7 +798,7 @@
 <div class="modal-wrap" id="rejectModal" style="display: none;" onclick="if(event.target === this) closeRejectModal()">
     <div class="modal modal-md reject-modal" role="dialog" aria-modal="true" aria-labelledby="rejectModalTitle">
         <div class="modal-head">
-            <h3 id="rejectModalTitle">Return {{ $quote->quote_number }} for revision?</h3>
+            <h3 id="rejectModalTitle">Return {{ $quote->displayNumber('draft quotation') }} for revision?</h3>
             <button class="icon-btn" type="button" onclick="closeRejectModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
@@ -825,7 +825,7 @@
 <div class="modal-wrap" id="approveModal" style="display: none;" onclick="if(event.target === this) closeApproveModal()">
     <div class="modal modal-sm approve-modal" role="dialog" aria-modal="true" aria-labelledby="approveModalTitle">
         <div class="modal-head">
-            <h3 id="approveModalTitle">Approve {{ $quote->quote_number }}?</h3>
+            <h3 id="approveModalTitle">Approve {{ $quote->displayNumber('draft quotation') }}?</h3>
             <button class="icon-btn" type="button" onclick="closeApproveModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
@@ -859,7 +859,7 @@
         </div>
         <div class="modal-body">
             <p class="confirm-text">
-                Are you sure you want to mark Quote <b>#{{ $quote->quote_number }}</b>
+                Are you sure you want to mark Quote <b>{{ $quote->quote_number ? '#' . $quote->quote_number : 'Draft' }}</b>
                 (AED {{ number_format($quote->grand_total, 2) }}) as Awarded?
                 Project creation becomes available.
             </p>
@@ -915,7 +915,7 @@
 
                     {{-- the awarded quotation this project comes from, in one strip --}}
                     <div class="cp-quote" aria-label="Awarded quotation">
-                        <div><span>Quotation</span><strong>{{ $quote->quote_number }}</strong></div>
+                        <div><span>Quotation</span><strong>{{ $quote->displayNumber() }}</strong></div>
                         <div><span>Customer</span><strong>{{ $lead->company_name }}</strong></div>
                         <div><span>Branch</span><strong>{{ $quote->branch->name }}</strong></div>
                         <div class="cp-quote-amount"><span>Amount (excl. VAT)</span><strong>AED {{ number_format($quote->subtotal, 2) }}</strong></div>
@@ -1029,7 +1029,7 @@
                         <span style="font-weight: 600; color: #111;">{{ $lead->subject }}</span>
 
                         <span style="color: var(--muted, #6c757d);">Quote Number</span>
-                        <span style="font-weight: 600; color: #111;">{{ $quote->quote_number }}</span>
+                        <span style="font-weight: 600; color: #111;">{{ $quote->quote_number ?: 'Generated when sent' }}</span>
 
                         <span style="color: var(--muted, #6c757d);">Amount</span>
                         <span style="font-weight: 600; color: #111;">AED {{ number_format($quote->subtotal, 2) }}</span>
@@ -1078,7 +1078,7 @@
                     <span class="field-label">Message</span>
                     <textarea name="message" id="sendMessageInput" rows="4" placeholder="Message to customer...">Dear {{ $lead->contact_person ?: ($lead->customer_name ?: $lead->company_name) }},
 
-Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subject }}.</textarea>
+Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_number : '' }} For {{ $lead->subject }}.</textarea>
                 </label>
 
                 <p style="font-size: 11.5px; color: var(--muted, #71717A); margin: 0 0 8px 0;">Demo: nothing is sent; the quotation status changes to Sent and the share mode is recorded.</p>
@@ -1102,9 +1102,9 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     <div class="modal modal-md reopen-modal" role="dialog" aria-modal="true" aria-labelledby="reopenModalTitle">
         <div class="modal-head">
             <div>
-                <h3 id="reopenModalTitle">Edit {{ $quote->quote_number }}?</h3>
+                <h3 id="reopenModalTitle">Edit {{ $quote->displayNumber('draft quotation') }}?</h3>
                 <p>
-                    @if($quote->status === 'sent')
+                    @if($quote->status === 'sent' && $quote->quote_number)
                         @php
                             $rev = 1;
                             if (preg_match('/^R(\d+)-(.*)$/i', $quote->quote_number, $m)) {
@@ -1198,7 +1198,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
     <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="cloneModalTitle" style="max-width: 520px;">
         <div class="modal-head">
             <div>
-                <h3 id="cloneModalTitle">Clone {{ $quote->quote_number }}</h3>
+                <h3 id="cloneModalTitle">Clone {{ $quote->displayNumber('draft quotation') }}</h3>
                 <p>Creates a new draft with the same line items. The original quotation is not changed.</p>
             </div>
             <button class="icon-btn" type="button" onclick="closeCloneModal()" aria-label="Close">
@@ -1238,7 +1238,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
 <div class="modal-wrap" id="quotePreviewModal" style="display: none;" onclick="if (event.target === this) closeQuotePreviewModal()">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="quotePreviewTitle" style="width: min(1100px, calc(100vw - 40px)); max-width: none; height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
         <div class="modal-head">
-            <h3 id="quotePreviewTitle">Preview &bull; <span id="previewQuoteNumber">{{ $quote ? $quote->quote_number : 'New quotation (draft)' }}</span></h3>
+            <h3 id="quotePreviewTitle">Preview &bull; <span id="previewQuoteNumber">{{ $quote ? $quote->displayNumber('DRAFT') : 'New quotation (draft)' }}</span></h3>
             <button class="icon-btn" type="button" onclick="closeQuotePreviewModal()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
@@ -2506,15 +2506,13 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                         window.history.replaceState(null, '', '{{ route('quotations.builder') }}?id=' + currentQuoteId);
                     }
 
-                    if (qNum) {
-                        var qNumEl = document.getElementById('qLeadQuoteNumber');
-                        if (qNumEl) qNumEl.textContent = qNum;
+                    var qNumEl = document.getElementById('qLeadQuoteNumber');
+                    if (qNumEl) qNumEl.textContent = qNum || 'Generated when sent';
 
-                        var pageTitle = document.getElementById('qPageHeadTitle');
-                        if (pageTitle) pageTitle.textContent = 'Quotation ' + qNum;
+                    var pageTitle = document.getElementById('qPageHeadTitle');
+                    if (pageTitle) pageTitle.textContent = qNum ? ('Quotation ' + qNum) : 'Draft Quotation';
 
-                        document.title = 'Quotation ' + qNum + ' · Rich Mount ERP';
-                    }
+                    document.title = (qNum ? ('Quotation ' + qNum) : 'Draft Quotation') + ' · Rich Mount ERP';
 
                     var pillEl = document.getElementById('qDraftStatusPill');
                     if (pillEl) pillEl.innerHTML = '<i></i>Draft';

@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{{ $quote->quote_number }}</title>
+    <title>{{ $quote->quote_number ?: 'DRAFT' }}</title>
     <style>
         @page { margin: 34px 40px 50px 40px; }
         body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 12px; color: #121418; line-height: 1.4; margin: 0; }
@@ -50,7 +50,7 @@
                         TAX QUOTATION
                     @endif
                 </h1>
-                <small>Quote No: <b>{{ $quote->quote_number }}</b></small><br>
+                <small>Quote No: <b>{{ $quote->quote_number ?: 'DRAFT' }}</b></small><br>
                 <small>Date: {{ $quote->quote_date->format('d M Y') }} &bull; Validity: {{ $quote->validity_days }} days</small>
             </td>
         </tr>

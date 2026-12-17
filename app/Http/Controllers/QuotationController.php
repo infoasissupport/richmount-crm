@@ -72,7 +72,7 @@ class QuotationController extends Controller
                 fputcsv($handle, ['Quote Number', 'Client', 'Project Subject', 'Branch', 'Format', 'Engineer', 'Grand Total (AED)', 'Status', 'Date']);
                 foreach ($exportQuotes as $q) {
                     fputcsv($handle, [
-                        $q->quote_number,
+                        $q->quote_number ?: 'DRAFT',
                         $q->lead?->company_name ?? '',
                         $q->lead?->subject ?? '',
                         $q->branch?->short_name ?? $q->branch?->name ?? '',
@@ -164,7 +164,7 @@ class QuotationController extends Controller
             if ($existingLocked) {
                 if ($user->can('view', $existingLocked)) {
                     return redirect()->route('quotations.builder', ['id' => $existingLocked->id])
-                        ->with('toast_info', "Quotation {$existingLocked->quote_number} already exists for this lead.");
+                        ->with('toast_info', ($existingLocked->quote_number ? "Quotation {$existingLocked->quote_number}" : 'A quotation') . ' already exists for this lead.');
                 }
 
                 return redirect()->route('leads.show', $lead)
@@ -231,7 +231,7 @@ class QuotationController extends Controller
         $lead = Lead::findOrFail($request->lead_id);
 
         if ($existingQuote = $lead->quotations()->latest('id')->first()) {
-            $message = "Quotation {$existingQuote->quote_number} already exists for this lead. Please edit the existing quotation instead.";
+            $message = ($existingQuote->quote_number ? "Quotation {$existingQuote->quote_number}" : 'A quotation') . ' already exists for this lead. Please edit the existing quotation instead.';
             if ($request->wantsJson()) {
                 return response()->json([
                     'message' => $message,
@@ -252,7 +252,7 @@ class QuotationController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => "Quotation {$quote->quote_number} created.",
+                'message' => $quote->quote_number ? "Quotation {$quote->quote_number} created." : 'Draft quotation created.',
                 'quotation' => $quote->load(['lineItems', 'lead']),
                 'quote_id' => $quote->id,
                 'quote_number' => $quote->quote_number,
@@ -270,8 +270,8 @@ class QuotationController extends Controller
 
         return redirect()->to($this->builderUrl($quote->id, $request))
             ->with('toast_success', $submitted
-                ? "Quotation {$quote->quote_number} created and submitted for approval."
-                : "Quotation {$quote->quote_number} created as draft.");
+                ? ($quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.')
+                : ($quote->quote_number ? "Quotation {$quote->quote_number} created as draft." : 'Quotation saved as draft.'));
     }
 
     /**
@@ -303,15 +303,15 @@ class QuotationController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => "Quotation {$quote->quote_number} updated.",
+                'message' => $quote->quote_number ? "Quotation {$quote->quote_number} updated." : 'Draft quotation updated.',
                 'quotation' => $quote->fresh()->load('lineItems'),
             ]);
         }
 
         return redirect()->to($this->builderUrl($quote->id, $request))
             ->with('toast_success', $submitted
-                ? "Quotation {$quote->quote_number} saved and submitted for approval."
-                : "Quotation {$quote->quote_number} saved.");
+                ? ($quote->quote_number ? "Quotation {$quote->quote_number} saved and submitted for approval." : 'Draft quotation saved and submitted for approval.')
+                : ($quote->quote_number ? "Quotation {$quote->quote_number} saved." : 'Draft quotation saved.'));
     }
 
     /**
@@ -379,13 +379,13 @@ class QuotationController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => "Quotation cloned as {$clone->quote_number}.",
+                'message' => $clone->quote_number ? "Quotation cloned as {$clone->quote_number}." : 'Quotation cloned into new draft.',
                 'quotation' => $clone->load('lineItems'),
             ], 201);
         }
 
         return redirect()->to($this->builderUrl($clone->id, $request))
-            ->with('toast_success', "Quotation cloned into new draft {$clone->quote_number}.");
+            ->with('toast_success', $clone->quote_number ? "Quotation cloned into new draft {$clone->quote_number}." : 'Quotation cloned into new draft.');
     }
 
     /**
@@ -397,11 +397,12 @@ class QuotationController extends Controller
 
         $this->quotationService->submitForApproval($quotation, $request->user());
 
+        $quoteLabel = $quotation->quote_number ? "Quotation {$quotation->quote_number}" : 'Draft quotation';
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Quotation {$quotation->quote_number} submitted for approval."]);
+            return response()->json(['success' => true, 'message' => "{$quoteLabel} submitted for approval."]);
         }
 
-        return redirect()->back()->with('toast_success', "Quotation {$quotation->quote_number} submitted for approval.");
+        return redirect()->back()->with('toast_success', "{$quoteLabel} submitted for approval.");
     }
 
     /**
@@ -413,11 +414,12 @@ class QuotationController extends Controller
 
         $this->quotationService->approve($quotation, $request->user());
 
+        $quoteLabel = $quotation->quote_number ? "Quotation {$quotation->quote_number}" : 'Draft quotation';
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Quotation {$quotation->quote_number} approved."]);
+            return response()->json(['success' => true, 'message' => "{$quoteLabel} approved."]);
         }
 
-        return redirect()->back()->with('toast_success', "Quotation {$quotation->quote_number} approved.");
+        return redirect()->back()->with('toast_success', "{$quoteLabel} approved.");
     }
 
     /**
@@ -430,11 +432,12 @@ class QuotationController extends Controller
         $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $this->quotationService->reject($quotation, $request->reason, $request->user());
 
+        $quoteLabel = $quotation->quote_number ? "Quotation {$quotation->quote_number}" : 'Draft quotation';
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => "Quotation {$quotation->quote_number} rejected."]);
+            return response()->json(['success' => true, 'message' => "{$quoteLabel} rejected."]);
         }
 
-        return redirect()->back()->with('toast_info', "Quotation {$quotation->quote_number} returned for revision.");
+        return redirect()->back()->with('toast_info', "{$quoteLabel} returned for revision.");
     }
 
     /**
@@ -501,16 +504,17 @@ class QuotationController extends Controller
             $request->file('revised_scope_documents', []) ?? []
         );
 
+        $quoteLabel = $quote->quote_number ? "Quotation {$quote->quote_number}" : 'Draft quotation';
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'message' => "Quotation {$quote->quote_number} moved back to Draft.",
+                'message' => "{$quoteLabel} moved back to Draft.",
                 'quotation' => $quote->load('lineItems'),
             ]);
         }
 
         return redirect()->to($this->builderUrl($quote->id, $request))
-            ->with('toast_info', "Quotation {$quote->quote_number} moved to Draft. You can now edit and re-submit for approval.");
+            ->with('toast_info', "{$quoteLabel} moved to Draft. You can now edit and re-submit for approval.");
     }
 
     /**
@@ -539,7 +543,7 @@ class QuotationController extends Controller
             $this->authorize('view', $existing);
             $lead = $existing->lead;
             $quote = $existing->replicate();
-            $quote->quote_number = $existing->quote_number;
+            $quote->quote_number = $existing->quote_number ?: 'DRAFT';
         } else {
             $this->authorize('create', Quotation::class);
             $existing = null;
@@ -565,7 +569,8 @@ class QuotationController extends Controller
 
         $outputMode = $data['preview_output'] ?? $quote->output_type ?? 'tax';
         $pdf = $this->pdfService->quotationPdf($quote, $outputMode);
-        $fileName = "Quotation_{$quote->quote_number}_{$outputMode}.pdf";
+        $quoteRef = $quote->quote_number ?: 'DRAFT';
+        $fileName = "Quotation_{$quoteRef}_{$outputMode}.pdf";
 
         return $request->boolean('download') ? $pdf->download($fileName) : $pdf->stream($fileName);
     }

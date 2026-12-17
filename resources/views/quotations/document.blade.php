@@ -17,7 +17,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $quote->quote_number }}</title>
+    <title>{{ $quote->quote_number ?: 'DRAFT' }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
@@ -42,7 +42,7 @@
     <table class="qd-info">
         <tr><th colspan="2">CLIENT DETAILS:</th><th colspan="2">QUOTE DETAILS:</th></tr>
         <tr><td class="k">Company / Client:</td><td>{{ $lead?->company_name ?: ($lead?->customer_name ?: '—') }}</td><td class="k">Date:</td><td>{{ $quote->quote_date?->format('d M Y') }}</td></tr>
-        <tr><td class="k">Contact Person:</td><td>{{ $lead?->contact_person ?: ($lead?->customer_name ?: '—') }}</td><td class="k">Quote Number:</td><td>{{ $quote->quote_number }}</td></tr>
+        <tr><td class="k">Contact Person:</td><td>{{ $lead?->contact_person ?: ($lead?->customer_name ?: '—') }}</td><td class="k">Quote Number:</td><td>{{ $quote->quote_number ?: 'DRAFT' }}</td></tr>
         <tr><td class="k">Phone / Email:</td><td>{{ $lead?->phone ? $lead->phone . ($lead->email ? ' • ' . $lead->email : '') : ($lead?->email ?: '—') }}</td><td class="k">Validity:</td><td>{{ $quote->validity_days ?? 30 }} Days</td></tr>
         <tr><td class="k">PR / RFQ Number:</td><td>{{ $lead?->rfq_number ?: 'N/A' }}</td><td class="k">Site Visited By:</td><td>{{ $engineerName }}</td></tr>
     </table>

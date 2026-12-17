@@ -371,6 +371,7 @@ class QuotationTest extends TestCase
         $response->assertRedirect();
 
         $clone = Quotation::latest('id')->first();
+        $this->assertNull($clone->quote_number);
         $this->assertNotEquals($original->quote_number, $clone->quote_number);
         $this->assertEquals('draft', $clone->status);
         $this->assertEquals($originalLineCount, $clone->lineItems()->count());
@@ -392,6 +393,7 @@ class QuotationTest extends TestCase
         $clone = Quotation::latest('id')->first();
         $this->assertEquals($targetLead->id, $clone->lead_id);
         $this->assertEquals($targetLead->branch_id, $clone->branch_id);
+        $this->assertNull($clone->quote_number);
         $this->assertNotEquals($original->quote_number, $clone->quote_number);
         $this->assertEquals('draft', $clone->status);
         $this->assertEquals($original->lineItems->count(), $clone->lineItems()->count());
@@ -1207,26 +1209,27 @@ class QuotationTest extends TestCase
             'grand_total' => 840,
         ]);
 
+        $this->assertNull($engineerDraft->quote_number);
+
         $this->actingAs($estimator);
 
         // /quotations index shows both Estimation's own drafts and engineer-drafted quotations with Edit action
         $this->get('/quotations')
             ->assertOk()
-            ->assertSee($engineerDraft->quote_number)
-            ->assertSee("aria-label=\"Edit {$engineerDraft->quote_number}\"", false)
+            ->assertSee('Generated on send')
+            ->assertSee('aria-label="Edit Draft"', false)
             ->assertSee('QT-EST-DRAFT-001');
 
         // Mobile API also includes engineer drafts for Estimation User
         $this->actingAs($estimator, 'sanctum')
             ->getJson('/api/v1/quotations')
             ->assertOk()
-            ->assertSee($engineerDraft->quote_number);
+            ->assertJsonFragment(['id' => $engineerDraft->id, 'quote_number' => null]);
 
         // Lead detail Activity Timeline + Linked Quotations show the engineer's draft with Edit links
         $this->actingAs($estimator)->get("/leads/{$lead->id}")
             ->assertOk()
-            ->assertSee($engineerDraft->quote_number)
-            ->assertSee("Quotation {$engineerDraft->quote_number} created as draft by {$engineer->name}")
+            ->assertSee("Draft quotation created by {$engineer->name}")
             ->assertSee('Edit Draft');
 
         // Estimation can open and edit that draft quotation directly
@@ -1251,7 +1254,7 @@ class QuotationTest extends TestCase
 
         $this->get("/leads/{$lead->id}")
             ->assertOk()
-            ->assertSee("Quotation {$engineerDraft->quote_number} edited by {$estimator->name} (Estimation User)");
+            ->assertSee("Draft quotation edited by {$estimator->name} (Estimation User)");
 
         // No-op autosave does not add duplicate history rows; a second changed autosave updates cleanly and returns histories
         $historyCountBeforeNoop = $engineerDraft->histories()->count();
@@ -1373,5 +1376,95 @@ class QuotationTest extends TestCase
         $this->post("/quotations/{$approvedQuote->id}/reopen", ['reason' => 'Adjust approved totals'])
             ->assertRedirect("/quotations/builder?id={$approvedQuote->id}");
         $this->assertSame('draft', $approvedQuote->fresh()->status);
+    }
+
+    public function test_quotation_number_is_only_generated_when_sent_to_client(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $estimator->update(['branch_id' => $engineer->branch_id, 'all_branches' => false]);
+
+        $leadA = Lead::create([
+            'lead_number' => 'LD-2026-9801',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'No Number Draft A',
+            'subject' => 'Epoxy Coating',
+            'contact_person' => 'Sam',
+            'phone' => '0501112233',
+            'branch_id' => $engineer->branch_id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $estimator->id,
+            'status' => 'opened',
+        ]);
+
+        $leadB = Lead::create([
+            'lead_number' => 'LD-2026-9802',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'No Number Draft B',
+            'subject' => 'Waterproofing',
+            'contact_person' => 'Tariq',
+            'phone' => '0504445566',
+            'branch_id' => $engineer->branch_id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $estimator->id,
+            'status' => 'opened',
+        ]);
+
+        // Multiple drafts can coexist with null quote_number
+        $this->actingAs($engineer)->post('/quotations', [
+            'lead_id' => $leadA->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [['description' => 'Work A', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 500]],
+        ])->assertRedirect();
+
+        $this->actingAs($engineer)->post('/quotations', [
+            'lead_id' => $leadB->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [['description' => 'Work B', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 750]],
+        ])->assertRedirect();
+
+        $quoteA = Quotation::where('lead_id', $leadA->id)->firstOrFail();
+        $quoteB = Quotation::where('lead_id', $leadB->id)->firstOrFail();
+        $this->assertNull($quoteA->quote_number);
+        $this->assertNull($quoteB->quote_number);
+
+        $this->actingAs($engineer)->get("/quotations/builder?id={$quoteA->id}")
+            ->assertOk()
+            ->assertSee('Generated when sent');
+
+        // Submitting, rejecting, re-submitting, approving, and reopening unsent quotes still keep quote_number null
+        $this->actingAs($engineer)->post(route('quotations.submit', $quoteA))->assertRedirect();
+        $this->assertNull($quoteA->fresh()->quote_number);
+
+        $this->actingAs($estimator)->post(route('quotations.reject', $quoteA), ['reason' => 'Adjust rate'])->assertRedirect();
+        $this->assertNull($quoteA->fresh()->quote_number);
+
+        $this->actingAs($engineer)->post(route('quotations.submit', $quoteA))->assertRedirect();
+        $this->actingAs($estimator)->post(route('quotations.approve', $quoteA))->assertRedirect();
+        $this->assertNull($quoteA->fresh()->quote_number);
+
+        $this->actingAs($estimator)->post(route('quotations.reopen', $quoteA), ['reason' => 'Pre-send edit'])->assertRedirect();
+        $this->assertNull($quoteA->fresh()->quote_number);
+
+        $this->actingAs($estimator)->post(route('quotations.submit', $quoteA))->assertRedirect();
+        $this->actingAs($estimator)->post(route('quotations.approve', $quoteA))->assertRedirect();
+        $this->assertNull($quoteA->fresh()->quote_number);
+
+        // Only when sent to client is RM-QT-YYYY-NNNN generated
+        $this->actingAs($estimator)->post(route('quotations.send', $quoteA), [
+            'share_mode' => 'WhatsApp',
+        ])->assertRedirect();
+
+        $quoteA->refresh();
+        $this->assertSame('sent', $quoteA->status);
+        $this->assertMatchesRegularExpression('/^RM-QT-\d{4}-\d{4}$/', $quoteA->quote_number);
+
+        // Cloning a sent quote creates a fresh draft with quote_number = null again
+        $this->actingAs($estimator)->post(route('quotations.clone', $quoteA))->assertRedirect();
+        $cloned = Quotation::latest('id')->firstOrFail();
+        $this->assertSame('draft', $cloned->status);
+        $this->assertNull($cloned->quote_number);
     }
 }

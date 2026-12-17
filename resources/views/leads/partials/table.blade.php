@@ -155,7 +155,7 @@
                                         ['Source', $lead->source ?: '—'],
                                         ['Estimated Value', $lead->estimated_value > 0 ? 'AED ' . number_format($lead->estimated_value) : '—'],
                                         ['Created', $lead->created_at->format('d M Y')],
-                                        $q ? ['Quotation', $q->quote_number . ' · ' . ($q->status === 'rejected' ? 'Revision Req.' : ($q->status === 'pending' ? 'Pending Approval' : ucfirst($q->status)))] : null,
+                                        $q ? ['Quotation', $q->displayNumber() . ' · ' . ($q->status === 'rejected' ? 'Revision Req.' : ($q->status === 'pending' ? 'Pending Approval' : ucfirst($q->status)))] : null,
                                         $project ? ['Project', $project->project_number] : null,
                                     ])),
                                 ];

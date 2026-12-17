@@ -84,7 +84,7 @@ class GlobalSearchController extends Controller
             ->map(fn (Quotation $quote) => [
                 'entity_type' => 'quotation',
                 'entity_id' => $quote->id,
-                'title' => $quote->quote_number.($quote->lead ? " · {$quote->lead->company_name}" : ''),
+                'title' => $quote->displayNumber('Draft Quote').($quote->lead ? " · {$quote->lead->company_name}" : ''),
                 'subtitle' => 'AED '.number_format((float) $quote->grand_total, 2).' · '.ucfirst((string) $quote->status),
                 'url' => route('quotations.builder', ['id' => $quote->id, 'preview' => 1]),
             ])->all();

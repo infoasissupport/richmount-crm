@@ -143,7 +143,7 @@ class ExpenseApiController extends Controller
             $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
             $data['ocr_data'] = array_merge($decodedOcr ?? [
                 'merchant' => $data['vendor_name'] ?? 'Vendor',
-                'amount' => $data['subtotal'] ?? 0,
+                'amount' => $data['grand_total'] ?? $data['subtotal'] ?? 0,
             ], [
                 'scanned_at' => now()->toIso8601String(),
             ]);
@@ -171,7 +171,7 @@ class ExpenseApiController extends Controller
             $data['receipt_file'] = $request->file('receipt')->store('receipts', 'public');
             $data['ocr_data'] = array_merge($decodedOcr ?? [
                 'merchant' => $data['vendor_name'] ?? 'Vendor',
-                'amount' => $data['subtotal'] ?? 0,
+                'amount' => $data['grand_total'] ?? $data['subtotal'] ?? 0,
             ], [
                 'scanned_at' => now()->toIso8601String(),
             ]);

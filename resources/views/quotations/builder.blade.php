@@ -75,7 +75,7 @@
                 @endcan
             @elseif($quote->status === 'approved')
                 @can('reopen', $quote)
-                <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
+                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
                 </button>
@@ -88,7 +88,7 @@
                 @endcan
             @elseif($quote->status === 'sent')
                 @can('reopen', $quote)
-                <button class="btn btn-ghost" type="button" onclick="openReopenModal()">
+                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                     Edit
                 </button>
@@ -401,12 +401,12 @@
                             <thead>
                                 <tr>
                                     <th style="width: 4%;">#</th>
-                                    <th style="width: 45%;">Description</th>
+                                    <th style="width: 52%;">Description</th>
                                     <th class="num" style="width: 10%;">Qty</th>
                                     <th style="width: 11%;">Unit</th>
                                     <th class="num th-price" style="width: 13%;">Unit Price<br>(AED)</th>
-                                    <th class="num" style="width: 13%;">Total Amount</th>
-                                    <th class="ta-c" style="width: 120px;">Actions</th>
+                                    <th class="num" style="width: 10%;">Total Amount</th>
+                                    <th class="ta-c" style="width: 96px;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="itemsBody">
@@ -1309,7 +1309,6 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                 if (cellContent) {
                     var cell = cellContent.closest('td');
                     cell.rowSpan = rowspan;
-                    cell.style.verticalAlign = 'middle';
                 }
             });
         });
@@ -1338,7 +1337,7 @@ Please Find Attached Our Quotation {{ $quote->quote_number }} For {{ $lead->subj
                 itemNo = 0;
             }
             if (row.classList.contains('item-row')) {
-                var noEl = row.querySelector('.li-no');
+                var noEl = row.querySelector('.li-no-badge') || row.querySelector('.li-no');
                 if (row.dataset.kind === 'note') {
                     if (noEl) noEl.textContent = '';
                 } else {

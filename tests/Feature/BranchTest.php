@@ -29,6 +29,44 @@ class BranchTest extends TestCase
         $response->assertSee('Sharjah Branch');
     }
 
+    public function test_branches_list_can_be_searched_and_filtered_by_status(): void
+    {
+        $this->actingAs(User::where('email', 'john.doe@richmount.ae')->first());
+        Branch::where('name', 'Sharjah Branch')->update(['is_active' => false]);
+
+        $this->get('/branches?branch_search=Abu')
+            ->assertOk()
+            ->assertSee('Abu Dhabi Branch')
+            ->assertDontSee('Industrial Area 12');
+
+        $inactive = $this->get('/branches?branch_status=inactive')->assertOk();
+        $inactive->assertSee('Industrial Area 12');
+        $inactive->assertDontSee('Business Bay, Tower A');
+
+        $this->get('/branches?branch_search=no-such-branch')
+            ->assertOk()
+            ->assertSee('No branches match your filters.');
+    }
+
+    public function test_engineers_list_can_be_searched_and_filtered_by_branch(): void
+    {
+        $this->actingAs(User::where('email', 'john.doe@richmount.ae')->first());
+        $dubai = Branch::where('name', 'Dubai Branch')->first();
+        $abuDhabi = Branch::where('name', 'Abu Dhabi Branch')->first();
+        $dubaiEngineer = User::where('role_name', 'engineer')->where('branch_id', $dubai->id)->first();
+        $abuDhabiEngineer = User::where('role_name', 'engineer')->where('branch_id', $abuDhabi->id)->first();
+
+        $this->get('/branches?engineer_search='.urlencode($dubaiEngineer->email))
+            ->assertOk()
+            ->assertSee($dubaiEngineer->email)
+            ->assertDontSee($abuDhabiEngineer->email);
+
+        $this->get('/branches?engineer_branch='.$abuDhabi->id)
+            ->assertOk()
+            ->assertSee($abuDhabiEngineer->email)
+            ->assertDontSee($dubaiEngineer->email);
+    }
+
     public function test_super_admin_can_create_branch(): void
     {
         $admin = User::where('email', 'john.doe@richmount.ae')->first();

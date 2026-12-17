@@ -312,7 +312,7 @@ background: rgba(255, 255, 255, .08);
   display: flex; align-items:center; justify-content: space-between;
    gap: 10px; 
 }
-.page-head h1 { text-transform: capitalize; font-size: 25px; font-weight: 600; letter-spacing: -.3px; line-height: 1.15; }
+.page-head h1 { text-transform: capitalize; font-size: 20px; font-weight: 600; letter-spacing: -.3px; line-height: 1.15; }
 .page-head p { text-transform: capitalize; color: var(--text-2); margin-top: 4px; font-size: 13.5px; }
 .page-actions { display: flex; align-items: stretch; gap: 7px; }
 .project-detail-head { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -353,13 +353,15 @@ background: rgba(255, 255, 255, .08);
 .btn-danger { background: var(--red); color: #fff; }
 .btn-danger:hover { background: #B42A2A; }
 .btn-success { background: var(--green); color: #fff; }
-/* quotation builder header: each action in its own colour, PDF red, Clone teal, Draft amber (the app's draft status colour) */
+/* quotation builder header: each action in its own colour, PDF red, Clone teal, Draft amber (the app's draft status colour), Edit purple */
 .btn-pdf { background: #D32F2F; color: #fff; border: 1px solid #D32F2F; }
 .btn-pdf:hover { background: #B71C1C; border-color: #B71C1C; }
 .btn-clone { background: #0E8A8A; color: #fff; border: 1px solid #0E8A8A; }
 .btn-clone:hover { background: #0B6F6F; border-color: #0B6F6F; }
 .btn-draft { background: var(--amber); color: #fff; border: 1px solid var(--amber); }
 .btn-draft:hover { background: #9A6106; border-color: #9A6106; }
+.btn-edit { background: var(--purple); color: #fff; border: 1px solid var(--purple); }
+.btn-edit:hover { background: #57319E; border-color: #57319E; }
 .btn .ic { width: 17px; height: 17px; }
 
 .split-btn { display: flex; position: relative; }
@@ -2272,10 +2274,11 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .li-photo .ph-cap:focus { outline: 0; }
 /* row type, hide pricing, sub-description under the description */
 .li-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.li-opts .select-wrap.mini select { height: 28px; font-size: 12px; }
+.li-opts .select-wrap.mini select { height: 30px; font-size: 12px; border-radius: 6px; }
 .li-opts .li-hide { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .li-opts .li-hide[hidden] { display: none; }
-.li-opts .subdesc-add-btn { font-size: 11px; padding: 2px 8px; color: var(--muted); }
+/* same 30px height and corners as the item-type dropdown beside it */
+.li-opts .subdesc-add-btn { height: 30px; font-size: 12px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
 .items-table .item-row.is-unpriced .li-total b { color: var(--muted); font-weight: 600; }
 
 /* Read-only quotation builder (pending / approved / sent / awarded or non-editable views) */
@@ -2772,11 +2775,11 @@ textarea:focus, textarea:focus-visible,
   grid-row: 1 / span 2; align-self: center;
   width: 36px; height: 36px; border-radius: 10px; flex: none;
   display: grid; place-items: center;
-  background: #fff; border: 1px solid var(--line); color: var(--text-2);
+  background: var(--dark); border: 1px solid var(--dark); color: #fff;
   box-shadow: var(--shadow); text-decoration: none;
   transition: border-color .15s, color .15s, background .15s;
 }
-.page-back:hover { border-color: var(--primary-line); color: var(--primary); background: var(--primary-soft); }
+.page-back:hover { border-color: #24246a; color: #fff; background: #24246a; }
 .page-back .ic { width: 18px; height: 18px; }
 /* a header with only the title: keep the button on the title's line */
 .page-head > div:has(> .page-back):not(:has(> :nth-child(3))) > .page-back { grid-row: 1; }
@@ -3164,19 +3167,22 @@ textarea:focus, textarea:focus-visible,
    long vendor names / descriptions stop at two lines (full text on hover) */
 @media (min-width: 1200px) {
   #pexList { table-layout: fixed; }
-  #pexList th, #pexList td { padding-left: 5px; padding-right: 5px; }
-  #pexList th { white-space: normal; line-height: 1.25; }
+  #pexList th, #pexList td { padding-left: 8px; padding-right: 8px; }
+  #pexList th:first-child, #pexList td:first-child { padding-left: 14px; }
+  #pexList th:last-child, #pexList td:last-child { padding-right: 14px; }
+  #pexList th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pexList td { overflow: hidden; text-overflow: ellipsis; }
   #pexList td.px-type, #pexList td.px-status, #pexList td.px-act { text-overflow: clip; }
-  #pexList th:nth-child(1) { width: 98px; }
-  #pexList th:nth-child(2) { width: 76px; }
-  #pexList th:nth-child(3) { width: 88px; }
-  #pexList th:nth-child(4) { width: 12%; }
-  #pexList th:nth-child(6) { width: 64px; }
-  #pexList th:nth-child(7) { width: 7%; }
-  #pexList th:nth-child(8) { width: 78px; }
-  #pexList th:nth-child(9) { width: 92px; }
-  #pexList th:nth-child(10) { width: 54px; }
+  /* No · Date · Submitted By · Category · Vendor / Description (takes the rest) · Type · Vehicle · Status · Amount · Receipt */
+  #pexList th:nth-child(1) { width: 118px; }
+  #pexList th:nth-child(2) { width: 92px; }
+  #pexList th:nth-child(3) { width: 120px; }
+  #pexList th:nth-child(4) { width: 13%; }
+  #pexList th:nth-child(6) { width: 74px; }
+  #pexList th:nth-child(7) { width: 10%; }
+  #pexList th:nth-child(8) { width: 96px; }
+  #pexList th:nth-child(9) { width: 112px; }
+  #pexList th:nth-child(10) { width: 76px; }
   #pexList td.px-who b, #pexList td.px-who .px-sub { display: block; overflow: hidden; text-overflow: ellipsis; }
   #pexList td.px-cat, #pexList td.px-vehicle { white-space: normal; line-height: 1.35; }
   #pexList td.px-vendor { white-space: normal; }
@@ -3385,7 +3391,7 @@ textarea:focus, textarea:focus-visible,
 /* Builder, 992px and below: one column, with the Summary card moved up to sit right under Line Items
    (the two columns dissolve into one ordered list: cards up to Line Items, Summary, the remaining main cards, the rest of the sidebar) */
 @media (max-width: 992px) {
-  .q-layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .q-layout { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
   .q-main > *, .q-side > * { width: 100%; min-width: 0; box-sizing: border-box; }
   .q-main, .q-side { display: contents; }
   .q-main > * { order: 1; }
@@ -3631,3 +3637,59 @@ textarea:focus, textarea:focus-visible,
 .qtab-close { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--primary); opacity: .75; flex: none; }
 .qtab-close:hover { background: var(--primary-soft-2); opacity: 1; }
 @media (max-width: 768px) { .qtabs-label { display: none; } .qtabs { padding-left: 8px; } }
+
+/* Quotation line items: each item reads as one block. Every cell starts at the top; qty, unit, rate, amount and
+   the row buttons line up with the first line of the description (below its 33px toolbar), and one tool line
+   (photo, row type, hide qty / rate, + sub-description) sits under the editor. */
+.items-table .item-row > td { vertical-align: top; padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--line); }
+.items-table .item-row:first-child > td { border-top: 0; }
+.items-table .item-row:hover > td, .items-table .item-row:hover + .subdesc-row > td { background: #FCFCFE; }
+.items-table .item-row > td.num, .items-table .item-row > td:has(> .li-unit-wrap), .items-table .item-row > td:last-child { padding-top: 45px; }
+#quoteMainForm.is-readonly .items-table .item-row > td.num, #quoteMainForm.is-readonly .items-table .item-row > td:has(> .li-unit-wrap) { padding-top: 12px; }
+.items-table .item-row > td.li-no { padding-top: 45px; }
+#quoteMainForm.is-readonly .items-table .item-row > td.li-no { padding-top: 14px; }
+.li-no-badge { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--gray-soft); color: var(--text-2); font-size: 11.5px; font-weight: 700; }
+.li-no-badge:empty { display: none; }
+.items-table .li-total b { display: flex; align-items: center; justify-content: flex-end; min-height: 34px; white-space: nowrap; }
+.li-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+/* the row-type controls join the photo button on one wrapping line */
+.li-tools .li-opts { display: contents; }
+.li-tools .li-photo:empty { display: none; }
+.items-table .item-row.is-note .li-tools .li-photo { display: none; }
+.items-table .subdesc-row > td { vertical-align: top; }
+.items-table .subdesc-row > td:last-child { padding-top: 14px; }
+/* the photo button is icon-only on the tool line (title "Add up to 3 photos"); the row-type dropdown fits its text */
+.li-tools .li-photo .ph-add { width: 30px; padding: 0; justify-content: center; }
+.li-tools .li-photo .ph-add .ph-add-text { display: none; }
+.li-tools .li-kind-wrap select.li-kind { min-width: 0; padding: 0 26px 0 9px; background-position: right 8px center; }
+.li-tools .subdesc-add-btn { padding: 0 9px; }
+.items-table .item-row > td.li-total { min-width: 92px; }
+
+/* Project page header (desktop): title + status badge on the left, action buttons on the right */
+@media (min-width: 769px) {
+  #pageHead.project-detail-head { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
+  #pageHead.project-detail-head .page-actions { width: auto; margin-left: auto; justify-content: flex-end; }
+}
+
+/* Project page header actions: each action its own solid colour (the main next step stays burgundy .btn-primary).
+   On phones the buttons are white tiles (rule above) and only the icon takes the action's colour. */
+.btn-act { --act: var(--text-2); --act-hover: var(--text); background: var(--act); border: 1px solid var(--act); color: #fff; }
+.btn-act:hover { background: var(--act-hover); border-color: var(--act-hover); }
+.btn-act-po { --act: var(--blue); --act-hover: #2255AA; }
+.btn-act-start { --act: var(--green); --act-hover: #18733F; }
+.btn-act-hold { --act: var(--amber); --act-hover: #9A6106; }
+.btn-act-expense { --act: #0E8A8A; --act-hover: #0B6F6F; }
+.btn-act-invoice { --act: var(--purple); --act-hover: #57319E; }
+.btn-act-vendor { --act: #C2410C; --act-hover: #9A3412; }
+@media (max-width: 768px) {
+  #pageHead.project-detail-head .page-actions .btn.btn-act .ic { color: var(--act); }
+}
+
+/* Project details, Client PO Number: value or PO Pending badge, then a small Add / Edit PO button, all on one line */
+.po-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.po-inline .pill { height: 26px; padding: 0 10px; }
+.po-inline-number { font-weight: 600; color: var(--text); }
+.btn.po-inline-btn { height: 26px; padding: 0 10px; gap: 4px; font-size: 11.5px; border-radius: 6px; }
+.btn.po-inline-btn .ic { width: 13px; height: 13px; }
+/* Project Expenses status filter: same width as the status filter on the Leads list */
+#projExpenses .recent-filters .select-wrap.with-icon select { min-width: 180px; }

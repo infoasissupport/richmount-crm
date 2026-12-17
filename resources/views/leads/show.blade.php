@@ -34,16 +34,16 @@
 
         @can('quotes.create')
         @php
-            $existingDraftQuote = $lead->quotations
-                ->where('status', 'draft')
+            $existingEditableQuote = $lead->quotations
+                ->whereIn('status', ['draft', 'rejected'])
                 ->sortByDesc('id')
                 ->first(fn ($q) => auth()->user()->can('view', $q));
-            $canStartQuote = $existingDraftQuote !== null || $lead->canCreateQuotation();
+            $canStartQuote = $existingEditableQuote !== null || $lead->canCreateQuotation();
         @endphp
         @if($canStartQuote)
-        <a class="btn btn-primary" href="{{ $existingDraftQuote ? route('quotations.builder', ['id' => $existingDraftQuote->id]) : route('quotations.builder', ['lead' => $lead->id]) }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $existingDraftQuote ? 'edit' : 'file-plus' }}"/></svg>
-            {{ $existingDraftQuote ? 'Open Draft Quotation' : 'Create Quotation' }}
+        <a class="btn btn-primary" href="{{ $existingEditableQuote ? route('quotations.builder', ['id' => $existingEditableQuote->id]) : route('quotations.builder', ['lead' => $lead->id]) }}">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $existingEditableQuote ? 'edit' : 'file-plus' }}"/></svg>
+            {{ $existingEditableQuote ? ($existingEditableQuote->status === 'rejected' ? 'Edit Rejected Quotation' : 'Open Draft Quotation') : 'Create Quotation' }}
         </a>
         @endif
         @endcan

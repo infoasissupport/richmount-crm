@@ -207,8 +207,8 @@
                     </div>
 
                     <div class="field">
-                        <label class="label req" for="expSubtotal">Amount Excl. VAT (AED)</label>
-                        <input class="input" id="expSubtotal" name="subtotal" type="number" step="0.01" min="0.01" required placeholder="0.00">
+                        <label class="label req" for="expAmountInclVat">Amount Incl. VAT (AED)</label>
+                        <input class="input" id="expAmountInclVat" name="grand_total" type="number" step="0.01" min="0.01" required placeholder="0.00">
                     </div>
 
                     <div class="field">
@@ -219,7 +219,7 @@
                         </select>
                     </div>
 
-                    {{-- Invoice line items: when any line is filled, Amount Excl. VAT is their gross total --}}
+                    {{-- Invoice line items: when any line is filled, Amount Incl. VAT is their total --}}
                     <div class="field span-2 exp-items">
                         <div class="exp-items-head">
                             <span class="label">Line Items <small>(optional — as printed on the invoice)</small></span>
@@ -406,7 +406,7 @@
                 : '';
         }
         syncVendorPick(false, expense.vendor_id);
-        document.getElementById('expSubtotal').value = expense.subtotal;
+        document.getElementById('expAmountInclVat').value = expense.grand_total ?? expense.subtotal;
         if (document.getElementById('expVatRate') && expense.vat_rate !== undefined && expense.vat_rate !== null) {
             document.getElementById('expVatRate').value = Number(expense.vat_rate) === 0 ? '0' : '0.05';
         }
@@ -680,7 +680,7 @@
     const expVendorInput = document.getElementById('expVendor');
     const expVendorTrnInput = document.getElementById('expVendorTrn');
     const expOcrDataInput = document.getElementById('expOcrData');
-    const expSubtotalInput = document.getElementById('expSubtotal');
+    const expAmountInput = document.getElementById('expAmountInclVat');
     const expVatRateSelect = document.getElementById('expVatRate');
     const expDateInput = document.getElementById('expDate');
     const expBillNumberInput = document.getElementById('expBillNumber');
@@ -700,25 +700,36 @@
         });
     }
 
+    let lastLineTotals = null;
+
     function updateExpenseAmountSummary() {
-        if (!expSubtotalInput || !expVatRateSelect || !expAmountSummary) return;
-        const subtotal = parseFloat(expSubtotalInput.value);
-        if (!Number.isFinite(subtotal) || subtotal <= 0) {
+        if (!expAmountInput || !expVatRateSelect || !expAmountSummary) return;
+        const enteredTotal = parseFloat(expAmountInput.value);
+        if (!Number.isFinite(enteredTotal) || enteredTotal <= 0) {
             expAmountSummary.hidden = true;
             return;
         }
+
         const vatRate = parseFloat(expVatRateSelect.value || '0');
-        const vat = Math.round(subtotal * vatRate * 100) / 100;
-        const total = subtotal + vat;
+        let subtotal, vat, grandTotal;
+        if (lastLineTotals && lastLineTotals.total > 0) {
+            subtotal = lastLineTotals.subtotal;
+            vat = lastLineTotals.vat;
+            grandTotal = lastLineTotals.total;
+        } else {
+            grandTotal = Math.round(enteredTotal * 100) / 100;
+            subtotal = vatRate > 0 ? Math.round((grandTotal / (1 + vatRate)) * 100) / 100 : grandTotal;
+            vat = Math.round((grandTotal - subtotal) * 100) / 100;
+        }
 
         expSumSubtotal.textContent = 'AED ' + subtotal.toFixed(2);
         expSumVatLabel.textContent = vatRate > 0 ? 'VAT (' + (vatRate * 100).toFixed(0) + '%)' : 'VAT (0%)';
         expSumVat.textContent = 'AED ' + vat.toFixed(2);
-        expSumTotal.textContent = 'AED ' + total.toFixed(2);
+        expSumTotal.textContent = 'AED ' + grandTotal.toFixed(2);
         expAmountSummary.hidden = false;
     }
 
-    if (expSubtotalInput) expSubtotalInput.addEventListener('input', updateExpenseAmountSummary);
+    if (expAmountInput) expAmountInput.addEventListener('input', updateExpenseAmountSummary);
     if (expVatRateSelect) expVatRateSelect.addEventListener('change', function () {
         recalcExpenseItems();
         updateExpenseAmountSummary();
@@ -797,11 +808,14 @@
         document.getElementById('expItemsVat').textContent = formatMoney(vat);
         document.getElementById('expItemsAmount').textContent = formatMoney(gross + vat);
 
-        // with lines, Amount Excl. VAT is their gross total (the server recalculates it the same way)
-        if (expSubtotalInput) {
-            expSubtotalInput.readOnly = hasLines;
-            expSubtotalInput.title = hasLines ? 'Calculated from the line items' : '';
-            if (hasLines) expSubtotalInput.value = gross > 0 ? gross.toFixed(2) : '';
+        const totalWithVat = gross + vat;
+        lastLineTotals = hasLines ? { subtotal: gross, vat: vat, total: totalWithVat } : null;
+
+        // with lines, Amount Incl. VAT is their gross + VAT total (the server recalculates it the same way)
+        if (expAmountInput) {
+            expAmountInput.readOnly = hasLines;
+            expAmountInput.title = hasLines ? 'Calculated from the line items' : '';
+            if (hasLines) expAmountInput.value = totalWithVat > 0 ? totalWithVat.toFixed(2) : '';
         }
     }
 
@@ -1113,10 +1127,15 @@
             clearExpenseItems();
             scannedItems.forEach(it => addExpenseItemRow({ description: it.description || '', quantity: it.quantity ?? 1, rate: it.rate ?? 0 }));
             filledLabels.push(scannedItems.length + ' line item' + (scannedItems.length > 1 ? 's' : ''));
-            markFilled(expSubtotalInput, 'amount');
-        } else if (data.subtotal !== null && data.subtotal !== undefined && Number(data.subtotal) > 0 && expSubtotalInput) {
-            expSubtotalInput.value = Number(data.subtotal).toFixed(2);
-            markFilled(expSubtotalInput, 'amount');
+            markFilled(expAmountInput, 'amount');
+        } else if (data.grand_total !== null && data.grand_total !== undefined && Number(data.grand_total) > 0 && expAmountInput) {
+            expAmountInput.value = Number(data.grand_total).toFixed(2);
+            markFilled(expAmountInput, 'amount');
+        } else if (data.subtotal !== null && data.subtotal !== undefined && Number(data.subtotal) > 0 && expAmountInput) {
+            const scannedVatRate = Number(data.vat_rate ?? (expVatRateSelect?.value || 0));
+            const computedTotal = Number(data.subtotal) * (1 + (Number.isFinite(scannedVatRate) ? scannedVatRate : 0));
+            expAmountInput.value = computedTotal.toFixed(2);
+            markFilled(expAmountInput, 'amount');
         }
         updateExpenseAmountSummary();
 

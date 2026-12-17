@@ -200,23 +200,6 @@ class Quotation extends Model
     }
 
     /**
-     * Hide project engineers' draft quotations from Estimation quotation listings while
-     * keeping them reachable from the linked lead, activity timeline, and builder.
-     */
-    public function scopeWithoutEngineerDraftsFor(Builder $query, User $user): Builder
-    {
-        if (! $user->isEstimation()) {
-            return $query;
-        }
-
-        return $query->where(function ($q) use ($user) {
-            $q->where('status', '!=', 'draft')
-                ->orWhere('prepared_by_id', $user->id)
-                ->orWhereDoesntHave('preparedBy', fn ($pq) => $pq->where('role_name', 'engineer'));
-        });
-    }
-
-    /**
      * Only each lead's latest quotation: newest created_at, the higher id breaking ties (ids follow insert order).
      * The choice is made across all of the lead's (non-deleted) quotations before any other filter, so every
      * field shown — number, total, date, status — comes from that one record. Quote numbers are not used:
@@ -236,24 +219,38 @@ class Quotation extends Model
     }
 
     /**
-     * Generate sequential quotation number.
+     * Human-friendly identifier when the quotation hasn't been sent (and thus has no quote_number yet).
+     */
+    public function displayNumber(string $fallback = 'Draft'): string
+    {
+        return $this->quote_number ?: $fallback;
+    }
+
+    /**
+     * Generate sequential quotation number (collision-safe even if drafts are sent out of order).
      */
     public static function nextQuoteNumber(): string
     {
         $year = date('Y');
         $prefix = "RM-QT-{$year}-";
 
-        $latest = static::withTrashed()
+        $existingNumbers = static::withTrashed()
+            ->whereNotNull('quote_number')
             ->where(function ($q) use ($prefix) {
                 $q->where('quote_number', 'like', "{$prefix}%")
                     ->orWhere('quote_number', 'like', "%{$prefix}%");
             })
-            ->orderByDesc('id')
-            ->first();
+            ->pluck('quote_number');
 
         $seq = 1;
-        if ($latest && preg_match('/RM-QT-\d{4}-(\d+)/', $latest->quote_number, $matches)) {
-            $seq = ((int) $matches[1]) + 1;
+        foreach ($existingNumbers as $num) {
+            if (preg_match('/RM-QT-\d{4}-(\d+)/', (string) $num, $matches)) {
+                $seq = max($seq, ((int) $matches[1]) + 1);
+            }
+        }
+
+        while (static::withTrashed()->where('quote_number', $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT))->exists()) {
+            $seq++;
         }
 
         return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
@@ -323,7 +320,7 @@ class Quotation extends Model
 
     public function histories(): HasMany
     {
-        return $this->hasMany(QuotationHistory::class)->latest();
+        return $this->hasMany(QuotationHistory::class)->latest()->latest('id');
     }
 
     public function project(): HasOne

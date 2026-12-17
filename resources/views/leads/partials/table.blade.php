@@ -122,9 +122,9 @@
                                     : null;
                                 $project = $lead->projects->first();
 
-                                    $hasDraftQuote = $q && $q->status === 'draft';
+                                    $hasEditableQuote = $q && in_array($q->status, ['draft', 'rejected'], true);
                                     $canQuoteFromQuick = auth()->user()->can('quotes.create')
-                                        && ($hasDraftQuote || $lead->canCreateQuotation());
+                                        && ($hasEditableQuote || $lead->canCreateQuotation());
 
                                     // data for the Quick view drawer
                                     $quick = [
@@ -138,11 +138,13 @@
                                         'url' => route('leads.show', $lead),
                                         'edit' => auth()->user()->can('update', $lead) ? $editLead : null,
                                         'createQuoteUrl' => $canQuoteFromQuick
-                                            ? ($hasDraftQuote
+                                            ? ($hasEditableQuote
                                                 ? route('quotations.builder', ['id' => $q->id])
                                                 : route('quotations.builder', ['lead' => $lead->id]))
                                             : null,
-                                        'createQuoteLabel' => $hasDraftQuote ? 'Open Draft Quotation' : 'Create Quotation',
+                                        'createQuoteLabel' => $hasEditableQuote
+                                            ? ($q->status === 'rejected' ? 'Edit Rejected Quotation' : 'Open Draft Quotation')
+                                            : 'Create Quotation',
                                     'rows' => array_values(array_filter([
                                         ['Lead No', $lead->lead_number],
                                         ['Company', $lead->company_name ?: '—'],
@@ -153,7 +155,7 @@
                                         ['Source', $lead->source ?: '—'],
                                         ['Estimated Value', $lead->estimated_value > 0 ? 'AED ' . number_format($lead->estimated_value) : '—'],
                                         ['Created', $lead->created_at->format('d M Y')],
-                                        $q ? ['Quotation', $q->quote_number . ' · ' . ($q->status === 'rejected' ? 'Revision Req.' : ($q->status === 'pending' ? 'Pending Approval' : ucfirst($q->status)))] : null,
+                                        $q ? ['Quotation', $q->displayNumber() . ' · ' . ($q->status === 'rejected' ? 'Revision Req.' : ($q->status === 'pending' ? 'Pending Approval' : ucfirst($q->status)))] : null,
                                         $project ? ['Project', $project->project_number] : null,
                                     ])),
                                 ];

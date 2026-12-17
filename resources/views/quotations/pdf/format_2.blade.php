@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{{ $quote->quote_number }} - Abu Dhabi</title>
+    <title>{{ $quote->quote_number ?: 'DRAFT' }} - Abu Dhabi</title>
     <style>
         @page { margin: 34px 40px 50px 40px; }
         body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11.5px; color: #1a1a1a; line-height: 1.45; margin: 0; }
@@ -35,7 +35,7 @@
     <table class="company-header">
         <tr>
             <td class="co-left" style="width: 60%;">
-                <strong>{{ $quote->quote_number }}</strong>
+                <strong>{{ $quote->quote_number ?: 'DRAFT' }}</strong>
                 <span>Date: {{ $quote->quote_date->format('d/m/Y') }}</span><br>
                 <span>{{ $branch->name }}@if($branch->trn_number) &bull; TRN: {{ $branch->trn_number }}@endif</span>
             </td>

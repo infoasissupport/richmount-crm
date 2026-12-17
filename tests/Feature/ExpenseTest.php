@@ -1040,4 +1040,68 @@ TXT;
         $this->assertTrue($recipients->contains('id', $estimator->id));
         $this->assertTrue($recipients->contains('id', $accountant->id));
     }
+
+    public function test_expense_entry_with_vat_included_amount_extracts_subtotal_and_vat(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $project = Project::whereIn('status', ['open', 'inprogress'])->firstOrFail();
+
+        $this->actingAs($engineer);
+
+        // Form renders Amount Incl. VAT (AED) backed by grand_total
+        $this->get('/expenses')
+            ->assertOk()
+            ->assertSee('Amount Incl. VAT (AED)')
+            ->assertSee('name="grand_total"', false);
+
+        // Entering AED 180 with 5% UAE VAT splits into 171.43 subtotal + 8.57 VAT = 180.00 grand_total
+        $this->post('/expenses', [
+            'project_id' => $project->id,
+            'vendor_name' => 'ENOC Retail LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'grand_total' => 180.00,
+            'vat_rate' => '0.05',
+            'description' => 'Site supplies',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $expense = Expense::where('vendor_name', 'ENOC Retail LLC')->latest('id')->firstOrFail();
+        $this->assertEquals(171.43, (float) $expense->subtotal);
+        $this->assertEquals(8.57, (float) $expense->vat_amount);
+        $this->assertEquals(180.00, (float) $expense->grand_total);
+        $this->assertEquals(180.00, (float) ($expense->editPayload()['grand_total'] ?? 0));
+
+        // Updating with AED 210 recalculates subtotal = 200.00 and VAT = 10.00
+        $this->put("/expenses/{$expense->id}", [
+            'project_id' => $project->id,
+            'vendor_name' => 'ENOC Retail LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'grand_total' => 210.00,
+            'vat_rate' => '0.05',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertEquals(200.00, (float) $expense->subtotal);
+        $this->assertEquals(10.00, (float) $expense->vat_amount);
+        $this->assertEquals(210.00, (float) $expense->grand_total);
+
+        // Zero-rated VAT keeps subtotal = grand_total with 0.00 VAT
+        $this->post('/expenses', [
+            'project_id' => $project->id,
+            'vendor_name' => 'Zero Rated Vendor LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'asset_purchase',
+            'grand_total' => 180.00,
+            'vat_rate' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $zeroRated = Expense::where('vendor_name', 'Zero Rated Vendor LLC')->latest('id')->firstOrFail();
+        $this->assertEquals(180.00, (float) $zeroRated->subtotal);
+        $this->assertEquals(0.00, (float) $zeroRated->vat_amount);
+        $this->assertEquals(180.00, (float) $zeroRated->grand_total);
+    }
 }

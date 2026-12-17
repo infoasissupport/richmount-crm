@@ -113,8 +113,9 @@
                                 default => ucfirst($q->status),
                             };
                             // data for the shared preview popup (quotations.partials.preview-modal)
+                            $quoteDisplay = $q->displayNumber();
                             $quotePreview = [
-                                'number' => $q->quote_number,
+                                'number' => $quoteDisplay,
                                 'doc' => route('quotations.document', $q),
                                 'pdf' => route('quotations.pdf', $q),
                                 'output' => $q->output_type ?: 'tax',
@@ -122,10 +123,16 @@
                         @endphp
                         <tr class="quote-row clickable"
                             data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}"
-                            data-quote-number="{{ $q->quote_number }}"
+                            data-quote-number="{{ $quoteDisplay }}"
                             data-quote-href="{{ route('quotations.builder', ['id' => $q->id]) }}">
                             <td class="dt-no" data-label="Sl No">{{ $quotations->firstItem() + $loop->index }}</td>
-                            <td data-label="Quote No">{{ $q->quote_number }}</td>
+                            <td data-label="Quote No">
+                                @if($q->quote_number)
+                                    {{ $q->quote_number }}
+                                @else
+                                    <span class="pill pill-gray" style="font-size: 11px;">Generated on send</span>
+                                @endif
+                            </td>
                             <td class="strong" data-label="Client" title="{{ $client }}">
                                 <span class="cell-who">
                                     <span class="avatar sm av-{{ \App\Support\Avatar::tone($client) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($client) }}</span>
@@ -167,16 +174,16 @@
                             <td class="ta-c" data-label="Action">
                                 <span class="row-actions">
                                     <a class="act view" href="{{ route('quotations.builder', ['id' => $q->id, 'preview' => 1]) }}" title="View Quotation"
-                                       aria-label="View {{ $q->quote_number }}" data-quote-preview='@json($quotePreview)'>
+                                       aria-label="View {{ $quoteDisplay }}" data-quote-preview='@json($quotePreview)'>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     </a>
                                     @if(auth()->user()->can('update', $q) || auth()->user()->can('reopen', $q))
-                                    <a class="act edit" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Edit Quotation" aria-label="Edit {{ $q->quote_number }}"
-                                       data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}" data-quote-number="{{ $q->quote_number }}">
+                                    <a class="act edit" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Edit Quotation" aria-label="Edit {{ $quoteDisplay }}"
+                                       data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}" data-quote-number="{{ $quoteDisplay }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                     </a>
                                     @endif
-                                    <button type="button" class="act" data-row-menu title="More" aria-label="More actions for {{ $q->quote_number }}" aria-haspopup="menu" aria-expanded="false">
+                                    <button type="button" class="act" data-row-menu title="More" aria-label="More actions for {{ $quoteDisplay }}" aria-haspopup="menu" aria-expanded="false">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
                                     </button>
                                     <div class="popover row-menu" role="menu" hidden>
@@ -193,7 +200,7 @@
                                         @if($q->status === 'approved')
                                             @can('quotes.send')
                                             <div class="pop-div"></div>
-                                            <button type="button" class="pop-item" role="menuitem" onclick="closeRowMenu(); openSendModalFor({{ $q->id }}, '{{ $q->quote_number }}', '{{ addslashes($client) }}', '{{ addslashes($qLead?->subject ?? '') }}', '{{ number_format($q->subtotal, 2) }}', '{{ number_format($q->vat_amount, 2) }}', '{{ number_format($q->grand_total, 2) }}', '{{ addslashes($qLead?->email ?? '') }}', '{{ addslashes($qLead?->contact_person ?: ($qLead?->customer_name ?: $client)) }}')">
+                                            <button type="button" class="pop-item" role="menuitem" onclick="closeRowMenu(); openSendModalFor({{ $q->id }}, '{{ $q->quote_number ?? '' }}', '{{ addslashes($client) }}', '{{ addslashes($qLead?->subject ?? '') }}', '{{ number_format($q->subtotal, 2) }}', '{{ number_format($q->vat_amount, 2) }}', '{{ number_format($q->grand_total, 2) }}', '{{ addslashes($qLead?->email ?? '') }}', '{{ addslashes($qLead?->contact_person ?: ($qLead?->customer_name ?: $client)) }}')">
                                                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
                                                 <span>Send to Client</span>
                                             </button>
@@ -207,7 +214,7 @@
                                         @elseif($q->status === 'sent')
                                             @can('quotes.award')
                                             <div class="pop-div"></div>
-                                            <form action="{{ route('quotations.award', $q) }}" method="POST" data-confirm="Quotation {{ $q->quote_number }} will be marked as Awarded." data-confirm-title="Mark as awarded?" data-confirm-ok="Mark Awarded" data-confirm-tone="success" data-confirm-icon="award">
+                                            <form action="{{ route('quotations.award', $q) }}" method="POST" data-confirm="{{ $q->quote_number ? "Quotation {$q->quote_number}" : 'Draft quotation' }} will be marked as Awarded." data-confirm-title="Mark as awarded?" data-confirm-ok="Mark Awarded" data-confirm-tone="success" data-confirm-icon="award">
                                                 @csrf
                                                 <button type="submit" class="pop-item" role="menuitem">
                                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-award"/></svg>
@@ -225,7 +232,7 @@
                                             @else
                                                 @can('projects.create')
                                                 <div class="pop-div"></div>
-                                                <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" data-confirm="A new project will be created from quotation {{ $q->quote_number }}." data-confirm-title="Create project?" data-confirm-ok="Create Project" data-confirm-icon="briefcase">
+                                                <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" data-confirm="A new project will be created from {{ $q->quote_number ? "quotation {$q->quote_number}" : 'this quotation' }}." data-confirm-title="Create project?" data-confirm-ok="Create Project" data-confirm-icon="briefcase">
                                                     @csrf
                                                     <button type="submit" class="pop-item" role="menuitem">
                                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
@@ -343,14 +350,14 @@
     function openSendModalFor(id, quoteNo, customer, project, subtotal, vat, total, email, contact) {
         var form = document.getElementById('listSendForm');
         if (form) form.action = '/quotations/' + id + '/send';
-        document.getElementById('smQuoteNo').textContent = quoteNo;
+        document.getElementById('smQuoteNo').textContent = quoteNo || 'Generated when sent';
         document.getElementById('smCustomer').textContent = customer;
         document.getElementById('smProject').textContent = project;
         document.getElementById('smAmount').textContent = 'AED ' + subtotal;
         document.getElementById('smTax').textContent = 'AED ' + vat;
         document.getElementById('smTotal').textContent = 'AED ' + total;
         document.getElementById('smSendToInput').value = email || '';
-        document.getElementById('smMessageInput').value = 'Dear ' + (contact || customer) + ',\n\nPlease Find Attached Our Quotation ' + quoteNo + ' For ' + project + '.';
+        document.getElementById('smMessageInput').value = 'Dear ' + (contact || customer) + ',\n\nPlease Find Attached Our Quotation' + (quoteNo ? ' ' + quoteNo : '') + ' For ' + project + '.';
         var modal = document.getElementById('listSendModal');
         if (modal) modal.style.display = 'grid';
     }

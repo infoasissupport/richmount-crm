@@ -37,12 +37,14 @@ class QuotationApprovedNotification extends Notification
             ?: ($this->quotation->lead?->company_name ?: 'Client');
         $grandTotal = number_format((float) $this->quotation->grand_total, 2);
 
+        $quoteNumber = $this->quotation->quote_number;
+
         return [
             'type' => 'quote',
             'quotation_id' => $this->quotation->id,
-            'quote_number' => $this->quotation->quote_number,
-            'title' => "Quotation Approved: {$this->quotation->quote_number}",
-            'text' => "Quotation {$this->quotation->quote_number} for {$client} (AED {$grandTotal}) approved by {$this->approver->name}",
+            'quote_number' => $quoteNumber,
+            'title' => $quoteNumber ? "Quotation Approved: {$quoteNumber}" : 'Quotation Approved',
+            'text' => ($quoteNumber ? "Quotation {$quoteNumber}" : 'Draft quotation') . " for {$client} (AED {$grandTotal}) approved by {$this->approver->name}",
             'link' => route('quotations.builder', ['id' => $this->quotation->id], false),
             'approved_by' => $this->approver->name,
             'created_at' => now()->toIso8601String(),

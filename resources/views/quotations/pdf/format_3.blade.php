@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{{ $quote->quote_number }} - Northern Emirates</title>
+    <title>{{ $quote->quote_number ?: 'DRAFT' }} - Northern Emirates</title>
     <style>
         @page { margin: 34px 40px 50px 40px; }
         body { font-family: Arial, sans-serif; font-size: 11px; color: #222; margin: 0; }
@@ -38,7 +38,7 @@
                 <small>{{ $branch->name }}@if($branch->trn_number) &bull; TRN: {{ $branch->trn_number }}@endif</small>
             </td>
             <td class="hdr-right">
-                <span class="hdr-badge">{{ $quote->quote_number }}</span><br>
+                <span class="hdr-badge">{{ $quote->quote_number ?: 'DRAFT' }}</span><br>
                 <small>Date: {{ $quote->quote_date->format('d-m-Y') }}</small>
             </td>
         </tr>

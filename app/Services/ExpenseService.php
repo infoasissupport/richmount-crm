@@ -196,15 +196,7 @@ class ExpenseService
         $expense = DB::transaction(function () use ($data, $author) {
             $vatRate = (float) ($data['vat_rate'] ?? 0.05);
             $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
-
-            if ($lines) {
-                // invoice lines are the source of truth for the totals
-                [$subtotal, $vatAmount, $grandTotal] = $this->sumLineItems($lines);
-            } else {
-                $subtotal = $this->requirePositiveSubtotal($data);
-                $vatAmount = (float) ($data['vat_amount'] ?? round($subtotal * $vatRate, 2));
-                $grandTotal = (float) ($data['grand_total'] ?? ($subtotal + $vatAmount));
-            }
+            [$subtotal, $vatAmount, $grandTotal] = $this->resolveExpenseTotals($data, $vatRate, $lines);
 
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
             $status = $isAccountant && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
@@ -343,6 +335,37 @@ class ExpenseService
         return [$subtotal, $vat, round($subtotal + $vat, 2)];
     }
 
+    /**
+     * Resolve subtotal, VAT amount, and grand total from line items, VAT-inclusive grand total, or pre-VAT subtotal.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array{0: float, 1: float, 2: float}
+     */
+    protected function resolveExpenseTotals(array $data, float $vatRate, array $lines): array
+    {
+        if ($lines) {
+            return $this->sumLineItems($lines);
+        }
+
+        if (isset($data['grand_total']) && (float) $data['grand_total'] > 0 && empty($data['subtotal'])) {
+            $grandTotal = round((float) $data['grand_total'], 2);
+            $subtotal = $vatRate > 0 ? round($grandTotal / (1 + $vatRate), 2) : $grandTotal;
+            $vatAmount = round($grandTotal - $subtotal, 2);
+
+            return [$subtotal, $vatAmount, $grandTotal];
+        }
+
+        $subtotal = $this->requirePositiveSubtotal($data);
+        $vatAmount = isset($data['vat_amount']) ? (float) $data['vat_amount'] : round($subtotal * $vatRate, 2);
+        $grandTotal = isset($data['grand_total']) ? (float) $data['grand_total'] : round($subtotal + $vatAmount, 2);
+
+        return [$subtotal, $vatAmount, $grandTotal];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
     protected function requirePositiveSubtotal(array $data): float
     {
         $subtotal = (float) ($data['subtotal'] ?? 0);
@@ -355,7 +378,7 @@ class ExpenseService
 
     /**
      * Update a pending or rejected expense (resubmitting rejected ones back to pending).
-     * Totals are recalculated from the new subtotal.
+     * Totals are recalculated from the new amount or line items.
      */
     public function updateExpense(Expense $expense, array $data, User $editor): Expense
     {
@@ -364,14 +387,7 @@ class ExpenseService
         $expense = DB::transaction(function () use ($expense, $data, $editor, $wasRejected) {
             $vatRate = (float) ($data['vat_rate'] ?? $expense->vat_rate ?? 0.05);
             $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
-
-            if ($lines) {
-                [$subtotal, $vatAmount, $grandTotal] = $this->sumLineItems($lines);
-            } else {
-                $subtotal = $this->requirePositiveSubtotal($data);
-                $vatAmount = round($subtotal * $vatRate, 2);
-                $grandTotal = $subtotal + $vatAmount;
-            }
+            [$subtotal, $vatAmount, $grandTotal] = $this->resolveExpenseTotals($data, $vatRate, $lines);
             $type = $data['type'] ?? $expense->type;
 
             $expense->update([

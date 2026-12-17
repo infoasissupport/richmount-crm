@@ -43,7 +43,7 @@ class QuotationService
             }
 
             $quote = Quotation::create([
-                'quote_number' => Quotation::nextQuoteNumber(),
+                'quote_number' => null,
                 'lead_id' => $lead->id,
                 'branch_id' => $lead->branch_id,
                 'prepared_by_id' => $author->id,
@@ -84,17 +84,17 @@ class QuotationService
                 'quotation_id' => $quote->id,
                 'user_id' => $author->id,
                 'action' => 'created',
-                'text' => "Quotation {$quote->quote_number} created as draft",
+                'text' => 'Draft quotation created',
             ]);
 
             $lead->activities()->create([
                 'user_id' => $author->id,
                 'kind' => 'quote',
-                'text' => "Quotation {$quote->quote_number} created as draft by {$author->name}",
+                'text' => "Draft quotation created by {$author->name}",
                 'metadata' => ['quotation_id' => $quote->id],
             ]);
 
-            AuditService::log('created', $quote, "Created quotation draft {$quote->quote_number}");
+            AuditService::log('created', $quote, "Created draft quotation for {$lead->company_name}");
 
             return $quote;
         });
@@ -106,6 +106,9 @@ class QuotationService
     public function autosaveDraft(Quotation $quotation, array $data, ?User $editor = null): Quotation
     {
         return DB::transaction(function () use ($quotation, $data, $editor) {
+            $beforeSnapshot = $editor ? $this->quotationEditSnapshot($quotation) : null;
+            $beforeGrandTotal = (float) $quotation->grand_total;
+
             $headerFields = [];
             foreach (self::HEADER_FIELDS as $field) {
                 if (array_key_exists($field, $data)) {
@@ -133,6 +136,13 @@ class QuotationService
 
             $quotation->recalculateTotals();
             $this->syncAttachments($quotation, $data);
+
+            if ($editor && $beforeSnapshot !== null) {
+                $quotation->unsetRelation('lineItems');
+                $quotation->unsetRelation('attachments');
+                $afterSnapshot = $this->quotationEditSnapshot($quotation->fresh(['lineItems', 'attachments']));
+                $this->recordEditHistoryIfChanged($quotation, $editor, $beforeSnapshot, $afterSnapshot, $beforeGrandTotal);
+            }
 
             return $quotation;
         });
@@ -330,7 +340,7 @@ class QuotationService
                 $clone->branch_id = $targetLead->branch_id;
             }
 
-            $clone->quote_number = Quotation::nextQuoteNumber();
+            $clone->quote_number = null;
             $clone->prepared_by_id = $author->id;
             $clone->status = 'draft';
             $clone->quote_date = now()->toDateString();
@@ -344,21 +354,23 @@ class QuotationService
 
             $clone->recalculateTotals();
 
+            $sourceLabel = $this->quoteLabel($source);
+
             QuotationHistory::create([
                 'quotation_id' => $clone->id,
                 'user_id' => $author->id,
                 'action' => 'cloned',
-                'text' => "Cloned from quotation {$source->quote_number}",
+                'text' => "Cloned from {$sourceLabel}",
             ]);
 
             $this->recordLeadActivity(
                 $clone,
                 $author,
                 'quote',
-                "Quotation {$clone->quote_number} cloned from {$source->quote_number} by {$author->name}"
+                "Draft quotation cloned from {$sourceLabel} by {$author->name}"
             );
 
-            AuditService::log('cloned', $clone, "Cloned quotation {$clone->quote_number} from {$source->quote_number}");
+            AuditService::log('cloned', $clone, "Cloned draft quotation from {$sourceLabel}");
 
             return $clone;
         });
@@ -384,14 +396,16 @@ class QuotationService
             'text' => 'Quotation submitted for approval',
         ]);
 
+        $label = $this->quoteLabel($quotation);
+
         $this->recordLeadActivity(
             $quotation,
             $author,
             'status',
-            "Quotation {$quotation->quote_number} submitted for approval by {$author->name}"
+            "{$label} submitted for approval by {$author->name}"
         );
 
-        AuditService::log('submitted', $quotation, "Submitted quotation {$quotation->quote_number} for approval");
+        AuditService::log('submitted', $quotation, "Submitted {$label} for approval");
 
         $this->notifyApproversOnSubmission($quotation, $author);
 
@@ -460,14 +474,16 @@ class QuotationService
             'text' => "Quotation approved by {$approver->name}",
         ]);
 
+        $label = $this->quoteLabel($quotation);
+
         $this->recordLeadActivity(
             $quotation,
             $approver,
             'status',
-            "Quotation {$quotation->quote_number} approved by {$approver->name}"
+            "{$label} approved by {$approver->name}"
         );
 
-        AuditService::log('approved', $quotation, "Approved quotation {$quotation->quote_number}");
+        AuditService::log('approved', $quotation, "Approved {$label}");
 
         $quotation->loadMissing(['lead.assignedEngineer', 'preparedBy']);
         $recipients = collect([
@@ -499,11 +515,13 @@ class QuotationService
             'status' => 'Revision Req.',
         ]);
 
+        $label = $this->quoteLabel($quotation);
+
         $this->recordLeadActivity(
             $quotation,
             $approver,
             'status',
-            "Quotation {$quotation->quote_number} rejected: {$reason}"
+            "{$label} rejected: {$reason}"
         );
 
         QuotationHistory::create([
@@ -513,7 +531,7 @@ class QuotationService
             'text' => "Quotation rejected: {$reason}",
         ]);
 
-        AuditService::log('rejected', $quotation, "Rejected quotation {$quotation->quote_number} - {$reason}");
+        AuditService::log('rejected', $quotation, "Rejected {$label} - {$reason}");
 
         $quotation->loadMissing(['lead.assignedEngineer', 'preparedBy']);
         $recipients = collect([
@@ -538,7 +556,12 @@ class QuotationService
     public function sendToCustomer(Quotation $quotation, User $sender, array $options = []): Quotation
     {
         return DB::transaction(function () use ($quotation, $sender, $options) {
+            if (empty($quotation->quote_number)) {
+                $quotation->quote_number = Quotation::nextQuoteNumber();
+            }
+
             $quotation->update([
+                'quote_number' => $quotation->quote_number,
                 'status' => 'sent',
             ]);
 
@@ -740,13 +763,18 @@ class QuotationService
                 'status',
                 $wasSent
                     ? $actionText
-                    : "Quotation {$target->quote_number} moved to draft for editing: {$reason}"
+                    : "{$this->quoteLabel($target)} moved to draft for editing: {$reason}"
             );
 
             AuditService::log('reopened', $target, $actionText);
 
             return $target;
         });
+    }
+
+    protected function quoteLabel(Quotation $quotation): string
+    {
+        return $quotation->quote_number ? "Quotation {$quotation->quote_number}" : 'Draft quotation';
     }
 
     protected function recordLeadActivity(Quotation $quotation, ?User $actor, string $kind, string $text): void
@@ -757,5 +785,147 @@ class QuotationService
             'text' => $text,
             'metadata' => ['quotation_id' => $quotation->id],
         ]);
+    }
+
+    /**
+     * Normalized state of a quotation for detecting whether a save/autosave actually changed anything.
+     *
+     * @return array<string, mixed>
+     */
+    protected function quotationEditSnapshot(Quotation $quotation): array
+    {
+        $quotation->loadMissing(['lineItems', 'attachments']);
+
+        return [
+            'details' => [
+                'quote_date' => $quotation->quote_date?->format('Y-m-d'),
+                'validity_days' => (int) $quotation->validity_days,
+                'output_type' => (string) $quotation->output_type,
+                'client_company' => (string) ($quotation->client_company ?? ''),
+                'client_address' => (string) ($quotation->client_address ?? ''),
+                'pr_number' => (string) ($quotation->pr_number ?? ''),
+                'site_visited_by' => (string) ($quotation->site_visited_by ?? ''),
+                'project_title' => (string) ($quotation->project_title ?? ''),
+                'poc_name' => (string) ($quotation->poc_name ?? ''),
+                'poc_position' => (string) ($quotation->poc_position ?? ''),
+                'poc_phone' => (string) ($quotation->poc_phone ?? ''),
+            ],
+            'pricing' => [
+                'discount_type' => (string) $quotation->discount_type,
+                'discount_value' => number_format((float) $quotation->discount_value, 2, '.', ''),
+                'vat_rate' => number_format((float) $quotation->vat_rate, 4, '.', ''),
+            ],
+            'clauses' => [
+                'technical_description' => (string) ($quotation->technical_description ?? ''),
+                'terms_conditions' => (string) ($quotation->terms_conditions ?? ''),
+                'payment_terms' => (string) ($quotation->payment_terms ?? ''),
+                'internal_notes' => (string) ($quotation->internal_notes ?? ''),
+            ],
+            'items' => $quotation->lineItems->sortBy('sort_order')->values()->map(fn ($item) => [
+                'type' => (string) $item->type,
+                'pricing' => (string) ($item->pricing ?? 'priced'),
+                'hide_pricing' => (bool) $item->hide_pricing,
+                'description' => (string) $item->description,
+                'quantity' => number_format((float) $item->quantity, 4, '.', ''),
+                'unit' => (string) ($item->unit ?? ''),
+                'unit_price' => number_format((float) $item->unit_price, 2, '.', ''),
+                'manual_amount' => (bool) $item->manual_amount,
+                'total_amount' => number_format((float) $item->total_amount, 2, '.', ''),
+                'photos' => array_values($item->photos ?? []),
+                'photo_captions' => array_values($item->photo_captions ?? []),
+            ])->all(),
+            'attachments' => $quotation->attachments->pluck('file_path')->sort()->values()->all(),
+        ];
+    }
+
+    /**
+     * Record a QuotationHistory (and LeadActivity) entry when an editor changes a quotation.
+     * Collapses consecutive autosaves by the same user within 60 seconds so the history stays concise.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     */
+    protected function recordEditHistoryIfChanged(
+        Quotation $quotation,
+        User $editor,
+        array $before,
+        array $after,
+        float $beforeGrandTotal
+    ): void {
+        $changedParts = array_values(array_filter([
+            $before['items'] !== $after['items'] ? 'line items' : null,
+            $before['pricing'] !== $after['pricing'] ? 'discount / VAT' : null,
+            $before['details'] !== $after['details'] ? 'client & project details' : null,
+            $before['clauses'] !== $after['clauses'] ? 'scope / terms / notes' : null,
+            $before['attachments'] !== $after['attachments'] ? 'attachments' : null,
+        ]));
+
+        if ($changedParts === []) {
+            return;
+        }
+
+        $latestHistory = $quotation->histories()->latest()->latest('id')->first();
+        $isBurstAutosave = $latestHistory
+            && $latestHistory->action === 'edited'
+            && (int) $latestHistory->user_id === (int) $editor->id
+            && $latestHistory->created_at?->gt(now()->subMinute());
+
+        $baseTotal = $isBurstAutosave && is_array($latestHistory->metadata) && isset($latestHistory->metadata['before_total'])
+            ? (float) $latestHistory->metadata['before_total']
+            : $beforeGrandTotal;
+
+        $beforeTotalFmt = number_format($baseTotal, 2);
+        $afterTotalFmt = number_format((float) $quotation->grand_total, 2);
+        $totalNote = $beforeTotalFmt !== $afterTotalFmt ? " (Total AED {$beforeTotalFmt} → AED {$afterTotalFmt})" : '';
+
+        if ($isBurstAutosave && is_array($latestHistory->metadata) && is_array($latestHistory->metadata['parts'] ?? null)) {
+            $changedParts = array_values(array_unique(array_merge($latestHistory->metadata['parts'], $changedParts)));
+        }
+
+        $partsText = implode(', ', $changedParts);
+        $historyText = Str::limit("Quotation edited by {$editor->name} ({$editor->role_label}) — updated {$partsText}{$totalNote}", 250);
+        $leadText = Str::limit("{$this->quoteLabel($quotation)} edited by {$editor->name} ({$editor->role_label}) — updated {$partsText}{$totalNote}", 250);
+
+        if ($isBurstAutosave) {
+            $leadActivityId = is_array($latestHistory->metadata) ? ($latestHistory->metadata['lead_activity_id'] ?? null) : null;
+
+            $latestHistory->update([
+                'text' => $historyText,
+                'metadata' => array_filter([
+                    'before_total' => $baseTotal,
+                    'parts' => $changedParts,
+                    'lead_activity_id' => $leadActivityId,
+                ], fn ($v) => $v !== null),
+            ]);
+
+            if ($leadActivityId) {
+                $quotation->lead?->activities()
+                    ->whereKey($leadActivityId)
+                    ->update(['text' => $leadText]);
+            }
+
+            return;
+        }
+
+        $leadActivity = $quotation->lead?->activities()->create([
+            'user_id' => $editor->id,
+            'kind' => 'quote',
+            'text' => $leadText,
+            'metadata' => ['quotation_id' => $quotation->id],
+        ]);
+
+        QuotationHistory::create([
+            'quotation_id' => $quotation->id,
+            'user_id' => $editor->id,
+            'action' => 'edited',
+            'text' => $historyText,
+            'metadata' => array_filter([
+                'before_total' => $baseTotal,
+                'parts' => $changedParts,
+                'lead_activity_id' => $leadActivity?->id,
+            ], fn ($v) => $v !== null),
+        ]);
+
+        AuditService::log('updated', $quotation, "Edited quotation {$quotation->quote_number}: {$partsText}{$totalNote}");
     }
 }

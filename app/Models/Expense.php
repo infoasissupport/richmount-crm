@@ -206,6 +206,8 @@ class Expense extends Model
             'vendor_trn' => $this->vendor_trn,
             'vendor_address' => $this->vendor_address,
             'subtotal' => $this->subtotal,
+            'vat_amount' => $this->vat_amount,
+            'grand_total' => $this->grand_total,
             'vat_rate' => (float) ($this->vat_rate ?? 0.05),
             'date' => $this->date->format('Y-m-d'),
             'bill_number' => $this->bill_number,

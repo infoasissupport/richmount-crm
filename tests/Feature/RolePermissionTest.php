@@ -72,4 +72,25 @@ class RolePermissionTest extends TestCase
             ->assertSee('data-perm-role="engineer"', false)
             ->assertDontSee('data-perm-role="super_admin"', false);
     }
+
+    public function test_clear_dummy_data_command_wipes_business_tables_and_preserves_users_roles_and_permissions(): void
+    {
+        $userCount = User::count();
+        $roleCount = Role::count();
+        $branchCount = \App\Models\Branch::count();
+        User::query()->update(['cash_balance' => 250]);
+
+        $this->artisan('app:clear-dummy-data')->assertSuccessful();
+
+        $this->assertSame($userCount, User::count());
+        $this->assertSame($roleCount, Role::count());
+        $this->assertSame($branchCount, \App\Models\Branch::count());
+        $this->assertSame(0, \App\Models\Lead::count());
+        $this->assertSame(0, \App\Models\Quotation::count());
+        $this->assertSame(0, \App\Models\Project::count());
+        $this->assertSame(0, \App\Models\Expense::count());
+        $this->assertSame(0, \App\Models\Transfer::count());
+        $this->assertSame(0.0, (float) User::firstOrFail()->cash_balance);
+        $this->assertTrue(User::where('role_name', 'super_admin')->firstOrFail()->hasRole('super_admin'));
+    }
 }

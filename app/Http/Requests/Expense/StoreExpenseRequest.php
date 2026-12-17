@@ -53,7 +53,8 @@ class StoreExpenseRequest extends FormRequest
             'date' => ['nullable', 'date'],
             'type' => ['required', 'in:cash,card'],
             'company_card_id' => ['exclude_unless:type,card', 'required', Rule::exists('company_cards', 'id')->where('is_active', true)],
-            'subtotal' => ['required_without:items', 'nullable', 'numeric', 'min:0.01'],
+            'subtotal' => ['required_without_all:items,grand_total', 'nullable', 'numeric', 'min:0.01'],
+            'grand_total' => ['required_without_all:items,subtotal', 'nullable', 'numeric', 'min:0.01'],
             // invoice lines; gross / VAT / amount are calculated server-side
             'items' => ['nullable', 'array', 'max:100'],
             'items.*.description' => ['required_with:items.*.rate', 'nullable', 'string', 'max:255'],

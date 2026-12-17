@@ -111,7 +111,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{{ $quote->quote_number }} - Quotation</title>
+    <title>{{ $quote->quote_number ?: 'DRAFT' }} - Quotation</title>
     <style>
         /* the bottom margin leaves room for the address band when the last page is full (App\Services\PdfService) */
         @page { margin: 26px 44px 20px 44px; }
@@ -193,7 +193,7 @@
         </tr>
         <tr>
             <td class="lbl">Address:</td><td>{{ $quote->client_address ?: '—' }}</td>
-            <td class="lbl-r">Quote Number:</td><td>{{ $quote->quote_number }}</td>
+            <td class="lbl-r">Quote Number:</td><td>{{ $quote->quote_number ?: 'DRAFT' }}</td>
         </tr>
         <tr>
             <td class="lbl">PR Number:</td><td>{{ $quote->pr_number ?: 'N/A' }}</td>

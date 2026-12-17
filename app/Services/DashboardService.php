@@ -317,7 +317,7 @@ class DashboardService
      */
     public function getQuotationKpis(User $user, string $period = 'all'): array
     {
-        $quoteQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
+        $quoteQuery = Quotation::accessibleBy($user);
 
         if ($user->isAccountant()) {
             $dates = fn ($a, $b) => $this->dateBounds($a, $b);
@@ -348,7 +348,7 @@ class DashboardService
      */
     protected function quotationStageKpis(User $user, string $period): array
     {
-        $quoteQuery = Quotation::accessibleBy($user)->withoutEngineerDraftsFor($user);
+        $quoteQuery = Quotation::accessibleBy($user);
         $dates = fn ($a, $b) => $this->dateBounds($a, $b);
 
         return [
@@ -464,7 +464,7 @@ class DashboardService
     {
         $query = Lead::accessibleBy($user)
             ->with(['assignedEngineer', 'createdBy', 'branch', 'latestQuotation', 'projects'])
-            ->withExists(['quotations as has_sent_quotation' => fn ($q) => $q->whereIn('status', ['sent', 'awarded'])]);
+            ->withExists('quotations as has_existing_quotation');
 
         $query->search($filters['search'] ?? null);
 

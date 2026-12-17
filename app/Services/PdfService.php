@@ -23,7 +23,8 @@ class PdfService
         $outputMode = $outputType ?? $quotation->output_type ?? 'tax';
 
         $pdf = $this->quotationPdf($quotation, $outputMode);
-        $fileName = "Quotation_{$quotation->quote_number}_{$outputMode}.pdf";
+        $quoteRef = $quotation->quote_number ?: 'DRAFT';
+        $fileName = "Quotation_{$quoteRef}_{$outputMode}.pdf";
 
         return $inline ? $pdf->stream($fileName) : $pdf->download($fileName);
     }

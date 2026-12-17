@@ -30,25 +30,21 @@
         <div class="kpi static" style="--kpi-c: var(--amber); --kpi-soft: var(--amber-soft);">
             <span class="kpi-value">{{ $kpis['awaiting_activation'] }}</span>
             <span class="kpi-label">Awaiting Activation</span>
-            <span class="kpi-note">Won quotes waiting for project / PO</span>
         </div>
 
         <div class="kpi static" style="--kpi-c: var(--blue); --kpi-soft: var(--blue-soft);">
             <span class="kpi-value">{{ $kpis['active_projects'] }}</span>
             <span class="kpi-label">Active Projects</span>
-            <span class="kpi-note">Open and in progress</span>
         </div>
 
         <div class="kpi static" style="--kpi-c: var(--green); --kpi-soft: var(--green-soft);">
             <span class="kpi-value">{{ $kpis['completed_projects'] }}</span>
             <span class="kpi-label">Completed Projects</span>
-            <span class="kpi-note">Work completed and closed</span>
         </div>
 
         <div class="kpi static" style="--kpi-c: var(--primary); --kpi-soft: var(--primary-soft);">
             <span class="kpi-value">AED {{ number_format($kpis['total_invoiced'], 0) }}</span>
             <span class="kpi-label">Total Invoiced</span>
-            <span class="kpi-note">Across all projects</span>
         </div>
     </section>
 
@@ -91,7 +87,7 @@
             <table @class(['table', 'hide-value' => ! $showProjectValues]) id="projectList">
                 <thead>
                     <tr>
-                        <th>#</th>
+                        <th class="dt-no">Sl No</th>
                         <th>Project Number</th>
                         <th>Project Name / Subject</th>
                         <th>Client</th>
@@ -100,13 +96,13 @@
                         @if($showClientPo)<th>Client PO</th>@endif
                         @if($showProjectValues)<th class="num">Contract Value (AED)</th>@endif
                         <th>Status</th>
-                        @if($canOpenProjects)<th class="ta-c">Action</th>@endif
+                        @if($canOpenProjects)<th class="ta-r">Action</th>@endif
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($projects as $idx => $p)
                         <tr @can('update', $p) class="row-edit-trigger" style="cursor: pointer;" title="Click to edit project" @endcan>
-                            <td class="pj-idx">{{ $projects->firstItem() + $idx }}</td>
+                            <td class="dt-no pj-idx" data-label="Sl No">{{ $projects->firstItem() + $idx }}</td>
                             <td class="strong pj-no">
                                 @if($canOpenProjects)
                                     <a href="{{ route('projects.show', $p) }}" class="pj-link">
@@ -116,12 +112,35 @@
                                     {{ $p->project_number }}
                                 @endif
                             </td>
-                            <td class="pj-name">
-                                <strong>{{ $p->name }}</strong>
+                            <td class="pj-name" title="{{ $p->name }}">
+                                <span class="cell-text">
+                                    <strong>{{ $p->name }}</strong>
+                                    @if($p->lead)<small>{{ $p->lead->departmentLabel() }}</small>@endif
+                                </span>
                             </td>
-                            <td class="pj-client" data-label="Client">{{ $p->client_name }}</td>
+                            <td class="strong pj-client" data-label="Client" title="{{ $p->client_name }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($p->client_name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($p->client_name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $p->client_name }}
+                                        @if($p->lead?->contact_person)<small>Attn: {{ $p->lead->contact_person }}</small>@endif
+                                    </span>
+                                </span>
+                            </td>
                             <td class="pj-branch"><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
-                            <td class="pj-eng" data-label="Engineer">{{ $p->assignedEngineer?->name ?? 'Unassigned' }}</td>
+                            <td class="pj-eng" data-label="Engineer">
+                                @if($p->assignedEngineer)
+                                    <span class="cell-who">
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($p->assignedEngineer->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($p->assignedEngineer->name) }}</span>
+                                        <span class="cell-text">
+                                            {{ $p->assignedEngineer->name }}
+                                            <small>Project Engineer</small>
+                                        </span>
+                                    </span>
+                                @else
+                                    <span style="color: var(--muted); font-size: 11px;">Unassigned</span>
+                                @endif
+                            </td>
                             @if($showClientPo)
                             <td class="pj-po">
                                 @if($p->client_po_number)
@@ -138,14 +157,14 @@
                                 </span>
                             </td>
                             @if($canOpenProjects)
-                            <td class="ta-c pj-act">
+                            <td class="ta-r pj-act">
                                 <span class="row-actions">
                                     <a class="act view" href="{{ route('projects.show', $p) }}" title="View Project" aria-label="View project {{ $p->project_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     </a>
                                     @can('projects.open')
                                     @if(!$p->client_po_number && $p->status !== 'closed')
-                                    <button class="act" type="button" title="Add Client PO" aria-label="Add Client PO for {{ $p->project_number }}" onclick="openRecordPoModal({{ json_encode($p) }})">
+                                    <button class="act add-po" type="button" title="Add Client PO" aria-label="Add Client PO for {{ $p->project_number }}" onclick="openRecordPoModal({{ json_encode($p) }})">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-plus"/></svg>
                                     </button>
                                     @endif
@@ -182,21 +201,57 @@
             </table>
         </div>
 
-        @if($projects->total() > 0)
-            {{ $projects->withQueryString()->links() }}
-        @endif
+        {{ $projects->withQueryString()->links() }}
     </section>
 
     {{-- Activation Table: Awaiting Project / PO --}}
     @unless(auth()->user()->isAccountant())
     <section class="card" id="activationTable">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>Awaiting Project / PO</h2>
+
+            <div class="head-actions">
+                <form method="GET" action="{{ route('projects.index') }}#activationTable" class="recent-filters">
+                    {{-- keep the All Projects table's own filters when this one changes --}}
+                    @foreach(['search', 'tab', 'branch_id', 'page'] as $keptParam)
+                        @if(request()->filled($keptParam))
+                            <input type="hidden" name="{{ $keptParam }}" value="{{ request($keptParam) }}">
+                        @endif
+                    @endforeach
+
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="await_search" placeholder="Search quote, client..." value="{{ $awaitSearch }}" aria-label="Search awaiting projects" onchange="this.form.submit()">
+                    </label>
+
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="await_stage" aria-label="Filter by stage" onchange="this.form.submit()">
+                            <option value="all" @selected($awaitStage === 'all')>All Stages</option>
+                            <option value="awarded" @selected($awaitStage === 'awarded')>Awarded</option>
+                            <option value="popending" @selected($awaitStage === 'popending')>PO Pending</option>
+                        </select>
+                    </span>
+
+                    @if($branches->count() > 1)
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
+                        <select name="await_branch" aria-label="Filter by branch" onchange="this.form.submit()">
+                            <option value="">All Branches</option>
+                            @foreach($branches as $branch)
+                                <option value="{{ $branch->id }}" @selected($awaitBranch === $branch->id)>{{ $branch->short_name }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                    @endif
+                </form>
+            </div>
         </header>
         <div class="table-wrap page">
             <table @class(['table', 'hide-value' => ! $showProjectValues]) id="awaitList">
                 <thead>
                     <tr>
+                        <th class="dt-no">Sl No</th>
                         <th>Stage</th>
                         <th>Quote / Project</th>
                         <th>Client</th>
@@ -204,28 +259,47 @@
                         <th>Branch</th>
                         @if($showProjectValues)<th class="num">Value (AED)</th>@endif
                         <th>Since</th>
-                        <th class="ta-c">Action</th>
+                        <th class="ta-r">Action</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @php $hasAwaiting = false; @endphp
+                    @php
+                        $hasAwaiting = false;
+                        $awaitRowNo = $awaitingPager?->firstItem() ?? 1;
+                    @endphp
 
                     {{-- Uninitiated Awarded Quotations --}}
                     @foreach($awardedWithoutProject as $q)
                         @php $hasAwaiting = true; @endphp
                         <tr>
+                            <td class="dt-no aw-idx" data-label="Sl No">{{ $awaitRowNo++ }}</td>
                             <td class="aw-stage"><span class="pill pill-primary"><i></i>Awarded</span></td>
                             <td class="strong aw-ref">
                                 <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" class="pj-link">
                                     {{ $q->quote_number }}
                                 </a>
                             </td>
-                            <td class="aw-client"><strong>{{ $q->lead?->company_name ?? 'Client' }}</strong></td>
-                            <td class="aw-subject">{{ $q->lead?->subject ?? 'Contract Award' }}</td>
+                            <td class="strong aw-client" data-label="Client" title="{{ $q->lead?->company_name ?? 'Client' }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($q->lead?->company_name ?? 'Client') }}" aria-hidden="true">{{ \App\Support\Avatar::initials($q->lead?->company_name ?? 'Client') }}</span>
+                                    <span class="cell-text">
+                                        {{ $q->lead?->company_name ?? 'Client' }}
+                                        @if($q->lead?->contact_person)<small>Attn: {{ $q->lead->contact_person }}</small>@endif
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="aw-subject" data-label="Subject" title="{{ $q->lead?->subject ?? 'Contract Award' }}">
+                                <span class="cell-text">
+                                    {{ $q->lead?->subject ?? 'Contract Award' }}
+                                    @if($q->lead)<small>{{ $q->lead->departmentLabel() }}</small>@endif
+                                </span>
+                            </td>
                             <td class="aw-branch"><span class="pill pill-gray">{{ $q->branch->short_name }}</span></td>
                             @if($showProjectValues)<td class="num aw-val"><b>{{ number_format($q->grand_total, 2) }}</b></td>@endif
-                            <td class="aw-since">{{ $q->award_date ? \Carbon\Carbon::parse($q->award_date)->format('d M Y') : $q->updated_at->format('d M Y') }}</td>
-                            <td class="ta-c aw-act">
+                            <td class="aw-since" data-label="Since">
+                                <span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $q->award_date ? \Carbon\Carbon::parse($q->award_date)->format('d M Y') : $q->updated_at->format('d M Y') }}</span>
+                            </td>
+                            <td class="ta-r aw-act">
                                 @can('projects.create')
                                 <form action="{{ route('projects.create-from-quote', $q) }}" method="POST" style="display:inline;">
                                     @csrf
@@ -245,21 +319,37 @@
                     @foreach($projectsAwaitingPo as $p)
                         @php $hasAwaiting = true; @endphp
                         <tr>
+                            <td class="dt-no aw-idx" data-label="Sl No">{{ $awaitRowNo++ }}</td>
                             <td class="aw-stage"><span class="pill pill-amber"><i></i>PO Pending</span></td>
                             <td class="strong aw-ref">
                                 <a href="{{ route('projects.show', $p) }}" class="pj-link">
                                     {{ $p->project_number }}
                                 </a>
                             </td>
-                            <td class="aw-client"><strong>{{ $p->client_name }}</strong></td>
-                            <td class="aw-subject">{{ $p->name }}</td>
+                            <td class="strong aw-client" data-label="Client" title="{{ $p->client_name }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($p->client_name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($p->client_name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $p->client_name }}
+                                        @if($p->lead?->contact_person)<small>Attn: {{ $p->lead->contact_person }}</small>@endif
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="aw-subject" data-label="Subject" title="{{ $p->name }}">
+                                <span class="cell-text">
+                                    {{ $p->name }}
+                                    @if($p->lead)<small>{{ $p->lead->departmentLabel() }}</small>@endif
+                                </span>
+                            </td>
                             <td class="aw-branch"><span class="pill pill-gray">{{ $p->branch->short_name }}</span></td>
                             @if($showProjectValues)<td class="num aw-val"><b>{{ number_format($p->contract_value, 2) }}</b></td>@endif
-                            <td class="aw-since">{{ $p->created_at->format('d M Y') }}</td>
-                            <td class="ta-c aw-act">
+                            <td class="aw-since" data-label="Since">
+                                <span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $p->created_at->format('d M Y') }}</span>
+                            </td>
+                            <td class="ta-r aw-act">
                                 <span class="row-actions">
                                     <span class="project-action-menu">
-                                        <button class="act" type="button" title="Project actions" aria-label="Project actions for {{ $p->project_number }}" aria-haspopup="menu" aria-expanded="false" onclick="toggleProjectActionMenu(event, this)">
+                                        <button class="act more" type="button" title="Project actions" aria-label="Project actions for {{ $p->project_number }}" aria-haspopup="menu" aria-expanded="false" onclick="toggleProjectActionMenu(event, this)">
                                             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
                                         </button>
                                         <div class="popover row-menu" role="menu" hidden>
@@ -302,8 +392,12 @@
 
                     @if(!$hasAwaiting)
                         <tr>
-                            <td colspan="{{ $showProjectValues ? 8 : 7 }}" class="empty">
-                                Nothing is waiting &mdash; every awarded quotation has an open project.
+                            <td colspan="{{ $showProjectValues ? 9 : 8 }}" class="empty">
+                                @if($awaitSearch !== '' || $awaitStage !== 'all' || $awaitBranch)
+                                    Nothing matches these filters.
+                                @else
+                                    Nothing is waiting &mdash; every awarded quotation has an open project.
+                                @endif
                             </td>
                         </tr>
                     @endif
@@ -311,7 +405,8 @@
             </table>
         </div>
 
-        {{ $projectsAwaitingPo->withQueryString()->links() }}
+        {{-- one pager for awarded quotations and PO Pending projects together --}}
+        {{ $awaitingPager->withQueryString()->fragment('activationTable')->links() }}
     </section>
     @endunless
 </div>

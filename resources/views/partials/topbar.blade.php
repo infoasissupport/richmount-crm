@@ -110,15 +110,21 @@
             </button>
 
             <div class="popover tb-pop notif-pop" id="notifMenuPop" style="display: none;">
-                <div class="notif-head" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line, #e2e8f0); background: var(--bg, #f8fafc);">
-                    <strong style="font-size: 13.5px; font-weight: 700; color: var(--text, #1e293b);">Notifications</strong>
-                    <form id="notifReadAllForm" action="{{ route('notifications.readAll') }}" method="POST" style="margin: 0;" @if($unreadNotifCount === 0) hidden @endif>
+                <div class="notif-head">
+                    <div class="notif-head-title">
+                        <strong>Notifications</strong>
+                        <span class="notif-new" id="notifNewPill" @if($unreadNotifCount === 0) hidden @endif>{{ $unreadNotifCount }} new</span>
+                    </div>
+                    <form id="notifReadAllForm" action="{{ route('notifications.readAll') }}" method="POST" @if($unreadNotifCount === 0) hidden @endif>
                         @csrf
-                        <button type="submit" class="link-btn" style="background: none; border: none; color: var(--primary, #941C3C); font-size: 12px; font-weight: 600; cursor: pointer; padding: 0;">Mark all as read</button>
+                        <button type="submit" class="notif-readall">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                            Mark all as read
+                        </button>
                     </form>
                 </div>
 
-                <div class="notif-list" id="notifList" style="max-height: 380px; overflow-y: auto;">
+                <div class="notif-list" id="notifList">
                     @forelse($recentNotifications as $n)
                         @php
                             $nData = $n->data;
@@ -131,23 +137,27 @@
                                 default => 'bell',
                             };
                         @endphp
-                        <form action="{{ route('notifications.read', $n->id) }}" method="POST" style="margin: 0; display: block;">
+                        {{-- same markup as renderNotifList() below, which redraws the list when it changes --}}
+                        <form class="notif-form" action="{{ route('notifications.read', $n->id) }}" method="POST">
                             @csrf
-                            <button type="submit" class="notif n-{{ $nData['type'] ?? 'lead' }} {{ $isUnread ? 'unread' : '' }}" style="width: 100%; border: none; background: {{ $isUnread ? 'rgba(148, 28, 60, 0.04)' : 'transparent' }}; border-bottom: 1px solid var(--line, #f1f5f9); display: flex; gap: 10px; padding: 10px 12px; text-align: left; cursor: pointer; transition: background 0.15s; position: relative;">
-                                <span class="n-ic" style="width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: rgba(148, 28, 60, 0.1); color: var(--primary, #941C3C); flex-shrink: 0; margin-top: 2px;">
-                                    <svg class="ic" style="width: 16px; height: 16px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $icName }}"/></svg>
+                            <button type="submit" class="notif n-{{ $nData['type'] ?? 'lead' }} {{ $isUnread ? 'unread' : '' }}">
+                                <span class="n-ic">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $icName }}"/></svg>
                                 </span>
-                                <span style="flex: 1; overflow: hidden;">
-                                    <strong style="display: block; font-size: 12.5px; font-weight: 600; color: var(--text, #1e293b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $nData['title'] ?? 'Notification' }}</strong>
-                                    <p style="font-size: 11.5px; color: var(--muted, #64748b); margin: 2px 0 0; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">{{ $nData['text'] ?? '' }}</p>
-                                    <small style="display: block; font-size: 10.5px; color: var(--muted, #94a3b8); margin-top: 4px;">{{ $n->created_at->diffForHumans() }}</small>
+                                <span class="n-body">
+                                    <span class="n-top">
+                                        <strong class="n-title">{{ $nData['title'] ?? 'Notification' }}</strong>
+                                        <small class="n-time">{{ $n->created_at->diffForHumans() }}</small>
+                                    </span>
+                                    <span class="n-text">{{ $nData['text'] ?? '' }}</span>
                                 </span>
                             </button>
                         </form>
                     @empty
-                        <div style="padding: 24px; text-align: center; color: var(--muted, #94a3b8); font-size: 13px;">
-                            <svg class="ic" style="width: 28px; height: 28px; margin: 0 auto 8px; display: block; opacity: 0.5;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>
-                            No notifications
+                        <div class="notif-empty">
+                            <span class="notif-empty-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg></span>
+                            <strong>You're all caught up</strong>
+                            <small>New notifications will show up here.</small>
                         </div>
                     @endforelse
                 </div>
@@ -317,6 +327,45 @@
     var notifPollInFlight = false;
     var notifReadUrlTpl = @json(route('notifications.read', '__NOTIF_ID__', false));
 
+    /*
+     * Notification chime: a short two-note sound made with the Web Audio API (no audio file).
+     * Browsers only allow sound after the user has interacted with the page, so the audio context is
+     * unlocked on the first click / key press. With several tabs open, only one tab chimes per new notification.
+     */
+    var notifAudioCtx = null;
+    function unlockNotifAudio() {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!notifAudioCtx) notifAudioCtx = new AudioCtx();
+        if (notifAudioCtx.state === 'suspended') notifAudioCtx.resume();
+    }
+    ['pointerdown', 'keydown'].forEach(function (evt) {
+        document.addEventListener(evt, unlockNotifAudio, { once: true, capture: true });
+    });
+
+    function playNotifChime() {
+        if (!notifAudioCtx || notifAudioCtx.state !== 'running') return;
+        try {
+            var now = Date.now();
+            if (now - Number(localStorage.getItem('rm-notif-chime-at') || 0) < 2500) return;
+            localStorage.setItem('rm-notif-chime-at', String(now));
+        } catch (e) {}
+
+        var start = notifAudioCtx.currentTime;
+        [[880, 0], [1318.5, 0.13]].forEach(function (note) {
+            var osc = notifAudioCtx.createOscillator();
+            var gain = notifAudioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = note[0];
+            gain.gain.setValueAtTime(0.0001, start + note[1]);
+            gain.gain.exponentialRampToValueAtTime(0.22, start + note[1] + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + note[1] + 0.35);
+            osc.connect(gain).connect(notifAudioCtx.destination);
+            osc.start(start + note[1]);
+            osc.stop(start + note[1] + 0.4);
+        });
+    }
+
     function escNotifHtml(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -338,9 +387,9 @@
         if (!listEl) return;
 
         if (!items || !items.length) {
-            listEl.innerHTML = '<div style="padding: 24px; text-align: center; color: var(--muted, #94a3b8); font-size: 13px;">'
-                + '<svg class="ic" style="width: 28px; height: 28px; margin: 0 auto 8px; display: block; opacity: 0.5;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>'
-                + 'No notifications</div>';
+            listEl.innerHTML = '<div class="notif-empty">'
+                + '<span class="notif-empty-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg></span>'
+                + '<strong>You\'re all caught up</strong><small>New notifications will show up here.</small></div>';
             return;
         }
 
@@ -351,7 +400,7 @@
             var form = document.createElement('form');
             form.method = 'POST';
             form.action = notifReadUrlTpl.replace('__NOTIF_ID__', encodeURIComponent(n.id));
-            form.style.cssText = 'margin: 0; display: block;';
+            form.className = 'notif-form';
 
             var csrf = document.createElement('input');
             csrf.type = 'hidden';
@@ -362,31 +411,33 @@
             var btn = document.createElement('button');
             btn.type = 'submit';
             btn.className = 'notif n-' + (n.type || 'lead') + (n.unread ? ' unread' : '');
-            btn.style.cssText = 'width: 100%; border: none; background: ' + (n.unread ? 'rgba(148, 28, 60, 0.04)' : 'transparent') + '; border-bottom: 1px solid var(--line, #f1f5f9); display: flex; gap: 10px; padding: 10px 12px; text-align: left; cursor: pointer; transition: background 0.15s; position: relative;';
 
             var icSpan = document.createElement('span');
             icSpan.className = 'n-ic';
-            icSpan.style.cssText = 'width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: rgba(148, 28, 60, 0.1); color: var(--primary, #941C3C); flex-shrink: 0; margin-top: 2px;';
-            icSpan.innerHTML = '<svg class="ic" style="width: 16px; height: 16px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + escNotifHtml(notifIconName(n.type)) + '"/></svg>';
+            icSpan.innerHTML = '<svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-' + escNotifHtml(notifIconName(n.type)) + '"/></svg>';
 
             var bodySpan = document.createElement('span');
-            bodySpan.style.cssText = 'flex: 1; overflow: hidden;';
+            bodySpan.className = 'n-body';
+
+            var topEl = document.createElement('span');
+            topEl.className = 'n-top';
 
             var titleEl = document.createElement('strong');
-            titleEl.style.cssText = 'display: block; font-size: 12.5px; font-weight: 600; color: var(--text, #1e293b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+            titleEl.className = 'n-title';
             titleEl.textContent = n.title || 'Notification';
 
-            var textEl = document.createElement('p');
-            textEl.style.cssText = 'font-size: 11.5px; color: var(--muted, #64748b); margin: 2px 0 0; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;';
-            textEl.textContent = n.text || '';
-
             var timeEl = document.createElement('small');
-            timeEl.style.cssText = 'display: block; font-size: 10.5px; color: var(--muted, #94a3b8); margin-top: 4px;';
+            timeEl.className = 'n-time';
             timeEl.textContent = n.created_at || '';
 
-            bodySpan.appendChild(titleEl);
+            var textEl = document.createElement('span');
+            textEl.className = 'n-text';
+            textEl.textContent = n.text || '';
+
+            topEl.appendChild(titleEl);
+            topEl.appendChild(timeEl);
+            bodySpan.appendChild(topEl);
             bodySpan.appendChild(textEl);
-            bodySpan.appendChild(timeEl);
             btn.appendChild(icSpan);
             btn.appendChild(bodySpan);
             form.appendChild(btn);
@@ -421,11 +472,18 @@
             if (readAllForm) {
                 readAllForm.hidden = !(res.unread_count > 0);
             }
+            var newPill = document.getElementById('notifNewPill');
+            if (newPill) {
+                newPill.textContent = res.unread_count + ' new';
+                newPill.hidden = !(res.unread_count > 0);
+            }
 
             var items = Array.isArray(res.notifications) ? res.notifications : [];
+            var hasNewUnread = false;
             items.forEach(function (n) {
                 if (n.unread && !knownNotifIds.has(n.id)) {
                     knownNotifIds.add(n.id);
+                    hasNewUnread = true;
                     if (n.type === 'transfer' && typeof window.showToast === 'function') {
                         window.showToast(
                             escNotifHtml((n.title || 'Transfer update') + (n.text ? ' — ' + n.text : '')),
@@ -436,6 +494,7 @@
                     knownNotifIds.add(n.id);
                 }
             });
+            if (hasNewUnread) playNotifChime();
 
             var payloadKey = res.unread_count + '|' + items.map(function (n) { return n.id + ':' + (n.unread ? 1 : 0); }).join(',');
             if (payloadKey !== lastNotifPayloadKey) {

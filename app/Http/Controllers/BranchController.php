@@ -33,8 +33,7 @@ class BranchController extends Controller
                 ->orWhere('address', 'like', "%{$branchSearch}%")
                 ->orWhere('trn_number', 'like', "%{$branchSearch}%")))
             ->when(in_array($branchStatus, ['active', 'inactive'], true), fn ($query) => $query->where('is_active', $branchStatus === 'active'))
-            ->latest()
-            ->get();
+            ->latest();
 
         $engineers = User::where('role_name', 'engineer')
             ->with('branch')
@@ -45,16 +44,19 @@ class BranchController extends Controller
                 ->orWhere('engineer_code', 'like', "%{$engineerSearch}%")))
             ->when($engineerBranch === 'none', fn ($query) => $query->whereNull('branch_id'))
             ->when(ctype_digit($engineerBranch), fn ($query) => $query->where('branch_id', (int) $engineerBranch))
-            ->get();
+            ->orderBy('id');
 
         $branchOptions = Branch::orderBy('name')->get(['id', 'name']);
 
         if ($request->wantsJson()) {
             return response()->json([
-                'branches' => $branches,
-                'engineers' => $engineers,
+                'branches' => $branches->get(),
+                'engineers' => $engineers->get(),
             ]);
         }
+
+        $branches = $branches->paginate(10, ['*'], 'branch_page')->withQueryString()->fragment('branchesTable');
+        $engineers = $engineers->paginate(10, ['*'], 'engineer_page')->withQueryString()->fragment('engineersTable');
 
         return view('branches.index', compact('branches', 'engineers', 'branchOptions', 'branchSearch', 'branchStatus', 'engineerSearch', 'engineerBranch'));
     }

@@ -133,7 +133,7 @@
                 <h2>
                     Contact &amp; Documents
                 </h2>
-                <button class="btn btn-ghost btn-sm print-hide" type="button" onclick="openLeadPrintModal()" data-tip="Print lead summary" aria-haspopup="dialog" aria-controls="leadPrintModal">
+                <button class="btn btn-print btn-sm print-hide" type="button" onclick="openLeadPrintModal()" data-tip="Print lead summary" aria-haspopup="dialog" aria-controls="leadPrintModal">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-printer"/></svg>
                     Print
                 </button>

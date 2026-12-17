@@ -97,7 +97,7 @@ class FinanceController extends Controller
         // Accountants approve bills on the Expenses page and keep the expense history here instead.
         $accountantSections = $user->usesAccountantFinanceLayout()
             ? [
-                'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search'])),
+                'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period'])),
                 'tab' => $request->get('tab', 'all'),
             ]
             : $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status'));

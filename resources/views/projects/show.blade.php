@@ -16,7 +16,7 @@
         @include('partials.page-back')
         {{-- status badge beside the title, as on the quotation page --}}
         <div class="q-title-row">
-            <h1>{{ $project->project_number }} &bull; {{ $project->name }}</h1>
+            <h1>{{ $project->project_number }}</h1>
             <span class="pill pill-{{ $project->statusTone() }}"><i></i>{{ $project->statusLabel() }}</span>
         </div>
     </div>
@@ -169,41 +169,30 @@
         </ol>
     </section>
 
-    {{-- Informative Banner based on status --}}
+    {{-- Status banner (same style as the quotation page): colour, icon, title, next step and a tag per status;
+         statuses waiting on someone pulse softly --}}
     @php
-        $bannerTone = match($project->status) {
-            'popending' => '',
-            'open' => '',
-            'inprogress' => '',
-            'onhold' => 'bad',
-            'completed' => '',
-            'invoicepending' => '',
-            'closed' => 'ok',
-            default => '',
+        $poPending = ! $project->hasClientPo();
+        $poNote = $poPending ? ' Add the client PO once it is received.' : '';
+        $banner = match ($project->status) {
+            'popending' => ['amber', 'file-plus', 'Waiting for client PO', 'You can open the project and begin work now, and add the client PO whenever it arrives.', 'PO Pending', true],
+            'open' => ['blue', 'briefcase', 'Project open', 'Expenses can now be recorded. Start work when the site mobilises.'.$poNote, $poPending ? 'PO Pending' : 'Open', $poPending],
+            'inprogress' => ['violet', 'hard-hat', 'Work in progress', 'Submit the work completion report when the works are handed over.'.$poNote, $poPending ? 'PO Pending' : 'In Progress', $poPending],
+            'onhold' => ['rose', 'alert', 'Project on hold', ($project->hold_reason ?: 'Awaiting client instructions.').' Expenses are blocked until work resumes.', 'On Hold', true],
+            'completed' => ['amber', 'file-text', 'Work completed', 'The Accountant must now raise the final invoice.', 'Invoice Due', true],
+            'invoicepending' => ['violet', 'receipt', 'Final invoice raised', 'Submit the payment receipt to close the project.', 'Payment Pending', true],
+            'closed' => ['green', 'check-circle', 'Project closed', 'Officially closed on '.($project->closed_at ? $project->closed_at->format('d M Y') : 'settlement').' after final invoice settlement.', 'Closed', false],
+            default => ['blue', 'info', 'Project active', 'Work on this project can continue.', 'Active', false],
         };
-        $bannerIcon = match($project->status) {
-            'onhold' => '#i-alert',
-            'closed' => '#i-check-circle',
-            default => '#i-info',
-        };
-        $bannerMsg = match($project->status) {
-            'popending' => 'Project created &mdash; waiting for client PO. You can open the project to begin work immediately and add the client PO whenever it arrives.',
-            'open' => $project->hasClientPo()
-                ? 'Project is open. Expenses can now be recorded. Start work when site mobilises.'
-                : 'Project is open (Client PO pending). Expenses can now be recorded. Start work when site mobilises, and add the client PO once received.',
-            'inprogress' => $project->hasClientPo()
-                ? 'Work in progress. Submit the work completion report when the works are handed over.'
-                : 'Work in progress (Client PO pending). Submit the work completion report when works are handed over, and add the client PO once received.',
-            'onhold' => 'Project is on hold: ' . ($project->hold_reason ?? 'Awaiting client instructions.') . ' Expenses are blocked until work resumes.',
-            'completed' => 'Work completed &mdash; the Accountant must raise the final invoice.',
-            'invoicepending' => 'Final invoice raised &mdash; submit payment receipt to close project.',
-            'closed' => 'Project officially closed on ' . ($project->closed_at ? $project->closed_at->format('d M Y') : 'settlement') . ' after final invoice settlement.',
-            default => 'Project active.',
-        };
+        [$bannerTone, $bannerIcon, $bannerTitle, $bannerText, $bannerTag, $bannerLive] = $banner;
     @endphp
-    <div class="info-box {{ $bannerTone }}" style="margin: 0px 0;">
-        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="{{ $bannerIcon }}"/></svg>
-        <span>{!! $bannerMsg !!}</span>
+    <div @class(['q-banner', 'q-banner-'.$bannerTone, 'is-live' => $bannerLive]) role="status">
+        <span class="q-banner-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $bannerIcon }}"/></svg></span>
+        <span class="q-banner-body">
+            <strong>{{ $bannerTitle }}</strong>
+            <span>{{ $bannerText }}</span>
+        </span>
+        <span class="q-banner-tag"><i></i>{{ $bannerTag }}</span>
     </div>
 
     {{-- Project Stats KPIs --}}
@@ -250,6 +239,9 @@
             <dl class="kv" id="projKv">
                 <dt>Project Number</dt>
                 <dd><b>{{ $project->project_number }}</b></dd>
+
+                <dt>Project Name</dt>
+                <dd><b>{{ $project->name }}</b></dd>
 
                 <dt>Customer</dt>
                 <dd><b>{{ $project->client_name }}</b></dd>
@@ -387,7 +379,7 @@
                     @if($project->client_po_file)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" style="color: var(--primary); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" @if($poPreview = \App\Support\FilePreview::type($project->client_po_file)) data-preview="{{ $poPreview }}" data-preview-title="Client PO · {{ $project->client_po_number }}" @endif style="color: var(--primary); text-decoration: none;">
                                 Client PO Attachment ({{ $project->client_po_number }})
                             </a>
                         </li>
@@ -396,7 +388,7 @@
                     @forelse($project->documents as $doc)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" style="color: var(--text); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" @if($docPreview = \App\Support\FilePreview::type($doc->file_path)) data-preview="{{ $docPreview }}" data-preview-title="{{ $doc->file_name }}" @endif style="color: var(--text); text-decoration: none;">
                                 {{ $doc->file_name }}
                             </a>
                             <small style="color: var(--muted);">({{ $doc->kind }})</small>
@@ -664,18 +656,11 @@
                 </h2>
             </header>
 
-            {{-- vertical timeline: dots joined by a line (.proj-tl in style.css) --}}
-            <ul class="proj-tl" id="projTimeline">
+            <ul class="events lead-events" id="projTimeline">
                 @forelse($project->activities as $act)
-                    <li class="proj-tl-item">
-                        <span class="proj-tl-dot" aria-hidden="true"></span>
-                        <div class="proj-tl-body">
-                            <strong>{{ $act->text }}</strong>
-                            <small>{{ $act->created_at->diffForHumans() }} &bull; {{ $act->user?->name ?? 'System' }}</small>
-                        </div>
-                    </li>
+                    @include('partials.timeline-entry', ['user' => $act->user, 'at' => $act->created_at, 'text' => $act->text])
                 @empty
-                    <li class="proj-tl-empty">No activity logged yet.</li>
+                    <li class="empty-state">No activity logged yet.</li>
                 @endforelse
             </ul>
         </section>

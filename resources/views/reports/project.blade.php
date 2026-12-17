@@ -68,23 +68,40 @@
         </div>
     </section>
 
-    <section class="card">
-        <header class="card-head">
-            <h2>
-                Project Income Details
-            </h2>
+    <section class="card" id="projectIncome">
+        <header class="card-head recent-head">
+            <h2>Project Income Details ({{ $incomeRows->total() }})</h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ url()->current() }}#projectIncome" class="recent-filters table-filters">
+                    @include('reports.partials.keep-query', ['except' => ['income_search', 'income_payment', 'income_page']])
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="income_search" placeholder="Search by invoice no, client, description..." aria-label="Search project income" value="{{ request('income_search') }}" onchange="this.form.submit()">
+                    </label>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="income_payment" aria-label="Filter by payment status" onchange="this.form.submit()">
+                            <option value="">All Payments</option>
+                            @foreach(['Received', 'Partially Received', 'Unpaid'] as $paymentOption)
+                                <option value="{{ $paymentOption }}" @selected(request('income_payment') === $paymentOption)>{{ $paymentOption }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                </form>
+            </div>
         </header>
 
-        <div class="table-wrap page">
-            <table class="table" style="font-size: 11.5px;">
+        <div class="table-wrap recent-wrap">
+            <table class="table" id="projIncomeReport">
                 <thead>
                     <tr>
+                        <th class="rl-no">Sl No</th>
                         <th>Date</th>
                         <th>Invoice Number</th>
                         <th>Description</th>
                         <th>Client</th>
-                        <th class="num">Invoice Amount</th>
-                        <th class="num">Tax Amount</th>
+                        <th class="num">Invoice Amount (AED)</th>
+                        <th class="num">Tax (AED)</th>
                         <th>Invoice Status</th>
                         <th>Payment Status</th>
                     </tr>
@@ -92,17 +109,23 @@
                 <tbody>
                     @forelse($incomeRows as $row)
                         <tr>
-                            <td>{{ $row['date'] }}</td>
-                            <td><b>{{ $row['invoice_number'] }}</b></td>
-                            <td>{{ $row['description'] }}</td>
-                            <td>{{ $row['client'] }}</td>
-                            <td class="num">AED {{ number_format($row['invoice_amount'], 2) }}</td>
-                            <td class="num">AED {{ number_format($row['tax_amount'], 2) }}</td>
-                            <td><span class="pill pill-info">{{ $row['invoice_status'] }}</span></td>
-                            <td><span class="pill {{ $row['payment_status'] === 'Received' ? 'pill-success' : ($row['payment_status'] === 'Partially Received' ? 'pill-warning' : 'pill-gray') }}">{{ $row['payment_status'] }}</span></td>
+                            <td class="rl-no">{{ $incomeRows->firstItem() + $loop->index }}</td>
+                            <td><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
+                            <td class="strong">{{ $row['invoice_number'] }}</td>
+                            <td title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
+                            <td class="strong" title="{{ $row['client'] }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($row['client']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($row['client']) }}</span>
+                                    <span class="cell-text">{{ $row['client'] }}</span>
+                                </span>
+                            </td>
+                            <td class="num"><b>{{ number_format($row['invoice_amount'], 2) }}</b></td>
+                            <td class="num">{{ number_format($row['tax_amount'], 2) }}</td>
+                            <td><span class="pill pill-blue"><i></i>{{ $row['invoice_status'] }}</span></td>
+                            <td><span class="pill {{ $row['payment_status'] === 'Received' ? 'pill-green' : ($row['payment_status'] === 'Partially Received' ? 'pill-amber' : 'pill-gray') }}"><i></i>{{ $row['payment_status'] }}</span></td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="ta-c" style="padding: 20px; color: var(--muted);">No invoice activity recorded for this project.</td></tr>
+                        <tr><td colspan="9" class="ta-c empty">{{ request()->filled('income_search') || request()->filled('income_payment') ? 'No income matches your search.' : 'No invoice activity recorded for this project.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -110,11 +133,27 @@
         {{ $incomeRows->links() }}
     </section>
 
-    <section class="card">
-        <header class="card-head">
-            <h2>
-                Project Expense Details
-            </h2>
+    <section class="card" id="projectExpenses">
+        <header class="card-head recent-head">
+            <h2>Project Expense Details ({{ $expenseRows->total() }})</h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ url()->current() }}#projectExpenses" class="recent-filters table-filters">
+                    @include('reports.partials.keep-query', ['except' => ['expense_search', 'expense_category', 'expense_page']])
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="expense_search" placeholder="Search by expense no, vendor, description..." aria-label="Search project expenses" value="{{ request('expense_search') }}" onchange="this.form.submit()">
+                    </label>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="expense_category" aria-label="Filter by category" onchange="this.form.submit()">
+                            <option value="">All Categories</option>
+                            @foreach($detail['category_totals'] as $categoryOption)
+                                <option value="{{ $categoryOption['label'] }}" @selected(request('expense_category') === $categoryOption['label'])>{{ $categoryOption['label'] }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                </form>
+            </div>
         </header>
 
         <div style=" display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;">
@@ -126,19 +165,18 @@
             @endforeach
         </div>
 
-        <div class="table-wrap page">
-            <table class="table" style="font-size: 11.5px;">
+        <div class="table-wrap recent-wrap" style="margin-top: 12px;">
+            <table class="table" id="projExpenseReport">
                 <thead>
                     <tr>
-                        <th>Expense Date</th>
-                        <th>Expense Number</th>
+                        <th class="rl-no">Sl No</th>
+                        <th>Date</th>
+                        <th>Expense No</th>
                         <th>Category</th>
                         <th>Description</th>
                         <th>Vendor / Supplier</th>
-                        <th>Quantity</th>
-                        <th>Unit</th>
-                        <th class="num">Amount</th>
-                        <th class="num">Tax</th>
+                        <th class="num">Amount (AED)</th>
+                        <th class="num">Tax (AED)</th>
                         <th>Payment Method</th>
                         <th>Receipt</th>
                         <th>Branch</th>
@@ -148,28 +186,39 @@
                 <tbody>
                     @forelse($expenseRows as $row)
                         <tr>
-                            <td>{{ $row['date'] }}</td>
-                            <td><b>{{ $row['expense_number'] }}</b></td>
+                            <td class="rl-no">{{ $expenseRows->firstItem() + $loop->index }}</td>
+                            <td><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
+                            <td class="strong">{{ $row['expense_number'] }}</td>
                             <td>{{ $row['category'] }}</td>
-                            <td>{{ $row['description'] }}</td>
-                            <td>{{ $row['vendor'] }}</td>
-                            <td>{{ $row['quantity'] }}</td>
-                            <td>{{ $row['unit'] }}</td>
-                            <td class="num">AED {{ number_format($row['amount'], 2) }}</td>
-                            <td class="num">AED {{ number_format($row['tax'], 2) }}</td>
-                            <td>{{ $row['payment_method'] }}</td>
+                            <td title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
+                            <td title="{{ $row['vendor'] }}"><span class="cell-text">{{ $row['vendor'] }}</span></td>
+                            <td class="num"><b>{{ number_format($row['amount'], 2) }}</b></td>
+                            <td class="num">{{ number_format($row['tax'], 2) }}</td>
+                            <td>
+                                <span class="pill pill-{{ $row['payment_method'] === 'Card' ? 'purple' : 'blue' }} src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $row['payment_method'] === 'Card' ? 'credit-card' : 'wallet' }}"/></svg>
+                                    {{ $row['payment_method'] }}
+                                </span>
+                            </td>
                             <td>
                                 @if($row['receipt'])
-                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" style="color: var(--primary);">View</a>
+                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" @if($receiptPreview = \App\Support\FilePreview::type($row['receipt'])) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $row['expense_number'] }}" @endif class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
+                                    </a>
                                 @else
                                     —
                                 @endif
                             </td>
                             <td>{{ $row['branch'] }}</td>
-                            <td>{{ $row['created_by'] }}</td>
+                            <td title="{{ $row['created_by'] }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($row['created_by']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($row['created_by']) }}</span>
+                                    <span class="cell-text">{{ $row['created_by'] }}</span>
+                                </span>
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="13" class="ta-c" style="padding: 20px; color: var(--muted);">No expense records linked to this project.</td></tr>
+                        <tr><td colspan="12" class="ta-c empty">{{ request()->filled('expense_search') || request()->filled('expense_category') ? 'No expenses match your search.' : 'No expense records linked to this project.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

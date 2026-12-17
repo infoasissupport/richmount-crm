@@ -26,6 +26,22 @@
                         @endforeach
                     </select>
                 </span>
+
+                @php $expensePeriod = request('period', 'all'); @endphp
+                <span class="select-wrap mini with-icon">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                    <select name="period" id="expensePeriod" aria-label="Date period" onchange="document.getElementById('expenseFilterForm').submit()">
+                        @foreach([
+                            'all' => 'All Time',
+                            'month' => 'This Month',
+                            '7' => 'Last 7 Days',
+                            '30' => 'Last 30 Days',
+                            'year' => 'This Year',
+                        ] as $pKey => $pLabel)
+                            <option value="{{ $pKey }}" @selected($expensePeriod === (string) $pKey)>{{ $pLabel }}</option>
+                        @endforeach
+                    </select>
+                </span>
             </form>
         </div>
     </header>
@@ -35,11 +51,11 @@
         $avTone = fn ($name) => \App\Support\Avatar::tone($name);
     @endphp
 
-    <div class="table-wrap">
+    <div class="table-wrap recent-wrap">
         <table class="table" id="expenseHistoryTable">
             <thead>
                 <tr>
-                    <th>Sl No</th>
+                    <th class="dt-no">Sl No</th>
                     <th>Exp No</th>
                     <th>Submitted By</th>
                     <th>Project</th>
@@ -117,7 +133,7 @@
                                     </button>
                                 @endif
                                 @if($receiptUrl)
-                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
+                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" @if($attachmentPreview = \App\Support\FilePreview::type($exp->receipt_file)) data-preview="{{ $attachmentPreview }}" data-preview-title="Attachment · {{ $exp->expense_number }}" @endif class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                                     </a>
                                 @endif
@@ -127,7 +143,7 @@
                 @empty
                     <tr>
                         <td class="empty" colspan="10" style="padding: 24px; text-align: center; color: var(--muted);">
-                            {{ request('search') || $tab !== 'all' ? 'No expenses match your search criteria.' : 'No expenses recorded yet.' }}
+                            {{ request('search') || $tab !== 'all' || request('period', 'all') !== 'all' ? 'No expenses match your search criteria.' : 'No expenses recorded yet.' }}
                         </td>
                     </tr>
                 @endforelse
@@ -136,9 +152,7 @@
     </div>
 
     {{-- outside the scrolling table box, so it stays pinned under the rows --}}
-    @if($expenses->total() > 0)
-        {{ $expenses->withQueryString()->links() }}
-    @endif
+    {{ $expenses->withQueryString()->links() }}
 </section>
 
 {{-- View Expense Modal (read-only details, filled by openExpenseViewModal) --}}
@@ -282,7 +296,19 @@
 
         const attach = document.getElementById('expenseViewAttachment');
         attach.hidden = !data.receipt_url;
-        if (data.receipt_url) attach.href = data.receipt_url;
+        if (data.receipt_url) {
+            attach.href = data.receipt_url;
+            // images and PDFs open in the preview popup (public/js/file-preview.js) instead of a new tab
+            const ext = (data.receipt_url.split(/[?#]/)[0].split('.').pop() || '').toLowerCase();
+            const previewType = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext) ? 'image' : (ext === 'pdf' ? 'pdf' : '');
+            if (previewType) {
+                attach.dataset.preview = previewType;
+                attach.dataset.previewTitle = 'Attachment · ' + data.expense_number;
+            } else {
+                delete attach.dataset.preview;
+                delete attach.dataset.previewTitle;
+            }
+        }
 
         document.getElementById('expenseViewModal').style.display = 'grid';
     }

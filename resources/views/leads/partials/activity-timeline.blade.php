@@ -8,7 +8,8 @@
             Activity Timeline
         </h2>
     </header>
-    <ul class="events">
+    {{-- each entry: who did it (avatar in their role colour, name, time), what happened, and a link to the quotation / project it concerns --}}
+    <ul class="events lead-events">
         @forelse($lead->activities as $act)
             @php
                 $linkedQuoteId = data_get($act->metadata, 'quotation_id');
@@ -19,22 +20,17 @@
                 $linkedProject = $linkedProjectId && $lead->relationLoaded('projects')
                     ? $lead->projects->firstWhere('id', (int) $linkedProjectId)
                     : null;
+                $timelineLink = null;
+                if ($linkedProject && auth()->user()?->can('view', $linkedProject)) {
+                    $timelineLink = ['href' => route('projects.show', $linkedProject), 'label' => 'Open Project'];
+                } elseif ($linkedQuote && auth()->user()?->can('view', $linkedQuote)) {
+                    $timelineLink = [
+                        'href' => route('quotations.builder', ['id' => $linkedQuote->id]),
+                        'label' => $linkedQuote->status === 'draft' && auth()->user()?->can('update', $linkedQuote) ? 'Edit Draft' : 'Open Quotation',
+                    ];
+                }
             @endphp
-            <li class="ev">
-                <span class="ev-dot"></span>
-                <div>
-                    <strong>{{ $act->text }}</strong>
-                    <small>
-                        <time data-local-dt="dot" datetime="{{ $act->created_at->toIso8601String() }}">{{ $act->created_at->format('d M Y · h:i A') }}</time>
-                        &bull; {{ $act->user?->name ?? 'System' }}
-                        @if($linkedProject && auth()->user()?->can('view', $linkedProject))
-                            &bull; <a href="{{ route('projects.show', $linkedProject) }}" style="color: var(--primary); font-weight: 600;">Open Project</a>
-                        @elseif($linkedQuote && auth()->user()?->can('view', $linkedQuote))
-                            &bull; <a href="{{ route('quotations.builder', ['id' => $linkedQuote->id]) }}" style="color: var(--primary); font-weight: 600;">{{ $linkedQuote->status === 'draft' && auth()->user()?->can('update', $linkedQuote) ? 'Edit Draft' : 'Open Quotation' }}</a>
-                        @endif
-                    </small>
-                </div>
-            </li>
+            @include('partials.timeline-entry', ['user' => $act->user, 'at' => $act->created_at, 'text' => $act->text, 'link' => $timelineLink])
         @empty
             <li class="empty-state">No timeline activity logged.</li>
         @endforelse

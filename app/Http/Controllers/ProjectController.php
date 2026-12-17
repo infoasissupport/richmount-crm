@@ -16,9 +16,12 @@ use App\Services\AuditService;
 use App\Services\ExpenseService;
 use App\Services\ProjectService;
 use App\Services\ZohoService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 class ProjectController extends Controller
@@ -56,33 +59,63 @@ class ProjectController extends Controller
 
         $projects = $projectsQuery->paginate(15);
 
-        // 2. Awaiting Activation:
+        // 2. Awaiting Activation (filtered by its own await_search / await_stage / await_branch):
+        $awaitSearch = trim((string) $request->get('await_search', ''));
+        $awaitStage = in_array($request->get('await_stage'), ['awarded', 'popending'], true) ? $request->get('await_stage') : 'all';
+        $awaitBranch = $request->integer('await_branch') ?: null;
+        $awaitTerm = '%'.$awaitSearch.'%';
+
         // (a) Awarded quotes without project
-        $awardedWithoutProject = Quotation::accessibleBy($user)
+        $awardedBaseQuery = Quotation::accessibleBy($user)
             ->where('status', 'awarded')
-            ->whereDoesntHave('project')
-            ->with(['lead', 'branch'])
-            ->get();
+            ->whereDoesntHave('project');
+
+        $awardedWithoutProject = $awaitStage === 'popending'
+            ? new Collection
+            : (clone $awardedBaseQuery)
+                ->with(['lead', 'branch'])
+                ->when($awaitBranch, fn ($q) => $q->where('branch_id', $awaitBranch))
+                ->when($awaitSearch !== '', function ($q) use ($awaitTerm) {
+                    $q->where(function ($sq) use ($awaitTerm) {
+                        $sq->where('quote_number', 'like', $awaitTerm)
+                            ->orWhereHas('lead', fn ($lq) => $lq->where('company_name', 'like', $awaitTerm)
+                                ->orWhere('subject', 'like', $awaitTerm));
+                    });
+                })
+                ->get();
 
         // (b) Projects waiting for PO
-        $projectsAwaitingPoQuery = Project::accessibleBy($user)
-            ->where('status', 'popending')
+        $projectsAwaitingPoBaseQuery = Project::accessibleBy($user)->where('status', 'popending');
+
+        $projectsAwaitingPoQuery = (clone $projectsAwaitingPoBaseQuery)
             ->with(['lead', 'quotation', 'branch'])
+            ->when($awaitStage === 'awarded', fn ($q) => $q->whereRaw('1 = 0'))
+            ->when($awaitBranch, fn ($q) => $q->where('branch_id', $awaitBranch))
+            ->when($awaitSearch !== '', function ($q) use ($awaitTerm) {
+                $q->where(function ($sq) use ($awaitTerm) {
+                    $sq->where('project_number', 'like', $awaitTerm)
+                        ->orWhere('name', 'like', $awaitTerm)
+                        ->orWhere('client_name', 'like', $awaitTerm);
+                });
+            })
             ->latest();
 
+        $awaitingPager = null;
         if ($request->wantsJson()) {
             $projectsAwaitingPo = $projectsAwaitingPoQuery->get();
-            $projectsAwaitingPoCount = $projectsAwaitingPo->count();
         } else {
-            $projectsAwaitingPo = $projectsAwaitingPoQuery->paginate(15, ['*'], 'awaiting_po_page');
-            $projectsAwaitingPoCount = $projectsAwaitingPo->total();
+            [$awardedWithoutProject, $projectsAwaitingPo, $awaitingPager] = $this->paginateAwaitingRows(
+                $request,
+                $awardedWithoutProject,
+                $projectsAwaitingPoQuery
+            );
         }
 
-        // 3. KPIs
+        // 3. KPIs (never narrowed by the awaiting-table filters)
         $baseKpi = Project::accessibleBy($user);
         $kpis = [
             'active_projects' => (clone $baseKpi)->whereIn('status', ['open', 'inprogress'])->count(),
-            'awaiting_activation' => $awardedWithoutProject->count() + $projectsAwaitingPoCount,
+            'awaiting_activation' => $awardedBaseQuery->count() + $projectsAwaitingPoBaseQuery->count(),
             'completed_projects' => (clone $baseKpi)->whereIn('status', ['completed', 'closed'])->count(),
             'total_invoiced' => (clone $baseKpi)->with('invoices')->get()->sum(fn ($p) => $p->totalInvoiced()),
         ];
@@ -106,8 +139,46 @@ class ProjectController extends Controller
             'kpis',
             'branches',
             'engineers',
-            'tab'
+            'tab',
+            'awaitSearch',
+            'awaitStage',
+            'awaitBranch',
+            'awaitingPager'
         ));
+    }
+
+    /**
+     * Page the awaiting table as one list: awarded quotations first, then projects waiting for a PO.
+     *
+     * @param  Collection<int, Quotation>  $awardedQuotes
+     * @param  Builder<Project>  $projectsAwaitingPoQuery
+     * @return array{0: Collection<int, Quotation>, 1: Collection<int, Project>, 2: LengthAwarePaginator}
+     */
+    private function paginateAwaitingRows(Request $request, Collection $awardedQuotes, Builder $projectsAwaitingPoQuery): array
+    {
+        $perPage = 15;
+        $pageName = 'awaiting_po_page';
+        $page = max(1, $request->integer($pageName, 1));
+        $offset = ($page - 1) * $perPage;
+
+        $awardedCount = $awardedQuotes->count();
+        $total = $awardedCount + (clone $projectsAwaitingPoQuery)->count();
+
+        $awardedOnPage = $awardedQuotes->slice($offset, $perPage)->values();
+        $projectSlots = $perPage - $awardedOnPage->count();
+        $projectsOnPage = $projectSlots > 0
+            ? $projectsAwaitingPoQuery->skip(max(0, $offset - $awardedCount))->take($projectSlots)->get()
+            : new Collection;
+
+        $pager = new LengthAwarePaginator(
+            $awardedOnPage->concat($projectsOnPage),
+            $total,
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'pageName' => $pageName]
+        );
+
+        return [$awardedOnPage, $projectsOnPage, $pager];
     }
 
     /**

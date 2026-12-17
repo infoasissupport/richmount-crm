@@ -41,7 +41,6 @@
                 <span class="pill pill-amber" id="qDraftStatusPill"><i></i>New draft</span>
             @endif
         </div>
-        <p class="sub" style="text-transform: capitalize;">{{ $lead->company_name }} &middot; {{ $lead->subject }}</p>
     </div>
     <div class="page-actions" style="display: flex; align-items: center; gap: 8px;">
         {{-- 1200px and below: Preview PDF, Clone and Save Draft move into the right-hand drawer this button opens --}}
@@ -141,40 +140,34 @@
 </div>
 
 <div class="dash-scroll q-builder-scroll">
-    {{-- Open Quotation Workspace Tabs (not in the edit popup) --}}
-    @unless(request()->boolean('embed'))
+    {{-- Open Quotation Workspace Tabs (not in the edit popup; left out entirely while no quotation is open as a tab) --}}
+    @if(! request()->boolean('embed') && $openQuotes->isNotEmpty())
     <nav class="qtabs" aria-label="Open quotations">
-        <span class="qtabs-label">
-            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-            Open quotes
-        </span>
-        <div class="qtabs-list">
-            @if($quote)
-                <div class="qtab active" aria-current="page">
-                    <span class="qtab-dot st-{{ $quote->status }}" title="{{ ucfirst($quote->status) }}"></span>
-                    <span class="qtab-text">
-                        <strong>{{ $quote->displayNumber() }}</strong>
-                        <small>{{ $quote->lead->company_name }}</small>
-                    </span>
-                    <a class="qtab-close" href="{{ route('quotations.index') }}" title="Close" aria-label="Close {{ $quote->displayNumber() }}">
-                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                    </a>
-                </div>
-            @endif
-            @foreach($openQuotes ?? [] as $oq)
-                @if(!$quote || $quote->id !== $oq->id)
-                    <a class="qtab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" title="{{ $oq->displayNumber() }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
+        <div class="qtabs-list" role="tablist">
+            @foreach($openQuotes as $oq)
+                @php $isActiveTab = $quote && $quote->id === $oq->id; @endphp
+                <div class="qtab {{ $isActiveTab ? 'active' : '' }}">
+                    <a class="qtab-main" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" role="tab" aria-selected="{{ $isActiveTab ? 'true' : 'false' }}" @if($isActiveTab) aria-current="page" @endif title="{{ $oq->displayNumber() }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
                         <span class="qtab-dot st-{{ $oq->status }}"></span>
                         <span class="qtab-text">
                             <strong>{{ $oq->displayNumber() }}</strong>
                             <small>{{ $oq->lead->company_name }}</small>
                         </span>
                     </a>
-                @endif
+                    @if($isActiveTab)
+                    <form class="qtab-close-form" method="POST" action="{{ route('quotations.close-tab', $oq) }}">
+                        @csrf
+                        <input type="hidden" name="current" value="{{ $quote->id }}">
+                        <button class="qtab-close" type="submit" title="Close tab" aria-label="Close {{ $oq->displayNumber() }}">
+                            <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                        </button>
+                    </form>
+                    @endif
+                </div>
             @endforeach
         </div>
     </nav>
-    @endunless
+    @endif
 
     {{-- Workflow Status Stepper --}}
     @php
@@ -201,31 +194,48 @@
     </section>
 
     {{-- Notification / Info Banner --}}
+    {{-- one banner style: icon tile, title + message, status tag; "live" banners (waiting on someone) pulse until acted on --}}
     @if($quote && $quote->status === 'pending')
         @can('approve', $quote)
-            <div style="background: #FFF1F2; border: 1px solid #FFE4E6; border-radius: 8px; padding: 10px 14px; margin-bottom: 0px; display: flex; align-items: center; gap: 8px; color: #BE123C; font-size: 13px;">
-                <svg class="ic sm" style="width: 16px; height: 16px; color: #E11D48;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
-                <span>This quotation is waiting for your approval.</span>
+            <div class="q-banner q-banner-rose is-live" role="status">
+                <span class="q-banner-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg></span>
+                <span class="q-banner-body">
+                    <strong>Action needed</strong>
+                    <span>This quotation is waiting for your approval.</span>
+                </span>
+                <span class="q-banner-tag"><i></i>Your approval</span>
             </div>
         @else
-            <div style="background: #F5F3FF; border: 1px solid #DDD6FE; border-radius: 8px; padding: 10px 14px; margin-bottom: 0px; display: flex; align-items: center; gap: 8px; color: #5B21B6; font-size: 13px;">
-                <svg class="ic sm" style="width: 16px; height: 16px; color: #7C3AED;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
-                <span>Submitted &mdash; waiting for approval from Estimation.</span>
+            <div class="q-banner q-banner-violet is-live" role="status">
+                <span class="q-banner-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg></span>
+                <span class="q-banner-body">
+                    <strong>Waiting for approval</strong>
+                    <span>Submitted &mdash; waiting for approval from Estimation.</span>
+                </span>
+                <span class="q-banner-tag"><i></i>Pending</span>
             </div>
         @endcan
     @elseif($quote && $quote->status === 'approved')
-        <div style="background: #F0FDF4; border: 1px solid #DCFCE7; border-radius: 8px; padding: 10px 14px; margin-bottom: 0px; display: flex; align-items: center; gap: 8px; color: #15803D; font-size: 13px;">
-            <svg class="ic sm" style="width: 16px; height: 16px; color: #16A34A;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-            <span>Approved {{ $quote->approvedBy ? 'by ' . $quote->approvedBy->name : '' }}. Ready to be sent to the customer.</span>
+        <div class="q-banner q-banner-green" role="status">
+            <span class="q-banner-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg></span>
+            <span class="q-banner-body">
+                <strong>Approved</strong>
+                <span>Approved {{ $quote->approvedBy ? 'by ' . $quote->approvedBy->name : '' }}. Ready to be sent to the customer.</span>
+            </span>
+            <span class="q-banner-tag"><i></i>Ready to send</span>
         </div>
     @elseif($quote && $quote->status === 'draft')
         @php
             $reopenedHist = $quote->histories ? $quote->histories->where('action', 'reopened')->last() : null;
         @endphp
         @if($reopenedHist)
-            <div style="background: #EFF6FF; border: 1px solid #DBEAFE; border-radius: 8px; padding: 10px 14px; margin-bottom: 0px; display: flex; align-items: center; gap: 8px; color: #1E40AF; font-size: 13px;">
-                <svg class="ic sm" style="width: 16px; height: 16px; color: #3B82F6;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                <span>{{ $reopenedHist->text }}. Make the changes and submit for approval again.</span>
+            <div class="q-banner q-banner-blue" role="status">
+                <span class="q-banner-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg></span>
+                <span class="q-banner-body">
+                    <strong>Reopened for changes</strong>
+                    <span>{{ $reopenedHist->text }}. Make the changes and submit for approval again.</span>
+                </span>
+                <span class="q-banner-tag"><i></i>Draft</span>
             </div>
         @endif
     @endif
@@ -687,53 +697,59 @@
                         </h2>
                     </header>
 
+                    {{-- Subtotal, then discount and VAT each in their own box (control + resulting amount), then the Grand Total block --}}
                     <div id="qTotals">
                         <div class="sum-row">
                             <span>Subtotal</span>
                             <b id="sumSubtotal">AED {{ number_format($quote ? $quote->subtotal : 0, 2) }}</b>
                         </div>
 
-                        <div class="sum-row disc">
-                            <span>Discount</span>
-                            <span class="disc-ctl">
-                                <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()" @readonly($isReadOnly)>
-                                <span class="select-wrap mini">
-                                    <select name="discount_type" id="discountType" onchange="calcTotals()" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
-                                        <option value="amt" {{ (!$quote || $quote->discount_type == 'amt') ? 'selected' : '' }}>AED</option>
-                                        <option value="pct" {{ ($quote && $quote->discount_type == 'pct') ? 'selected' : '' }}>%</option>
-                                    </select>
+                        <div class="sum-group">
+                            <div class="sum-row disc">
+                                <span>Discount</span>
+                                <span class="disc-ctl">
+                                    <input type="number" name="discount_value" id="discountValue" min="0" step="0.01" placeholder="0" value="{{ $quote && (float) $quote->discount_value > 0 ? (float) $quote->discount_value : '' }}" oninput="calcTotals()" aria-label="Discount" @readonly($isReadOnly)>
+                                    <span class="select-wrap mini">
+                                        <select name="discount_type" id="discountType" onchange="calcTotals()" aria-label="Discount type" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
+                                            <option value="amt" {{ (!$quote || $quote->discount_type == 'amt') ? 'selected' : '' }}>AED</option>
+                                            <option value="pct" {{ ($quote && $quote->discount_type == 'pct') ? 'selected' : '' }}>%</option>
+                                        </select>
+                                    </span>
                                 </span>
-                            </span>
+                            </div>
+                            <div class="sum-row sub">
+                                <span>Less discount</span>
+                                <span class="sum-neg" id="sumDiscount">AED {{ number_format($quote ? $quote->discount_amount : 0, 2) }}</span>
+                            </div>
                         </div>
 
-                        <div class="sum-row sub">
-                            <span>Discount amount</span>
-                            <span id="sumDiscount">AED {{ number_format($quote ? $quote->discount_amount : 0, 2) }}</span>
-                        </div>
-
-                        <div class="sum-row">
+                        <div class="sum-row sum-strong">
                             <span>Taxable amount</span>
                             <b id="sumTaxable">AED {{ number_format($quote ? $quote->taxable_amount : 0, 2) }}</b>
                         </div>
 
-                        <div class="sum-row">
-                            <span>VAT Rate</span>
-                            @php $vatPercent = round(((float) old('vat_rate', $quote ? $quote->vat_rate : 0.05)) * 100, 2); @endphp
-                            {{-- the form sends the fraction (0.05); the visible box is in percent --}}
-                            <span class="vat-input">
-                                <input type="number" id="vatPercent" min="0" max="100" step="0.01" value="{{ $vatPercent + 0 }}" oninput="syncVatRate(); calcTotals()" aria-label="VAT rate in percent" @readonly($isReadOnly)>
-                                <span>%</span>
+                        <div class="sum-group">
+                            <div class="sum-row">
+                                <span>VAT Rate</span>
+                                @php $vatPercent = round(((float) old('vat_rate', $quote ? $quote->vat_rate : 0.05)) * 100, 2); @endphp
+                                {{-- the form sends the fraction (0.05); the visible box is in percent --}}
+                                <span class="vat-input">
+                                    <input type="number" id="vatPercent" min="0" max="100" step="0.01" value="{{ $vatPercent + 0 }}" oninput="syncVatRate(); calcTotals()" aria-label="VAT rate in percent" @readonly($isReadOnly)>
+                                    <span>%</span>
+                                </span>
+                                <input type="hidden" name="vat_rate" id="taxRate" value="{{ $vatPercent / 100 }}">
+                            </div>
+                            <div class="sum-row sub">
+                                <span>VAT amount</span>
+                                <span class="sum-pos" id="sumVat">AED {{ number_format($quote ? $quote->vat_amount : 0, 2) }}</span>
+                            </div>
+                        </div>
+
+                        <div class="sum-grand">
+                            <span class="sum-grand-label">
+                                Grand Total
+                                <small>Including VAT</small>
                             </span>
-                            <input type="hidden" name="vat_rate" id="taxRate" value="{{ $vatPercent / 100 }}">
-                        </div>
-
-                        <div class="sum-row sub">
-                            <span>VAT amount</span>
-                            <span id="sumVat">AED {{ number_format($quote ? $quote->vat_amount : 0, 2) }}</span>
-                        </div>
-
-                        <div class="sum-row grand">
-                            <span>Grand Total</span>
                             <b id="sumGrandTotal">AED {{ number_format($quote ? $quote->grand_total : 0, 2) }}</b>
                         </div>
                     </div>
@@ -746,15 +762,9 @@
                             Quotation History
                         </h2>
                     </header>
-                    <ul class="events" id="qHistoryList" style="max-height: 280px; overflow-y: auto;">
+                    <ul class="events lead-events" id="qHistoryList" style="max-height: 280px; overflow-y: auto;">
                         @forelse($quote->histories as $hist)
-                            <li class="ev">
-                                <span class="ev-dot"></span>
-                                <div>
-                                    <strong>{{ $hist->text }}</strong>
-                                    <small><time data-local-dt="short" datetime="{{ $hist->created_at->toIso8601String() }}">{{ $hist->created_at->format('d M · h:i A') }}</time> &bull; {{ $hist->user?->name ?? 'System' }}</small>
-                                </div>
-                            </li>
+                            @include('partials.timeline-entry', ['user' => $hist->user, 'at' => $hist->created_at, 'text' => $hist->text])
                         @empty
                             <li class="empty-state">No revision history yet.</li>
                         @endforelse
@@ -1622,9 +1632,9 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
         wrap.hidden = !on;
         tr.querySelector('.li-manual').value = on ? '1' : '0';
         if (on && !amount.value) amount.value = rowCalculated(tr).toFixed(2);
+        // back on Qty × Rate: the button goes away, as new overrides are not offered
         var btn = tr.querySelector('.li-override');
-        btn.textContent = on ? 'Use Qty × Rate' : 'Override';
-        btn.title = on ? 'Use Qty × Rate again' : 'Type the amount instead of Qty × Rate';
+        if (btn && !on) btn.remove();
     }
 
     function toggleAmountOverride(btn) {
@@ -2526,26 +2536,68 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
                         } else {
                             var frag = document.createDocumentFragment();
                             data.histories.forEach(function (h) {
+                                var svgNs = 'http://www.w3.org/2000/svg';
+                                var makeIcon = function (name) {
+                                    var svg = document.createElementNS(svgNs, 'svg');
+                                    svg.setAttribute('class', 'ic');
+                                    svg.setAttribute('viewBox', '0 0 24 24');
+                                    svg.setAttribute('aria-hidden', 'true');
+                                    var use = document.createElementNS(svgNs, 'use');
+                                    use.setAttribute('href', '#i-' + name);
+                                    svg.appendChild(use);
+                                    return svg;
+                                };
+                                var makeTime = function (cls, icon, style, fallback) {
+                                    var wrap = document.createElement('span');
+                                    wrap.className = 'lev-time ' + cls;
+                                    var time = document.createElement('time');
+                                    time.setAttribute('data-local-dt', style);
+                                    if (h.created_at_iso) time.setAttribute('datetime', h.created_at_iso);
+                                    time.textContent = (h.created_at_iso && window.formatLocalDateTime)
+                                        ? window.formatLocalDateTime(h.created_at_iso, style)
+                                        : fallback;
+                                    wrap.appendChild(makeIcon(icon));
+                                    wrap.appendChild(time);
+                                    return wrap;
+                                };
+
                                 var li = document.createElement('li');
-                                li.className = 'ev';
-                                var dot = document.createElement('span');
-                                dot.className = 'ev-dot';
-                                var box = document.createElement('div');
-                                var strong = document.createElement('strong');
-                                strong.textContent = h.text || '';
-                                var small = document.createElement('small');
-                                var time = document.createElement('time');
-                                time.setAttribute('data-local-dt', 'short');
-                                if (h.created_at_iso) time.setAttribute('datetime', h.created_at_iso);
-                                time.textContent = (h.created_at_iso && window.formatLocalDateTime)
-                                    ? window.formatLocalDateTime(h.created_at_iso, 'short')
-                                    : (h.created_at_short || '');
-                                small.appendChild(time);
-                                small.appendChild(document.createTextNode(' \u2022 ' + (h.user || 'System')));
-                                box.appendChild(strong);
-                                box.appendChild(small);
-                                li.appendChild(dot);
-                                li.appendChild(box);
+                                li.className = 'lev';
+
+                                var avatar = document.createElement('span');
+                                avatar.setAttribute('aria-hidden', 'true');
+                                if (h.user_initials) {
+                                    avatar.className = 'tb-avatar lev-avatar';
+                                    if (h.user_role) avatar.setAttribute('data-role', h.user_role);
+                                    avatar.textContent = h.user_initials;
+                                } else {
+                                    avatar.className = 'lev-avatar lev-system';
+                                    avatar.appendChild(makeIcon('settings'));
+                                }
+
+                                var body = document.createElement('div');
+                                body.className = 'lev-body';
+                                var top = document.createElement('div');
+                                top.className = 'lev-top';
+                                var who = document.createElement('strong');
+                                who.className = 'lev-who';
+                                who.textContent = h.user || 'System';
+                                var when = document.createElement('span');
+                                when.className = 'lev-when';
+                                var shortParts = (h.created_at_short || '').split(' · ');
+                                when.appendChild(makeTime('lev-date', 'calendar', 'date', shortParts[0] || ''));
+                                when.appendChild(makeTime('lev-clock', 'clock', 'time', shortParts[1] || ''));
+                                top.appendChild(who);
+                                top.appendChild(when);
+
+                                var text = document.createElement('p');
+                                text.className = 'lev-text';
+                                text.textContent = h.text || '';
+
+                                body.appendChild(top);
+                                body.appendChild(text);
+                                li.appendChild(avatar);
+                                li.appendChild(body);
                                 frag.appendChild(li);
                             });
                             histList.replaceChildren(frag);

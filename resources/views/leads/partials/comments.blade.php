@@ -17,7 +17,7 @@
                 <textarea name="body" rows="3" maxlength="2000" required placeholder="Site observations, client requests, follow-ups…">{{ old('body') }}</textarea>
             </label>
             <div class="lc-actions">
-                <button class="btn btn-primary btn-sm" type="submit">Post Comment</button>
+                <button class="btn btn-secondary btn-sm" type="submit">Post Comment</button>
             </div>
         </form>
     @endcan

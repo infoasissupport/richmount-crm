@@ -94,6 +94,84 @@ class ProjectTest extends TestCase
             ->assertJsonCount(16, 'awaiting_po');
     }
 
+    public function test_awaiting_table_filters_by_search_and_stage_without_changing_the_kpi(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        foreach (['Alpha Towers', 'Beta Villas'] as $index => $clientName) {
+            Project::create([
+                'project_number' => 'PRJ-AWAIT-'.$index,
+                'name' => 'Awaiting '.$clientName,
+                'branch_id' => $branch->id,
+                'client_name' => $clientName,
+                'contract_value' => 1000,
+                'status' => 'popending',
+            ]);
+        }
+
+        $this->actingAs($superAdmin);
+
+        $unfiltered = $this->get(route('projects.index'))->assertOk();
+        $awaitingKpi = $unfiltered->viewData('kpis')['awaiting_activation'];
+
+        $this->get(route('projects.index', ['await_search' => 'Alpha']))
+            ->assertOk()
+            ->assertViewHas('projectsAwaitingPo', fn ($projects) => $projects->pluck('client_name')->all() === ['Alpha Towers'])
+            ->assertViewHas('awardedWithoutProject', fn ($quotes) => $quotes->isEmpty())
+            ->assertViewHas('kpis', fn ($kpis) => $kpis['awaiting_activation'] === $awaitingKpi);
+
+        $this->get(route('projects.index', ['await_stage' => 'awarded']))
+            ->assertOk()
+            ->assertViewHas('projectsAwaitingPo', fn ($projects) => $projects->isEmpty());
+    }
+
+    public function test_awaiting_table_pages_awarded_quotations_and_po_pending_projects_as_one_list(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        Quotation::where('status', 'awarded')->whereDoesntHave('project')->update(['status' => 'sent']);
+        Project::where('status', 'popending')->update(['status' => 'open']);
+
+        $lead = Lead::firstOrFail();
+        for ($index = 1; $index <= 10; $index++) {
+            Quotation::create([
+                'quote_number' => Quotation::nextQuoteNumber(),
+                'lead_id' => $lead->id,
+                'branch_id' => $branch->id,
+                'prepared_by_id' => $superAdmin->id,
+                'status' => 'awarded',
+                'quote_date' => now()->toDateString(),
+                'validity_days' => 30,
+                'subtotal' => 1000,
+                'vat_amount' => 50,
+                'grand_total' => 1050,
+            ]);
+            Project::create([
+                'project_number' => sprintf('PRJ-MIX-%02d', $index),
+                'name' => 'Mixed Project '.$index,
+                'branch_id' => $branch->id,
+                'client_name' => 'Mixed Client '.$index,
+                'contract_value' => 1000,
+                'status' => 'popending',
+            ]);
+        }
+
+        $this->actingAs($superAdmin);
+
+        $this->get(route('projects.index'))
+            ->assertOk()
+            ->assertViewHas('awaitingPager', fn ($pager) => $pager->total() === 20 && $pager->lastPage() === 2)
+            ->assertViewHas('awardedWithoutProject', fn ($quotes) => $quotes->count() === 10)
+            ->assertViewHas('projectsAwaitingPo', fn ($projects) => $projects->count() === 5);
+
+        $this->get(route('projects.index', ['awaiting_po_page' => 2]))
+            ->assertOk()
+            ->assertViewHas('awardedWithoutProject', fn ($quotes) => $quotes->isEmpty())
+            ->assertViewHas('projectsAwaitingPo', fn ($projects) => $projects->count() === 5);
+    }
+
     public function test_project_detail_transactions_paginate_independently_and_keep_full_totals(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();

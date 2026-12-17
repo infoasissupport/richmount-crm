@@ -39,12 +39,26 @@ class UserController extends Controller
         $roles = Role::with('permissions')->get();
         $permissions = Permission::all();
         // own page parameter so paging the audit log doesn't move the users list (and vice versa)
-        $auditLogs = AuditLog::with('user')
+        $auditLogs = AuditLog::with('user:id,name,role_name')
+            ->when($request->filled('audit_search'), function ($query) use ($request) {
+                $term = '%'.$request->audit_search.'%';
+                $query->where(fn ($subQuery) => $subQuery->where('description', 'like', $term)
+                    ->orWhere('entity_type', 'like', $term)
+                    ->orWhere('ip_address', 'like', $term)
+                    ->orWhereHas('user', fn ($userQuery) => $userQuery->where('name', 'like', $term)));
+            })
+            ->when($request->filled('audit_action'), fn ($query) => $query->where('action', $request->audit_action))
+            ->when(in_array($request->audit_period, ['today', '7', '30'], true), fn ($query) => $query->where(
+                'created_at',
+                '>=',
+                $request->audit_period === 'today' ? now()->startOfDay() : now()->subDays((int) $request->audit_period)->startOfDay(),
+            ))
             ->latest()
             ->latest('id')
             ->paginate(15, ['*'], 'audit_page')
             ->withQueryString()
             ->fragment('auditLog');
+        $auditActions = AuditLog::query()->distinct()->orderBy('action')->pluck('action');
         $hasSuperAdmin = User::where('role_name', 'super_admin')->exists();
 
         if ($request->wantsJson()) {
@@ -54,7 +68,7 @@ class UserController extends Controller
             ]);
         }
 
-        return view('users.index', compact('users', 'branches', 'roles', 'permissions', 'auditLogs', 'hasSuperAdmin'));
+        return view('users.index', compact('users', 'branches', 'roles', 'permissions', 'auditLogs', 'auditActions', 'hasSuperAdmin'));
     }
 
     /**

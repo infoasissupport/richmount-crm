@@ -73,9 +73,10 @@
                 <input type="hidden" class="li-manual" name="{{ $prefix }}[manual_amount]" value="{{ $manual ? 1 : 0 }}">
                 <input class="li-in li-amount" type="number" step="0.01" min="0" name="{{ $prefix }}[amount]" value="{{ $manual ? $amount : '' }}" oninput="calcRow(this)" @readonly($isReadOnly) aria-label="Amount override (AED)">
             </span>
-            @unless($isReadOnly)
-            <button type="button" class="li-override" onclick="toggleAmountOverride(this)" @if($unpriced) hidden @endif title="{{ $manual ? 'Use Qty × Rate again' : 'Type the amount instead of Qty × Rate' }}">{{ $manual ? 'Use Qty × Rate' : 'Override' }}</button>
-            @endunless
+            @if($manual && ! $isReadOnly)
+            {{-- only an amount already typed by an approver can be switched back to Qty × Rate; new overrides are no longer offered --}}
+            <button type="button" class="li-override" onclick="toggleAmountOverride(this)" @if($unpriced) hidden @endif title="Use Qty × Rate again">Use Qty × Rate</button>
+            @endif
         @elseif($manual)
             {{-- an approver's typed amount: sent back unchanged (the server keeps it only while qty and rate are unchanged) --}}
             <input type="hidden" class="li-manual" name="{{ $prefix }}[manual_amount]" value="1">

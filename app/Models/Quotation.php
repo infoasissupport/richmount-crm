@@ -200,23 +200,6 @@ class Quotation extends Model
     }
 
     /**
-     * Hide project engineers' draft quotations from Estimation quotation listings while
-     * keeping them reachable from the linked lead, activity timeline, and builder.
-     */
-    public function scopeWithoutEngineerDraftsFor(Builder $query, User $user): Builder
-    {
-        if (! $user->isEstimation()) {
-            return $query;
-        }
-
-        return $query->where(function ($q) use ($user) {
-            $q->where('status', '!=', 'draft')
-                ->orWhere('prepared_by_id', $user->id)
-                ->orWhereDoesntHave('preparedBy', fn ($pq) => $pq->where('role_name', 'engineer'));
-        });
-    }
-
-    /**
      * Only each lead's latest quotation: newest created_at, the higher id breaking ties (ids follow insert order).
      * The choice is made across all of the lead's (non-deleted) quotations before any other filter, so every
      * field shown — number, total, date, status — comes from that one record. Quote numbers are not used:

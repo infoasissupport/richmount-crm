@@ -1173,7 +1173,7 @@ class QuotationTest extends TestCase
         $this->get('/quotations/builder')->assertForbidden();
     }
 
-    public function test_estimation_hides_engineer_drafts_in_quotes_list_but_shows_and_edits_from_lead_timeline(): void
+    public function test_estimation_can_view_and_edit_engineer_drafts_in_quotes_list_and_lead_timeline(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
         $estimator = User::where('role_name', 'estimation')
@@ -1209,14 +1209,21 @@ class QuotationTest extends TestCase
 
         $this->actingAs($estimator);
 
-        // /quotations index hides engineer drafts from Estimation
+        // /quotations index shows both Estimation's own drafts and engineer-drafted quotations with Edit action
         $this->get('/quotations')
             ->assertOk()
-            ->assertDontSee($engineerDraft->quote_number)
+            ->assertSee($engineerDraft->quote_number)
+            ->assertSee("aria-label=\"Edit {$engineerDraft->quote_number}\"", false)
             ->assertSee('QT-EST-DRAFT-001');
 
+        // Mobile API also includes engineer drafts for Estimation User
+        $this->actingAs($estimator, 'sanctum')
+            ->getJson('/api/v1/quotations')
+            ->assertOk()
+            ->assertSee($engineerDraft->quote_number);
+
         // Lead detail Activity Timeline + Linked Quotations show the engineer's draft with Edit links
-        $this->get("/leads/{$lead->id}")
+        $this->actingAs($estimator)->get("/leads/{$lead->id}")
             ->assertOk()
             ->assertSee($engineerDraft->quote_number)
             ->assertSee("Quotation {$engineerDraft->quote_number} created as draft by {$engineer->name}")
@@ -1233,13 +1240,6 @@ class QuotationTest extends TestCase
         ])->assertRedirect();
 
         $this->assertSame(1200.0, (float) $engineerDraft->fresh()->subtotal);
-
-        // Once submitted for approval (pending), it also appears in Estimation's /quotations index
-        $engineerDraft->update(['status' => 'pending']);
-
-        $this->get('/quotations')
-            ->assertOk()
-            ->assertSee($engineerDraft->quote_number);
     }
 
     public function test_project_engineer_cannot_edit_or_reopen_sent_or_approved_quotations(): void

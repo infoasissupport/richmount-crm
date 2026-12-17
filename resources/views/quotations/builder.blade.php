@@ -143,24 +143,37 @@
 <div class="dash-scroll q-builder-scroll">
     {{-- Open Quotation Workspace Tabs (not in the edit popup) --}}
     @unless(request()->boolean('embed'))
-    <div class="ws-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; gap: 8px;">
-        <div style="display: flex; align-items: center; gap: 10px; overflow-x: auto; flex: 1;">
+    <nav class="qtabs" aria-label="Open quotations">
+        <span class="qtabs-label">
+            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
+            Open quotes
+        </span>
+        <div class="qtabs-list">
             @if($quote)
-                <div class="ws-tab active" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1.5px solid var(--primary, #A30D2D); color: var(--primary, #A30D2D); font-weight: 500;">
-                    <span>{{ $quote->quote_number }} - {{ $quote->lead->company_name }}</span>
-                    <a href="{{ route('quotations.index') }}" title="Close" style="color: var(--primary); text-decoration: none; font-size: 13px; line-height: 1; opacity: 0.8;">&times;</a>
+                <div class="qtab active" aria-current="page">
+                    <span class="qtab-dot st-{{ $quote->status }}" title="{{ ucfirst($quote->status) }}"></span>
+                    <span class="qtab-text">
+                        <strong>{{ $quote->quote_number }}</strong>
+                        <small>{{ $quote->lead->company_name }}</small>
+                    </span>
+                    <a class="qtab-close" href="{{ route('quotations.index') }}" title="Close" aria-label="Close {{ $quote->quote_number }}">
+                        <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                    </a>
                 </div>
             @endif
             @foreach($openQuotes ?? [] as $oq)
                 @if(!$quote || $quote->id !== $oq->id)
-                    <a class="ws-tab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; background: #f8fafc; border: 1px solid #e2e8f0; color: #475569;">
-                        <span>{{ $oq->quote_number }}</span>
-                        <small style="color: #94a3b8;">({{ $oq->lead->company_name }})</small>
+                    <a class="qtab" href="{{ route('quotations.builder', ['id' => $oq->id]) }}" title="{{ $oq->quote_number }} · {{ $oq->lead->company_name }} ({{ ucfirst($oq->status) }})">
+                        <span class="qtab-dot st-{{ $oq->status }}"></span>
+                        <span class="qtab-text">
+                            <strong>{{ $oq->quote_number }}</strong>
+                            <small>{{ $oq->lead->company_name }}</small>
+                        </span>
                     </a>
                 @endif
             @endforeach
         </div>
-    </div>
+    </nav>
     @endunless
 
     {{-- Workflow Status Stepper --}}

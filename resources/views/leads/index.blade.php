@@ -16,7 +16,7 @@
     </div>
     <div class="page-actions">
         @can('leads.create')
-        <button class="btn btn-primary" type="button" onclick="openNewLeadModal()">
+        <button class="btn btn-primary btn-lg" type="button" onclick="openNewLeadModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
             New Lead
         </button>

@@ -353,6 +353,13 @@ background: rgba(255, 255, 255, .08);
 .btn-danger { background: var(--red); color: #fff; }
 .btn-danger:hover { background: #B42A2A; }
 .btn-success { background: var(--green); color: #fff; }
+/* quotation builder header: each action in its own colour, PDF red, Clone teal, Draft amber (the app's draft status colour) */
+.btn-pdf { background: #D32F2F; color: #fff; border: 1px solid #D32F2F; }
+.btn-pdf:hover { background: #B71C1C; border-color: #B71C1C; }
+.btn-clone { background: #0E8A8A; color: #fff; border: 1px solid #0E8A8A; }
+.btn-clone:hover { background: #0B6F6F; border-color: #0B6F6F; }
+.btn-draft { background: var(--amber); color: #fff; border: 1px solid var(--amber); }
+.btn-draft:hover { background: #9A6106; border-color: #9A6106; }
 .btn .ic { width: 17px; height: 17px; }
 
 .split-btn { display: flex; position: relative; }
@@ -2150,7 +2157,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .kpi.static:hover { transform: none; border-color: var(--line); box-shadow: var(--shadow); }
 
 /* quotation editor */
-.q-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.q-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
 .q-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .q-side {
   display: flex;
@@ -2334,9 +2341,9 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .q-summary .sum-row.grand { border-bottom: 0; border-top: 2px solid var(--primary); margin-top: 6px; padding-top: 10px; font-size: 15px; color: var(--text); font-weight: 700; }
 .q-summary .sum-row.grand b { color: var(--primary); font-size: 17px; }
 .disc-ctl { display: inline-flex; gap: 6px; align-items: center; }
-.disc-ctl input { width: 100px; height: 32px; padding: 0 8px;
+.disc-ctl input { width: 80px; height: 32px; padding: 0 8px;
    border: 1px solid var(--line); border-radius: 6px; text-align: left; font-size: 12.5px; }
-.q-summary .select-wrap.mini select { min-width: 72px; }
+.q-summary .select-wrap.mini select { min-width: 0; width: 66px; padding: 0 24px 0 9px; background-position: right 8px center; }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line-soft); border-radius: 8px; }
 .file-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -3386,10 +3393,10 @@ textarea:focus, textarea:focus-visible,
   .q-main > .q-items-card ~ * { order: 3; }
   .q-side > * { order: 4; }
 }
-/* 992px and below: the Summary's Discount and VAT controls get the same width and shape (number box + 76px unit box),
+/* 992px and below: the Summary's Discount and VAT controls get the same width and shape (number box + 66px unit box),
    so both line up on the right edge with the amounts */
 @media (max-width: 992px) {
-  .q-summary .disc-ctl, .q-summary .vat-input { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; width: min(220px, 60%); flex: none; }
+  .q-summary .disc-ctl, .q-summary .vat-input { display: grid; grid-template-columns: minmax(0, 1fr) 66px; gap: 6px; width: min(160px, 55%); flex: none; }
   .q-summary .disc-ctl input, .q-summary .vat-input input { width: 100%; height: 34px; padding: 0 8px; text-align: left; font-size: 13px; }
   .q-summary .disc-ctl .select-wrap.mini { display: block; width: 100%; }
   .q-summary .disc-ctl .select-wrap.mini select { width: 100%; min-width: 0; height: 34px; }
@@ -3562,10 +3569,10 @@ textarea:focus, textarea:focus-visible,
 .btn.lead-close-btn { color: var(--red); border-color: var(--red-soft); }
 .btn.lead-close-btn:hover { background: var(--red-soft); color: var(--red); }
 
-/* Quotation line items: qty / unit price / amount are plain input boxes (no up-down spinner) */
-.li-in[type=number] { -moz-appearance: textfield; appearance: textfield; }
-.li-in[type=number]::-webkit-inner-spin-button,
-.li-in[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Quotation line items and totals (discount, VAT %): plain input boxes, no up-down spinner */
+.li-in[type=number], #discountValue, #vatPercent { -moz-appearance: textfield; appearance: textfield; }
+.li-in[type=number]::-webkit-inner-spin-button, #discountValue::-webkit-inner-spin-button, #vatPercent::-webkit-inner-spin-button,
+.li-in[type=number]::-webkit-outer-spin-button, #discountValue::-webkit-outer-spin-button, #vatPercent::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* Quotation line items: Unit is a dropdown (Nos, Sqm, M², Lsm, M³) sized like the other row inputs */
 .select-wrap.li-unit-wrap { width: 100px; }
@@ -3602,3 +3609,25 @@ textarea:focus, textarea:focus-visible,
 }
 #createProjectModal .cp-stack { display: flex; flex-direction: column; gap: 12px; }
 #createProjectModal .cp-stack textarea { width: 100%; min-height: 96px; }
+
+/* Quotation builder: strip of open quotations (number, customer, status dot) above the stepper */
+.qtabs { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); min-width: 0; }
+.qtabs-label { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 11.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding-right: 12px; border-right: 1px solid var(--line); }
+.qtabs-list { display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin; padding: 2px 0; }
+.qtab { display: inline-flex; align-items: center; gap: 9px; flex: none; max-width: 240px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--bg); color: var(--text-2); text-decoration: none; transition: background .15s, border-color .15s; }
+.qtab:hover { background: #fff; border-color: var(--line); }
+.qtab.active { background: var(--primary-soft); border-color: var(--primary-line); color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); padding-left: 12px; }
+.qtab-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.qtab-text strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.qtab-text small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; }
+.qtab.active .qtab-text small { color: #B05873; }
+.qtab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.qtab-dot.st-draft { background: var(--amber); }
+.qtab-dot.st-pending { background: var(--blue); }
+.qtab-dot.st-approved { background: var(--green); }
+.qtab-dot.st-sent { background: var(--purple); }
+.qtab-dot.st-awarded { background: var(--primary); }
+.qtab-dot.st-rejected { background: var(--red); }
+.qtab-close { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--primary); opacity: .75; flex: none; }
+.qtab-close:hover { background: var(--primary-soft-2); opacity: 1; }
+@media (max-width: 768px) { .qtabs-label { display: none; } .qtabs { padding-left: 8px; } }

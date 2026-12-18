@@ -5,11 +5,7 @@
 --}}
 @php $isReadOnly = $isReadOnly ?? false; @endphp
 <tr class="section-row">
-    <td class="li-no" aria-hidden="true" style="text-align: center;">
-        <span class="sec-badge" title="Section Heading">
-            <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-menu"/></svg>
-        </span>
-    </td>
+    <td class="li-no" aria-hidden="true"></td>
     <td colspan="4">
         <div class="sec-head">
             <input class="li-in li-section" list="sectionSuggestions" name="{{ $prefix }}[description]" value="{{ $value }}" maxlength="200" placeholder="Section heading, e.g. PRELIMINARIES" aria-label="Section heading" @readonly($isReadOnly)>

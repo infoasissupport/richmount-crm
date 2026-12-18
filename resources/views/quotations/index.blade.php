@@ -78,7 +78,7 @@
             <table class="table cards" id="quotesList">
                 <thead>
                     <tr>
-                        <th>Sl No</th>
+                        <th class="dt-no">Sl No</th>
                         <th>Quote No</th>
                         <th>Client</th>
                         <th>Project</th>
@@ -89,7 +89,7 @@
                             Date
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
                         </th>
-                        <th class="ta-c">Action</th>
+                        <th class="ta-r">Action</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -171,7 +171,7 @@
                                     {{ $q->quote_date->format('d M Y') }}
                                 </span>
                             </td>
-                            <td class="ta-c" data-label="Action">
+                            <td class="ta-r" data-label="Action">
                                 <span class="row-actions">
                                     <a class="act view" href="{{ route('quotations.builder', ['id' => $q->id, 'preview' => 1]) }}" title="View Quotation"
                                        aria-label="View {{ $quoteDisplay }}" data-quote-preview='@json($quotePreview)'>
@@ -183,7 +183,7 @@
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                     </a>
                                     @endif
-                                    <button type="button" class="act" data-row-menu title="More" aria-label="More actions for {{ $quoteDisplay }}" aria-haspopup="menu" aria-expanded="false">
+                                    <button type="button" class="act more" data-row-menu title="More" aria-label="More actions for {{ $quoteDisplay }}" aria-haspopup="menu" aria-expanded="false">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
                                     </button>
                                     <div class="popover row-menu" role="menu" hidden>
@@ -255,9 +255,7 @@
             </table>
         </div>
 
-        @if($quotations->total() > 0)
-            {{ $quotations->withQueryString()->links() }}
-        @endif
+        {{ $quotations->withQueryString()->links() }}
     </section>
 </div>
 
@@ -351,6 +349,7 @@
         var form = document.getElementById('listSendForm');
         if (form) form.action = '/quotations/' + id + '/send';
         document.getElementById('smQuoteNo').textContent = quoteNo || 'Generated when sent';
+        document.getElementById('smQuoteNoWrap').classList.toggle('is-pending', !quoteNo);
         document.getElementById('smCustomer').textContent = customer;
         document.getElementById('smProject').textContent = project;
         document.getElementById('smAmount').textContent = 'AED ' + subtotal;
@@ -384,25 +383,26 @@
             @csrf
             <div class="modal-body" style="padding-top: 14px;">
                 {{-- Quotation Summary Card --}}
-                <div style="background: #FAFAFA; border: 1px solid #EDEDED; border-radius: 10px; padding: 16px; margin-bottom: 18px;">
-                    <div style="display: grid; grid-template-columns: 130px 1fr; row-gap: 12px; column-gap: 16px; font-size: 13px;">
-                        <span style="color: var(--muted, #6c757d);">Customer</span>
-                        <span style="font-weight: 600; color: #111;" id="smCustomer"></span>
-
-                        <span style="color: var(--muted, #6c757d);">Project</span>
-                        <span style="font-weight: 600; color: #111;" id="smProject"></span>
-
-                        <span style="color: var(--muted, #6c757d);">Quote Number</span>
-                        <span style="font-weight: 600; color: #111;" id="smQuoteNo"></span>
-
-                        <span style="color: var(--muted, #6c757d);">Amount</span>
-                        <span style="font-weight: 600; color: #111;" id="smAmount"></span>
-
-                        <span style="color: var(--muted, #6c757d);">Tax (VAT 5%)</span>
-                        <span style="font-weight: 600; color: #111;" id="smTax"></span>
-
-                        <span style="color: var(--muted, #6c757d);">Grand Total</span>
-                        <span style="font-weight: 700; color: #111;" id="smTotal"></span>
+                <div class="send-summary">
+                    <div class="ss-head">
+                        <span class="ss-ic" aria-hidden="true"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-building"/></svg></span>
+                        <div class="ss-who">
+                            <small>Customer</small>
+                            <strong id="smCustomer"></strong>
+                            <span class="ss-project"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg><span id="smProject"></span></span>
+                        </div>
+                        <span class="ss-qno" id="smQuoteNoWrap" title="Quote Number">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
+                            <span id="smQuoteNo"></span>
+                        </span>
+                    </div>
+                    <div class="ss-amounts">
+                        <div class="ss-row"><span>Amount</span><b id="smAmount"></b></div>
+                        <div class="ss-row"><span>Tax (VAT 5%)</span><b id="smTax"></b></div>
+                        <div class="ss-grand">
+                            <span>Grand Total<small>Including VAT</small></span>
+                            <b id="smTotal"></b>
+                        </div>
                     </div>
                 </div>
 

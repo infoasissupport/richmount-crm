@@ -20,7 +20,7 @@
     </div>
     <div class="page-actions">
         @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
-        <button class="btn btn-ghost" type="button" onclick="openTransferModal()">
+        <button class="btn btn-transfer" type="button" onclick="openTransferModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
             New Transfer
         </button>
@@ -28,8 +28,8 @@
 
         @if(auth()->user()->can('expenses.create') && ! $isTransferLocked)
         <button class="btn btn-primary" type="button" onclick="openExpenseModal()">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
-            Add Expense<span class="lbl-extra"> / Scan Receipt</span>
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+            Add Expense
         </button>
         @endif
     </div>
@@ -54,31 +54,21 @@
             <span class="kpi-value">AED {{ number_format($kpis['cash_in_hand'], 2) }}</span>
             {{-- engineers and estimation users see their own float; accounts/admins see all staff plus their own balance --}}
             <span class="kpi-label">{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand' : 'My Cash in Hand' }}</span>
-            <span class="kpi-note">
-                @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
-                    Across all staff{{ auth()->user()->canHoldPettyCash() ? ' · Yours: AED ' . number_format((float) auth()->user()->cash_balance, 2) : '' }}
-                @else
-                    Your current petty cash float
-                @endif
-            </span>
         </div>
 
         <div class="kpi static">
             <span class="kpi-value">AED {{ number_format($kpis['cash_expense'], 2) }}</span>
             <span class="kpi-label">Cash Expenses</span>
-            <span class="kpi-note">Petty cash spent</span>
         </div>
 
         <div class="kpi static">
             <span class="kpi-value">AED {{ number_format($kpis['card_expense'], 2) }}</span>
             <span class="kpi-label">Card Expenses</span>
-            <span class="kpi-note">Company cards</span>
         </div>
 
         <div class="kpi static">
             <span class="kpi-value">AED {{ number_format($kpis['transfers'], 2) }}</span>
             <span class="kpi-label">Total Transfers</span>
-            <span class="kpi-note">Accountant float disbursed</span>
         </div>
     </section>
 
@@ -131,12 +121,16 @@
             </div>
         @endif
 
-        <div class="table-wrap">
+        <div class="table-wrap recent-wrap scroll-5">
             <table class="table" id="transferList">
                 <thead>
                     <tr>
+                        <th class="dt-no">Sl No</th>
                         <th>Transfer No</th>
-                        <th>Date</th>
+                        <th>
+                            Date
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+                        </th>
                         <th>Sender</th>
                         <th>Receiver</th>
                         <th>Method</th>
@@ -150,13 +144,50 @@
                         @php
                             $transferDetails = $tr->detailsPayload(auth()->user());
                             $needsMyAction = collect($transferDetails['can'])->except('edit')->contains(true) && $tr->status !== 'approved';
+                            $senderIsCompany = ! $tr->fromUser || $transferDetails['from'] === 'Main Float / Company';
+                            [$methodIcon, $methodTone] = match ($tr->payment_method) {
+                                'bank_transfer' => ['building', 'purple'],
+                                'cheque' => ['file-text', 'amber'],
+                                default => ['wallet', 'blue'],
+                            };
                         @endphp
                         <tr class="clickable" title="Click to view {{ $tr->transfer_number }}" data-transfer-id="{{ $tr->id }}" data-transfer='@json($transferDetails)' onclick="onTransferRowClick(event, this)" @class(['needs-action' => $needsMyAction])>
+                            <td class="dt-no t-idx" data-label="Sl No">{{ $transfers->firstItem() + $loop->index }}</td>
                             <td class="strong t-no">{{ $tr->transfer_number }}</td>
-                            <td class="t-date">{{ $tr->date->format('d M Y') }}</td>
-                            <td class="t-from" data-label="From">{{ $transferDetails['from'] }}</td>
-                            <td class="t-to" data-label="To"><b>{{ $tr->toUser->name }}</b></td>
-                            <td class="t-method">{{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}</td>
+                            <td class="t-date">
+                                <span class="cell-date">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                    {{ $tr->date->format('d M Y') }}
+                                </span>
+                            </td>
+                            <td class="t-from" data-label="From">
+                                <span class="cell-who">
+                                    @if($senderIsCompany)
+                                        <span class="avatar sm t-company" aria-hidden="true"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-building"/></svg></span>
+                                    @else
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($transferDetails['from']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($transferDetails['from']) }}</span>
+                                    @endif
+                                    <span class="cell-text">
+                                        {{ $transferDetails['from'] }}
+                                        <small>Sender</small>
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="strong t-to" data-label="To">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($tr->toUser->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($tr->toUser->name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $tr->toUser->name }}
+                                        <small>Receiver</small>
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="t-method">
+                                <span class="pill pill-{{ $methodTone }} src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $methodIcon }}"/></svg>
+                                    {{ ucfirst(str_replace('_', ' ', $tr->payment_method)) }}
+                                </span>
+                            </td>
                             <td class="num t-amt">
                                 <b>{{ number_format($tr->amount, 2) }}</b>
                                 @if($tr->wasCorrected())
@@ -173,21 +204,23 @@
                                 @endif
                             </td>
                             <td class="t-status">
-                                <span class="pill pill-{{ $tr->statusTone() }}">{{ $tr->statusLabel() }}</span>
+                                <span class="pill pill-{{ $tr->statusTone() }}"><i></i>{{ $tr->statusLabel() }}</span>
                                 @if($needsMyAction)
                                     <div class="t-needs">Your action needed</div>
                                 @endif
                             </td>
-                            <td class="ta-c t-act">
-                                <button class="btn btn-ghost btn-sm" type="button" onclick='openTransferDetails(@json($transferDetails))' title="View details{{ $needsMyAction ? ' & take action' : '' }}" aria-label="View {{ $tr->transfer_number }}">
-                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                    {{ $needsMyAction ? 'View & Action' : 'View' }}
-                                </button>
+                            <td class="ta-c cell-act t-act">
+                                <span class="row-actions">
+                                    <button class="act view" type="button" onclick='openTransferDetails(@json($transferDetails))' title="View details{{ $needsMyAction ? ' & take action' : '' }}" aria-label="View {{ $tr->transfer_number }}{{ $needsMyAction ? ' and take action' : '' }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                        <span class="act-label">{{ $needsMyAction ? 'View & Action' : 'View' }}</span>
+                                    </button>
+                                </span>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="empty">
+                            <td colspan="9" class="empty">
                                 {{ request('transfer_search') || request('transfer_status', 'all') !== 'all' ? 'No transfers match your search.' : 'No internal transfers recorded.' }}
                             </td>
                         </tr>
@@ -227,10 +260,11 @@
                     </div>
             </header>
 
-            <div class="table-wrap">
+            <div class="table-wrap recent-wrap scroll-5">
                 <table class="table" id="cashList">
                     <thead>
                         <tr>
+                            <th class="dt-no">Sl No</th>
                             <th>Staff</th>
                             <th>Branch</th>
                             <th>Zoho Petty Cash</th>
@@ -241,24 +275,35 @@
                     <tbody>
                         @forelse($engineerBalances as $eng)
                             <tr>
-                                <td class="c-name">
-                                    <b>{{ $eng->name }}</b>
-                                    @if(auth()->user()->isSuperAdmin() || auth()->user()->isAccountant())
-                                        <small style="display: block; color: var(--muted); font-size: 11px;">{{ $eng->role_label }}</small>
-                                    @endif
+                                <td class="dt-no c-idx" data-label="Sl No">{{ $engineerBalances->firstItem() + $loop->index }}</td>
+                                <td class="strong c-name">
+                                    <span class="cell-who">
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($eng->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($eng->name) }}</span>
+                                        <span class="cell-text">
+                                            {{ $eng->name }}
+                                            <small>{{ $eng->role_label }}</small>
+                                        </span>
+                                    </span>
                                 </td>
                                 <td class="c-branch"><span class="pill pill-gray">{{ $eng->branch?->short_name ?? '—' }}</span></td>
-                                <td class="c-zoho" data-label="Zoho"><small>{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small></td>
-                                <td class="num c-bal"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
-                                <td class="ta-c c-act">
-                                    <button class="act view" type="button" onclick="showLedger({{ $eng->id }}, '{{ addslashes($eng->name) }}')" title="View Ledger">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
-                                    </button>
+                                <td class="c-zoho" data-label="Zoho">
+                                    <span class="pill pill-gray src-pill">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
+                                        <small>{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small>
+                                    </span>
+                                </td>
+                                <td @class(['num c-bal', 'is-neg' => $eng->cash_balance < 0])><b>{{ number_format($eng->cash_balance, 2) }}</b></td>
+                                <td class="ta-c cell-act c-act">
+                                    <span class="row-actions">
+                                        <button class="act view" type="button" onclick="showLedger({{ $eng->id }}, '{{ addslashes($eng->name) }}')" title="View Ledger" aria-label="View ledger for {{ $eng->name }}">
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                        </button>
+                                    </span>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="empty">
+                                <td colspan="6" class="empty">
                                     {{ request('cash_search') || request('cash_branch') ? 'No staff match your search.' : 'No cash holders found.' }}
                                 </td>
                             </tr>

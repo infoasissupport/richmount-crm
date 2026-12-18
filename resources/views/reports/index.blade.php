@@ -53,7 +53,6 @@
             $totalExpenses = collect($data)->sum('total_expenses');
             $totalOutstanding = collect($data)->sum('outstanding_amount');
             $totalProfit = collect($data)->sum('net_profit');
-            $avgMargin = $totalInvoiced > 0 ? round(($totalProfit / $totalInvoiced) * 100, 2) : 0;
         @endphp
 
         {{-- same look as the dashboard figures (partials/kpi-cards): no icon, the number carries the card's colour --}}
@@ -81,7 +80,6 @@
             <div class="kpi static {{ $totalProfit < 0 ? 'is-loss' : '' }}">
                 <span class="kpi-value">AED {{ number_format($totalProfit, 2) }}</span>
                 <span class="kpi-label">Net Profit</span>
-                <span class="kpi-note">{{ $avgMargin }}% margin</span>
             </div>
         </section>
 
@@ -176,9 +174,7 @@
                     </tbody>
                 </table>
             </div>
-            @if($projectRows->total() > 0)
-                {{ $projectRows->links() }}
-            @endif
+            {{ $projectRows->links() }}
         </section>
 
     @elseif($reportType === 'vat')
@@ -266,7 +262,7 @@
                 <section class="card">
                     <header class="card-head ledger-head">
                         <div class="ledger-who">
-                            <span class="avatar av-pink" aria-hidden="true">{{ strtoupper(substr($engLedger['engineer_name'], 0, 2)) }}</span>
+                            <span class="avatar av-{{ \App\Support\Avatar::tone($engLedger['engineer_name']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($engLedger['engineer_name']) }}</span>
                             <div class="ledger-name">
                                 <h2>{{ $engLedger['engineer_name'] }}</h2>
                                 <small>{{ $engLedger['branch'] }} &bull; {{ $engLedger['email'] }}</small>
@@ -289,10 +285,11 @@
                         </div>
                     </header>
 
-                    <div class="table-wrap page">
+                    <div class="table-wrap page recent-wrap">
                         <table class="table ledger-table">
                             <thead>
                                 <tr>
+                                    <th class="rl-no">Sl No</th>
                                     <th>Entry Type</th>
                                     <th>Date</th>
                                     <th>Reference No</th>
@@ -302,24 +299,34 @@
                             </thead>
                             <tbody>
                                 @forelse($engLedger['history'] as $entry)
+                                    @php
+                                        [$entryTone, $entryIcon] = match ($entry['type']) {
+                                            'transfer_in' => ['green', 'arrow-down'],
+                                            'transfer_out' => ['blue', 'arrow-up'],
+                                            default => ['amber', 'receipt'],
+                                        };
+                                        $isCredit = $entry['type'] === 'transfer_in';
+                                    @endphp
                                     <tr>
+                                        <td class="rl-no l-idx">{{ $engLedger['history']->firstItem() + $loop->index }}</td>
                                         <td class="l-type">
-                                            @if($entry['type'] === 'transfer_in')
-                                                <span class="pill pill-success">Float Received</span>
-                                            @else
-                                                <span class="pill pill-warning">Cash Expense</span>
-                                            @endif
+                                            <span class="pill pill-{{ $entryTone }}"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $entryIcon }}"/></svg>{{ $entry['type_label'] }}</span>
                                         </td>
-                                        <td class="l-date">{{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}</td>
+                                        <td class="l-date">
+                                            <span class="cell-date">
+                                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                                {{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}
+                                            </span>
+                                        </td>
                                         <td class="strong l-ref">{{ $entry['reference'] }}</td>
-                                        <td class="l-notes">{{ $entry['notes'] }}</td>
-                                        <td class="num l-amount {{ $entry['type'] === 'transfer_in' ? 'rep-pos' : 'rep-neg' }}">
-                                            {{ $entry['type'] === 'transfer_in' ? '+' : '-' }} {{ number_format($entry['amount'], 2) }}
+                                        <td class="l-notes" title="{{ $entry['notes'] }}">{{ $entry['notes'] }}</td>
+                                        <td class="num l-amount {{ $isCredit ? 'rep-pos' : 'rep-neg' }}">
+                                            <b>{{ $isCredit ? '+' : '-' }} {{ number_format($entry['amount'], 2) }}</b>
                                         </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="5" class="ta-c empty">No transactions recorded in ledger.</td>
+                                        <td colspan="6" class="ta-c empty">No transactions recorded in ledger.</td>
                                     </tr>
                                 @endforelse
                             </tbody>

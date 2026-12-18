@@ -389,4 +389,48 @@ class QuotationBuilderTest extends TestCase
         $this->assertStringContainsString('class="rte-bar"', $draftHtml);
         $this->assertStringContainsString('onclick="addLineItemRow()"', $draftHtml);
     }
+
+    public function test_opened_quotations_stay_as_tabs_until_closed(): void
+    {
+        $estimator = $this->user('estimation');
+        [$first, $second, $third] = Quotation::accessibleBy($estimator)->take(3)->get()->all();
+        $this->actingAs($estimator);
+
+        $this->get(route('quotations.builder', ['id' => $first->id]));
+        $this->get(route('quotations.builder', ['id' => $second->id]));
+        $this->get(route('quotations.builder', ['id' => $third->id]))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'href="'.route('quotations.builder', ['id' => $first->id]).'" role="tab"',
+                'href="'.route('quotations.builder', ['id' => $second->id]).'" role="tab"',
+                'href="'.route('quotations.builder', ['id' => $third->id]).'" role="tab"',
+            ], false)
+            ->assertSee(route('quotations.close-tab', $third))
+            ->assertDontSee(route('quotations.close-tab', $first));
+
+        // closing a background tab keeps the current quotation open
+        $this->from(route('quotations.builder', ['id' => $third->id]))
+            ->post(route('quotations.close-tab', $first), ['current' => $third->id])
+            ->assertRedirect(route('quotations.builder', ['id' => $third->id]));
+
+        $this->get(route('quotations.builder', ['id' => $third->id]))
+            ->assertDontSee('href="'.route('quotations.builder', ['id' => $first->id]).'" role="tab"', false)
+            ->assertSee('href="'.route('quotations.builder', ['id' => $second->id]).'" role="tab"', false);
+    }
+
+    public function test_closing_the_current_tab_opens_its_neighbour_and_the_last_one_returns_to_the_list(): void
+    {
+        $estimator = $this->user('estimation');
+        [$first, $second] = Quotation::accessibleBy($estimator)->take(2)->get()->all();
+        $this->actingAs($estimator);
+
+        $this->get(route('quotations.builder', ['id' => $first->id]));
+        $this->get(route('quotations.builder', ['id' => $second->id]));
+
+        $this->post(route('quotations.close-tab', $second), ['current' => $second->id])
+            ->assertRedirect(route('quotations.builder', ['id' => $first->id]));
+
+        $this->post(route('quotations.close-tab', $first), ['current' => $first->id])
+            ->assertRedirect(route('quotations.index'));
+    }
 }

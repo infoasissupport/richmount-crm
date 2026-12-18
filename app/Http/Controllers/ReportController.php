@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class ReportController extends Controller
@@ -168,7 +169,9 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'spend', 'data' => $spend, 'expenses' => $expenses]);
             }
 
-            return view('reports.engineer', compact('reportType', 'spend', 'expenses'));
+            $spendProjects = $this->paginateSpendProjects($request, $spend['projects']);
+
+            return view('reports.engineer', compact('reportType', 'spend', 'expenses', 'spendProjects'));
         }
 
         $counts = $this->reportService->engineerWorkCounts($user);
@@ -226,6 +229,36 @@ class ReportController extends Controller
     }
 
     /**
+     * Spend by Project table: search by project number / name / client, filter to rows with cash or card spend, 10 rows a page.
+     *
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $projects
+     */
+    private function paginateSpendProjects(Request $request, Collection $projects): LengthAwarePaginator
+    {
+        $search = mb_strtolower(trim((string) $request->query('project_search')));
+        $paidBy = (string) $request->query('project_paid_by');
+
+        $rows = $projects
+            ->when($search !== '', fn (Collection $rows) => $rows->filter(
+                fn (array $row) => str_contains(mb_strtolower($row['project_number'].' '.$row['name'].' '.$row['client']), $search)
+            ))
+            ->when($paidBy === 'cash', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['cash'] > 0))
+            ->when($paidBy === 'card', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['card'] > 0))
+            ->values();
+
+        $perPage = 10;
+        $page = max(1, $request->integer('project_page', 1));
+
+        return (new LengthAwarePaginator(
+            $rows->forPage($page, $perPage)->values(),
+            $rows->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'pageName' => 'project_page']
+        ))->withQueryString()->fragment('spendByProject');
+    }
+
+    /**
      * Matches an engineer's expense by its number, vendor, description or project.
      *
      * @param  Builder<Expense>  $query
@@ -259,8 +292,18 @@ class ReportController extends Controller
             ]);
         }
 
-        $detail['income_rows'] = $this->paginateReportRows($detail['income_rows'], $request, 'income_page');
-        $detail['expense_rows'] = $this->paginateReportRows($detail['expense_rows'], $request, 'expense_page');
+        $incomeSearch = mb_strtolower(trim((string) $request->query('income_search')));
+        $incomePayment = (string) $request->query('income_payment');
+        $incomeRows = array_values(array_filter($detail['income_rows'], fn (array $row) => ($incomeSearch === '' || str_contains(mb_strtolower($row['invoice_number'].' '.$row['description'].' '.$row['client']), $incomeSearch))
+            && ($incomePayment === '' || $row['payment_status'] === $incomePayment)));
+
+        $expenseSearch = mb_strtolower(trim((string) $request->query('expense_search')));
+        $expenseCategory = (string) $request->query('expense_category');
+        $expenseRows = array_values(array_filter($detail['expense_rows'], fn (array $row) => ($expenseSearch === '' || str_contains(mb_strtolower($row['expense_number'].' '.$row['description'].' '.$row['vendor'].' '.$row['created_by']), $expenseSearch))
+            && ($expenseCategory === '' || $row['category'] === $expenseCategory)));
+
+        $detail['income_rows'] = $this->paginateReportRows($incomeRows, $request, 'income_page')->fragment('projectIncome');
+        $detail['expense_rows'] = $this->paginateReportRows($expenseRows, $request, 'expense_page')->fragment('projectExpenses');
 
         return view('reports.project', [
             'project' => $project,

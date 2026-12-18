@@ -303,4 +303,48 @@ class ReportTest extends TestCase
             ->assertViewHas('data', fn ($ledgers) => $ledgers->isNotEmpty()
                 && $ledgers->every(fn (array $ledger) => $ledger['engineer']->branch_id === $other->branch_id));
     }
+
+    public function test_project_detail_expenses_filter_by_search_and_category(): void
+    {
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
+        $branch = Branch::firstOrFail();
+        $project = Project::create([
+            'project_number' => 'PRJ-FILTER-001',
+            'name' => 'Filter Report Project',
+            'branch_id' => $branch->id,
+            'client_name' => 'Filter Client',
+            'contract_value' => 5000,
+            'status' => 'inprogress',
+        ]);
+
+        foreach ([['EXP-FLT-FUEL', 'fuel', 'Harbour Fuel Station'], ['EXP-FLT-WAGE', 'wages', 'Site Crew']] as [$number, $category, $vendor]) {
+            Expense::create([
+                'expense_number' => $number,
+                'project_id' => $project->id,
+                'branch_id' => $branch->id,
+                'user_id' => $admin->id,
+                'category' => $category,
+                'vendor_name' => $vendor,
+                'date' => now()->toDateString(),
+                'type' => 'cash',
+                'subtotal' => 100,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'grand_total' => 100,
+                'status' => 'approved',
+            ]);
+        }
+
+        $this->actingAs($admin);
+        $numbers = fn ($response) => collect($response->viewData('detail')['expense_rows']->items())->pluck('expense_number')->all();
+
+        $searched = $this->get(route('reports.project', ['project' => $project, 'expense_search' => 'harbour']))->assertOk();
+        $this->assertSame(['EXP-FLT-FUEL'], $numbers($searched));
+
+        $wageCategory = collect($searched->viewData('detail')['category_totals'])->firstWhere('count', 1)['label'];
+        $this->assertCount(2, $searched->viewData('detail')['category_totals']);
+
+        $byCategory = $this->get(route('reports.project', ['project' => $project, 'expense_category' => $wageCategory]))->assertOk();
+        $this->assertCount(1, $numbers($byCategory));
+    }
 }

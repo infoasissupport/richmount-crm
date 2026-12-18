@@ -47,14 +47,21 @@ class ExpenseService
     ];
 
     /**
-     * The Expense History table: expenses the user can see, filtered by tab, branch and search, newest first.
+     * The Expense History table: expenses the user can see, filtered by tab, branch, search and date period, newest first.
      *
-     * @param  array{tab?: ?string, branch_id?: mixed, search?: ?string}  $filters
+     * @param  array{tab?: ?string, branch_id?: mixed, search?: ?string, period?: ?string}  $filters
      */
     public function expenseHistory(User $user, array $filters = []): LengthAwarePaginator
     {
         $tab = $filters['tab'] ?? 'all';
         $search = trim((string) ($filters['search'] ?? ''));
+        $periodStart = match ($filters['period'] ?? 'all') {
+            'month' => now()->startOfMonth(),
+            '7' => now()->subDays(7)->startOfDay(),
+            '30' => now()->subDays(30)->startOfDay(),
+            'year' => now()->startOfYear(),
+            default => null,
+        };
 
         return Expense::accessibleBy($user)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
@@ -62,6 +69,7 @@ class ExpenseService
             ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
             ->when(in_array($tab, ['pending', 'approved', 'rejected'], true), fn ($q) => $q->where('status', $tab))
             ->when(filled($filters['branch_id'] ?? null), fn ($q) => $q->where('branch_id', $filters['branch_id']))
+            ->when($periodStart, fn ($q) => $q->whereDate('date', '>=', $periodStart->toDateString()))
             ->when($search !== '', function ($q) use ($search) {
                 $term = '%'.$search.'%';
                 $q->where(function ($sq) use ($term) {

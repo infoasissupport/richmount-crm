@@ -50,11 +50,12 @@
             </div>
         </header>
 
-        <div class="table-wrap tall">
+        <div class="table-wrap recent-wrap scroll-5">
             {{-- below 1200px each row becomes a card (#usersList rules in style.css) --}}
             <table class="table" id="usersList">
                 <thead>
                     <tr>
+                        <th class="rl-no">Sl No</th>
                         <th>Name</th>
                         <th>Role</th>
                         <th>Branch Access</th>
@@ -67,12 +68,13 @@
                 <tbody>
                     @forelse($users as $u)
                         <tr>
-                            <td class="strong u-name">
+                            <td class="rl-no u-idx">{{ $users->firstItem() + $loop->index }}</td>
+                            <td class="strong u-name" title="{{ $u->name }}">
                                 <span class="cell-who">
-                                    <span class="avatar sm av-pink">{{ $u->initials }}</span>
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($u->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($u->name) }}</span>
                                     <span class="cell-text">
                                         {{ $u->name }}
-                                        @if($u->engineer_code)<small>Code: {{ $u->engineer_code }}</small>@endif
+                                        <small>{{ $u->engineer_code ? 'Code: '.$u->engineer_code : $u->role_label }}</small>
                                     </span>
                                 </span>
                             </td>
@@ -89,8 +91,7 @@
                                 <span class="pill pill-{{ $tone }}"><i></i>{{ $u->role_label }}</span>
                             </td>
                             <td class="u-branch">
-                                <svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg>
-                                {{ $u->all_branches ? 'All Branches' : ($u->branch ? \Illuminate\Support\Str::replaceEnd(' Branch', '', $u->branch->name) : '—') }}
+                                <span class="pill pill-gray">{{ $u->all_branches ? 'All Branches' : ($u->branch ? \Illuminate\Support\Str::replaceEnd(' Branch', '', $u->branch->name) : '—') }}</span>
                             </td>
                             <td class="u-email"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mail"/></svg><span>{{ $u->email }}</span></td>
                             <td class="u-phone"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ $u->phone ?: '—' }}</span></td>
@@ -111,8 +112,8 @@
                                     <form action="{{ route('auth.switch-user') }}" method="POST" style="display:inline;">
                                         @csrf
                                         <input type="hidden" name="user_id" value="{{ $u->id }}">
-                                        <button class="act" type="submit" title="Switch to this user">
-                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-log-out"/></svg>
+                                        <button class="act switch-user" type="submit" title="Switch to this user" aria-label="Switch to {{ $u->name }}">
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>
                                         </button>
                                     </form>
                                     @endif
@@ -122,7 +123,7 @@
                                     <form action="{{ route('users.destroy', $u) }}" method="POST" style="display:inline;" data-confirm="User {{ $u->name }} will be deleted." data-confirm-title="Delete user?" data-confirm-ok="Delete" data-confirm-tone="danger">
                                         @csrf
                                         @method('DELETE')
-                                        <button class="act delete" type="submit" title="Delete">
+                                        <button class="act delete" type="submit" title="Delete" aria-label="Delete {{ $u->name }}">
                                             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
                                         </button>
                                     </form>
@@ -133,16 +134,14 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="empty">No users found.</td>
+                            <td colspan="8" class="empty">No users found.</td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
 
-        @if($users->total() > 0)
-            {{ $users->withQueryString()->links() }}
-        @endif
+        {{ $users->withQueryString()->links() }}
     </section>
 
     {{-- Roles & Permissions Matrix Card --}}
@@ -172,26 +171,46 @@
     @endphp
 
     <section class="card" id="matrix">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>Roles &amp; Permissions Matrix</h2>
+            <div class="head-actions">
+                {{-- filters and pages run in the browser, so ticks made in Edit mode survive moving between pages --}}
+                <form class="recent-filters" onsubmit="return false;" role="search">
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" id="matrixSearch" placeholder="Search permission or key..." aria-label="Search permissions" autocomplete="off">
+                    </label>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select id="matrixModule" aria-label="Filter permissions by module">
+                            <option value="">All Modules</option>
+                            @foreach(array_keys($groups) as $moduleTitle)
+                                <option value="{{ $moduleTitle }}">{{ $moduleTitle }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                </form>
             @if($canEditMatrix)
-                <div class="head-actions">
-                    <button type="button" class="btn btn-ghost btn-sm" id="matrixEditBtn">
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                        Edit
+                    <button type="button" class="btn btn-sm mx-edit" id="matrixEditBtn" aria-label="Edit permissions">
+                        <span class="mx-edit-ic"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg></span>
+                        <span class="mx-edit-label">Edit Permissions</span>
                     </button>
-                    <button type="button" class="btn btn-ghost btn-sm" id="matrixCancelBtn" hidden>Cancel</button>
+                    <button type="button" class="btn btn-sm mx-cancel" id="matrixCancelBtn" hidden>
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                        Cancel
+                    </button>
                     <button type="button" class="btn btn-primary btn-sm" id="matrixSaveBtn" hidden>
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
                         Save Changes
                     </button>
-                </div>
             @endif
+            </div>
         </header>
-        <div class="table-wrap tall">
-            <table class="table matrix">
+        <div class="table-wrap recent-wrap mx-scroll">
+            <table class="table matrix" id="permMatrix">
                 <thead>
                     <tr>
+                        <th class="rl-no mx-no">Sl No</th>
                         <th>Permission</th>
                         <th class="mx-key">Key</th>
                         @foreach($roleList as $roleKey => $roleLabel)
@@ -200,11 +219,14 @@
                     </tr>
                 </thead>
                 <tbody>
+                    @php $permRowNo = 0; @endphp
                     @foreach($groups as $groupTitle => $permKeys)
-                        <tr class="group"><td colspan="6"><strong>{{ $groupTitle }}</strong></td></tr>
+                        <tr class="group" data-mx-group="{{ $groupTitle }}"><td colspan="7"><strong>{{ $groupTitle }}</strong></td></tr>
                         @foreach($permKeys as $pKey)
-                            <tr>
-                                <td class="strong">{{ ucwords(str_replace(['.', '_'], ' ', $pKey)) }}</td>
+                            @php $permLabel = ucwords(str_replace(['.', '_'], ' ', $pKey)); @endphp
+                            <tr data-mx-row data-mx-group="{{ $groupTitle }}" data-mx-search="{{ strtolower($permLabel.' '.$pKey.' '.$groupTitle) }}">
+                                <td class="rl-no mx-no">{{ ++$permRowNo }}</td>
+                                <td class="strong">{{ $permLabel }}</td>
                                 <td class="mx-key"><code>{{ $pKey }}</code></td>
                                 @foreach($roleList as $roleKey => $roleLabel)
                                     @php
@@ -228,22 +250,55 @@
                             </tr>
                         @endforeach
                     @endforeach
+                    <tr class="mx-empty" hidden><td colspan="7" class="empty">No permissions match your search.</td></tr>
                 </tbody>
             </table>
         </div>
+        <nav class="pager dt-pager" id="matrixPager" role="navigation" aria-label="Permission pages">
+            <span class="pager-info"></span>
+            <span class="pager-btns"></span>
+        </nav>
     </section>
 
     {{-- Audit Log Card --}}
     @can('audit.view')
     <section class="card" id="auditLog">
-        <header class="card-head">
+        <header class="card-head recent-head">
             <h2>Audit Log (Recent Activity)</h2>
+            <div class="head-actions">
+                <form method="GET" action="{{ route('users.index') }}#auditLog" class="recent-filters">
+                    @include('reports.partials.keep-query', ['except' => ['audit_search', 'audit_action', 'audit_period', 'audit_page']])
+                    <label class="search-input recent-search">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="search" name="audit_search" value="{{ request('audit_search') }}" placeholder="Search user, details or IP..." aria-label="Search audit log" data-live-search autocomplete="off">
+                    </label>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                        <select name="audit_action" aria-label="Filter by action" onchange="this.form.submit()">
+                            <option value="">All Actions</option>
+                            @foreach($auditActions as $auditAction)
+                                <option value="{{ $auditAction }}" @selected(request('audit_action') === $auditAction)>{{ ucfirst(str_replace('_', ' ', $auditAction)) }}</option>
+                            @endforeach
+                        </select>
+                    </span>
+                    <span class="select-wrap mini with-icon">
+                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                        <select name="audit_period" aria-label="Filter by date" onchange="this.form.submit()">
+                            <option value="">All Time</option>
+                            <option value="today" @selected(request('audit_period') === 'today')>Today</option>
+                            <option value="7" @selected(request('audit_period') === '7')>Last 7 Days</option>
+                            <option value="30" @selected(request('audit_period') === '30')>Last 30 Days</option>
+                        </select>
+                    </span>
+                </form>
+            </div>
         </header>
-        <div class="table-wrap tall">
+        <div class="table-wrap recent-wrap scroll-5">
             {{-- below 1200px each entry becomes a card (#auditList rules in style.css) --}}
             <table class="table" id="auditList">
                 <thead>
                     <tr>
+                        <th class="rl-no">Sl No</th>
                         <th>When</th>
                         <th>User</th>
                         <th>Action</th>
@@ -262,27 +317,52 @@
                             };
                         @endphp
                         <tr>
-                            <td class="al-when"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock"/></svg><time data-local-dt="dot" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y · h:i A') }}</time></td>
-                            <td class="strong al-user">{{ $log->user?->name ?? 'System' }}</td>
-                            <td class="al-action">
-                                <span class="pill pill-{{ $actionTone }}">{{ ucfirst(str_replace('_', ' ', $log->action)) }}</span>
+                            <td class="rl-no al-idx">{{ $auditLogs->firstItem() + $loop->index }}</td>
+                            <td class="al-when">
+                                <span class="cell-date">
+                                    <svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                    <span class="cell-text">
+                                        <time data-local-dt="date" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('d M Y') }}</time>
+                                        <small><time data-local-dt="time" datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->format('h:i A') }}</time></small>
+                                    </span>
+                                </span>
                             </td>
-                            <td class="al-target">{{ $log->entity_type }} @if($log->entity_id)#{{ $log->entity_id }}@endif</td>
-                            <td class="al-desc">{{ $log->description ?: '—' }}</td>
+                            <td class="strong al-user" title="{{ $log->user?->name ?? 'System' }}">
+                                <span class="cell-who">
+                                    @if($log->user)
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($log->user->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($log->user->name) }}</span>
+                                    @else
+                                        <span class="avatar sm t-company" aria-hidden="true"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-settings"/></svg></span>
+                                    @endif
+                                    <span class="cell-text">
+                                        {{ $log->user?->name ?? 'System' }}
+                                        <small>{{ $log->user?->role_label ?? 'Automated' }}</small>
+                                    </span>
+                                </span>
+                            </td>
+                            <td class="al-action">
+                                <span class="pill pill-{{ $actionTone }}"><i></i>{{ ucfirst(str_replace('_', ' ', $log->action)) }}</span>
+                            </td>
+                            <td class="al-target">
+                                @if($log->entity_type)
+                                    <span class="pill pill-gray">{{ $log->entity_type }}@if($log->entity_id) #{{ $log->entity_id }}@endif</span>
+                                @else
+                                    —
+                                @endif
+                            </td>
+                            <td class="al-desc" title="{{ $log->description }}">{{ $log->description ?: '—' }}</td>
                             <td class="al-ip"><code>{{ $log->ip_address ?: '—' }}</code></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="empty">No audit events recorded yet.</td>
+                            <td colspan="7" class="empty">{{ request()->hasAny(['audit_search', 'audit_action', 'audit_period']) ? 'No audit events match these filters.' : 'No audit events recorded yet.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
 
-        @if($auditLogs->total() > 0)
-            {{ $auditLogs->links() }}
-        @endif
+        {{ $auditLogs->links() }}
     </section>
     @endcan
 </div>
@@ -461,6 +541,71 @@
             document.getElementById('userAllBranches').checked = true;
         }
     }
+    // Roles & Permissions matrix: search + module filter and 10 permissions a page, all in the browser
+    // (rows are only hidden, so unsaved ticks in Edit mode are kept when moving between pages).
+    (function () {
+        const table = document.getElementById('permMatrix');
+        const pager = document.getElementById('matrixPager');
+        if (!table || !pager) return;
+        const search = document.getElementById('matrixSearch');
+        const moduleSelect = document.getElementById('matrixModule');
+        const rows = Array.from(table.querySelectorAll('tr[data-mx-row]'));
+        const groupRows = Array.from(table.querySelectorAll('tr.group[data-mx-group]'));
+        const emptyRow = table.querySelector('tr.mx-empty');
+        const info = pager.querySelector('.pager-info');
+        const btns = pager.querySelector('.pager-btns');
+        const perPage = 10;
+        const chevron = function (flip) {
+            return '<svg class="ic sm' + (flip ? ' flip' : '') + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-right"/></svg>';
+        };
+        let page = 1;
+
+        const button = function (html, label, target, opts) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-ghost btn-sm' + (opts.num ? ' pager-num' : '') + (opts.active ? ' active' : '');
+            b.innerHTML = html;
+            if (label) b.setAttribute('aria-label', label);
+            if (opts.active) b.setAttribute('aria-current', 'page');
+            if (opts.disabled) b.disabled = true;
+            else if (!opts.active) b.addEventListener('click', function () { page = target; render(); });
+            return b;
+        };
+
+        function render() {
+            const q = (search.value || '').trim().toLowerCase();
+            const mod = moduleSelect.value;
+            const matched = rows.filter(function (r) {
+                return (!mod || r.dataset.mxGroup === mod) && (!q || r.dataset.mxSearch.includes(q));
+            });
+            const lastPage = Math.max(1, Math.ceil(matched.length / perPage));
+            page = Math.min(Math.max(1, page), lastPage);
+            const shown = matched.slice((page - 1) * perPage, page * perPage);
+
+            rows.forEach(function (r) { r.hidden = !shown.includes(r); });
+            groupRows.forEach(function (g) {
+                g.hidden = !shown.some(function (r) { return r.dataset.mxGroup === g.dataset.mxGroup; });
+            });
+            emptyRow.hidden = matched.length > 0;
+            const scrollBox = table.closest('.table-wrap');
+            if (scrollBox) { scrollBox.scrollTop = 0; }
+
+            info.textContent = matched.length
+                ? 'Showing ' + ((page - 1) * perPage + 1) + '–' + ((page - 1) * perPage + shown.length) + ' of ' + matched.length
+                : 'No records';
+            btns.replaceChildren();
+            btns.appendChild(button(chevron(true), 'Previous page', page - 1, { disabled: page === 1 }));
+            const start = Math.max(1, Math.min(page - 1, lastPage - 2));
+            for (let n = start; n <= Math.min(lastPage, start + 2); n++) {
+                btns.appendChild(button(String(n), 'Page ' + n, n, { num: true, active: n === page }));
+            }
+            btns.appendChild(button(chevron(false), 'Next page', page + 1, { disabled: page === lastPage }));
+        }
+
+        search.addEventListener('input', function () { page = 1; render(); });
+        moduleSelect.addEventListener('change', function () { page = 1; render(); });
+        render();
+    })();
     // Roles & Permissions matrix: read-only until Edit; Save sends every changed box, Cancel puts them back.
     (function () {
         const editBtn = document.getElementById('matrixEditBtn');

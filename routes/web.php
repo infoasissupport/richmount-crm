@@ -92,6 +92,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::post('/quotation-contacts', [QuotationContactController::class, 'store'])->name('quotation-contacts.store');
     Route::delete('/quotation-contacts/{contact}', [QuotationContactController::class, 'destroy'])->name('quotation-contacts.destroy');
     Route::post('/quotations/{quotation}/autosave', [QuotationController::class, 'autosave'])->name('quotations.autosave');
+    Route::post('/quotations/{quotation}/close-tab', [QuotationController::class, 'closeTab'])->name('quotations.close-tab');
     Route::post('/quotations/{quotation}/clone', [QuotationController::class, 'clone'])->name('quotations.clone');
     Route::post('/quotations/{quotation}/submit', [QuotationController::class, 'submit'])->name('quotations.submit');
     Route::post('/quotations/{quotation}/approve', [QuotationController::class, 'approve'])->name('quotations.approve');

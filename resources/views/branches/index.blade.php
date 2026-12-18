@@ -53,11 +53,12 @@
             </div>
         </header>
 
-        <div class="table-wrap page">
+        <div class="table-wrap recent-wrap">
             {{-- below 1200px each row becomes a card (#branchList rules in style.css) --}}
             <table class="table" id="branchList">
                 <thead>
                     <tr>
+                        <th class="rl-no">Sl No</th>
                         <th>Code</th>
                         <th>Branch Name</th>
                         <th>Country</th>
@@ -72,10 +73,16 @@
                 <tbody>
                     @forelse($branches as $b)
                         <tr>
+                            <td class="rl-no b-idx">{{ $branches->firstItem() + $loop->index }}</td>
                             <td class="strong b-code">{{ $b->code }}</td>
-                            <td class="b-name">
-                                <strong>{{ $b->name }}</strong>
-                                @if($b->address)<br><small style="color:#666;">{{ $b->address }}</small>@endif
+                            <td class="strong b-name" title="{{ $b->address }}">
+                                <span class="cell-who">
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($b->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($b->name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $b->name }}
+                                        @if($b->address)<small>{{ $b->address }}</small>@endif
+                                    </span>
+                                </span>
                             </td>
                             <td class="b-country" data-label="Country">{{ $b->country }}</td>
                             <td class="b-format">
@@ -90,8 +97,8 @@
                                 <span class="pill pill-primary"><i></i>{{ $fmtLabel }}</span>
                             </td>
                             <td class="b-trn" data-label="TRN"><code>{{ $b->trn_number ?: '—' }}</code></td>
-                            <td class="num b-eng" data-label="Engineers"><b>{{ $b->engineers_count }}</b></td>
-                            <td class="num b-users" data-label="Users">{{ $b->users_count }}</td>
+                            <td class="num b-eng" data-label="Engineers"><span class="pill pill-blue">{{ $b->engineers_count }}</span></td>
+                            <td class="num b-users" data-label="Users"><span class="pill pill-gray">{{ $b->users_count }}</span></td>
                             <td class="b-status">
                                 <span class="pill {{ $b->is_active ? 'pill-green' : 'pill-red' }}">
                                     <i></i>{{ $b->is_active ? 'Active' : 'Inactive' }}
@@ -119,12 +126,13 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="empty">{{ $branchSearch !== '' || $branchStatus !== '' ? 'No branches match your filters.' : 'No branches configured.' }}</td>
+                            <td colspan="10" class="empty">{{ $branchSearch !== '' || $branchStatus !== '' ? 'No branches match your filters.' : 'No branches configured.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
+        {{ $branches->links() }}
     </section>
 
     {{-- Engineers by Branch Card --}}
@@ -156,44 +164,55 @@
             </div>
         </header>
 
-        <div class="table-wrap page">
+        <div class="table-wrap recent-wrap">
             {{-- below 1200px each row becomes a card (#engList rules in style.css) --}}
             <table class="table" id="engList">
                 <thead>
                     <tr>
+                        <th class="rl-no">Sl No</th>
                         <th>Engineer</th>
                         <th>Branch</th>
                         <th>Code</th>
                         <th>Email</th>
                         <th>Phone</th>
                         <th>Zoho Petty Cash Account</th>
-                        <th class="num">Cash in Hand</th>
+                        <th class="num">Cash in Hand (AED)</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($engineers as $eng)
                         <tr>
-                            <td class="strong e-name">
+                            <td class="rl-no e-idx">{{ $engineers->firstItem() + $loop->index }}</td>
+                            <td class="strong e-name" title="{{ $eng->name }}">
                                 <span class="cell-who">
-                                    <span class="avatar sm av-blue">{{ $eng->initials }}</span>
-                                    <span class="cell-text">{{ $eng->name }}</span>
+                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($eng->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($eng->name) }}</span>
+                                    <span class="cell-text">
+                                        {{ $eng->name }}
+                                        <small>Project Engineer</small>
+                                    </span>
                                 </span>
                             </td>
-                            <td class="e-branch"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-building"/></svg><span>{{ $eng->branch?->name ?? 'Unassigned' }}</span></td>
+                            <td class="e-branch"><span class="pill pill-gray">{{ $eng->branch?->short_name ?? 'Unassigned' }}</span></td>
                             <td class="e-code"><code>{{ $eng->engineer_code ?: '—' }}</code></td>
                             <td class="e-email"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mail"/></svg><span>{{ $eng->email }}</span></td>
                             <td class="e-phone"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ $eng->phone ?: '—' }}</span></td>
-                            <td class="e-zoho" data-label="Zoho petty cash account"><code>{{ $eng->zoho_petty_cash_account_id ?: 'Petty Cash - ' . $eng->name }}</code></td>
-                            <td class="num e-cash" data-label="Cash in hand"><b>AED {{ number_format($eng->cash_balance, 2) }}</b></td>
+                            <td class="e-zoho" data-label="Zoho petty cash account">
+                                <span class="pill pill-gray src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
+                                    {{ $eng->zoho_petty_cash_account_id ?: 'Petty Cash - ' . $eng->name }}
+                                </span>
+                            </td>
+                            <td @class(['num e-cash', 'is-neg' => $eng->cash_balance < 0]) data-label="Cash in hand"><b>{{ number_format($eng->cash_balance, 2) }}</b></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="empty">{{ $engineerSearch !== '' || $engineerBranch !== '' ? 'No engineers match your filters.' : 'No project engineers found.' }}</td>
+                            <td colspan="8" class="empty">{{ $engineerSearch !== '' || $engineerBranch !== '' ? 'No engineers match your filters.' : 'No project engineers found.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
+        {{ $engineers->links() }}
     </section>
 </div>
 

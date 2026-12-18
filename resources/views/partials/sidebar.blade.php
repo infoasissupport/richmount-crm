@@ -33,7 +33,7 @@
             @can('leads.view')
             <div class="nav-group">
                 <a class="nav-item {{ request()->routeIs('leads.*') ? 'active' : '' }}" href="{{ route('leads.index') }}" title="Lead Management" @if(request()->routeIs('leads.*')) aria-current="page" @endif>
-                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-nav-leads"/></svg></span>
+                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user-plus"/></svg></span>
                     <span class="nav-label">Lead Management</span>
                 </a>
             </div>
@@ -53,7 +53,7 @@
             @can('projects.view')
             <div class="nav-group">
                 <a class="nav-item {{ request()->routeIs('projects.*') ? 'active' : '' }}" href="{{ route('projects.index') }}" title="Projects" @if(request()->routeIs('projects.*')) aria-current="page" @endif>
-                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hard-hat"/></svg></span>
+                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg></span>
                     <span class="nav-label">Projects</span>
                 </a>
             </div>
@@ -63,7 +63,7 @@
             @can('expenses.view')
             <div class="nav-group">
                 <a class="nav-item {{ request()->routeIs('expenses.*') ? 'active' : '' }}" href="{{ route('expenses.index') }}" title="Expenses" @if(request()->routeIs('expenses.*')) aria-current="page" @endif>
-                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-nav-expenses"/></svg></span>
+                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wallet"/></svg></span>
                     <span class="nav-label">Expenses</span>
                 </a>
             </div>
@@ -93,7 +93,7 @@
             @can('reports.view')
             <div class="nav-group">
                 <a class="nav-item {{ request()->routeIs('reports.*') ? 'active' : '' }}" href="{{ route('reports.index') }}" title="Reports" {{ request()->routeIs('reports.*') ? 'aria-current="page"' : '' }}>
-                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-nav-reports"/></svg></span>
+                    <span class="nav-ic"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart"/></svg></span>
                     <span class="nav-label">Reports</span>
                 </a>
             </div>

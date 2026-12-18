@@ -100,11 +100,18 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
         actions: [
           if (lead != null &&
               widget.auth.can('quotes.create') &&
-              (lead['stage']?.toString() ?? '') != 'awarded')
+              leadCanStartOrResumeQuote(lead))
             TextButton.icon(
               onPressed: _openCreateQuotation,
-              icon: const Icon(Icons.note_add_outlined, color: Colors.white, size: 18),
-              label: const Text('Create Quote', style: TextStyle(color: Colors.white)),
+              icon: Icon(
+                _existingDraftQuotation() != null ? Icons.edit_note_outlined : Icons.note_add_outlined,
+                color: Colors.white,
+                size: 18,
+              ),
+              label: Text(
+                _existingDraftQuotation() != null ? 'Open Draft' : 'Create Quote',
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
         ],
       ),
@@ -182,7 +189,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                       ),
                       if (lead != null &&
                           widget.auth.can('quotes.create') &&
-                          (lead['stage']?.toString() ?? '') != 'awarded') ...[
+                          leadCanStartOrResumeQuote(lead)) ...[
                         const SizedBox(height: 12),
                         SizedBox(
                           height: 44,
@@ -214,7 +221,7 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                             margin: const EdgeInsets.only(bottom: 10),
                             child: ListTile(
                               title: Text(
-                                (q['quote_number'] ?? '').toString(),
+                                formatQuoteNumber(q['quote_number']),
                                 style: const TextStyle(fontWeight: FontWeight.w700),
                               ),
                               subtitle: Text(

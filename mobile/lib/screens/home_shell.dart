@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -30,11 +32,23 @@ class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   int _unreadCount = 0;
   int _dashboardRefreshTick = 0;
+  Timer? _syncTimer;
 
   @override
   void initState() {
     super.initState();
     _loadUnreadNotifications();
+    _syncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted) return;
+      _loadUnreadNotifications();
+      widget.auth.refreshMe().catchError((_) {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadUnreadNotifications() async {
@@ -115,10 +129,7 @@ class _HomeShellState extends State<HomeShell> {
 
   void _openCreateQuoteFromLead(Map<String, dynamic> lead) {
     if (!_ensureUnlockedForModule(null)) return;
-    final latest = lead['latest_quotation'];
-    final draftId = (latest is Map && (latest['status'] ?? '').toString() == 'draft')
-        ? asInt(latest['id'])
-        : 0;
+    final draftId = leadExistingDraftQuoteId(lead) ?? 0;
     Navigator.push(
       context,
       MaterialPageRoute(

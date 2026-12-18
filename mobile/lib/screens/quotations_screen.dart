@@ -198,7 +198,7 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
 
   Widget _quoteCard(Map<String, dynamic> q) {
     final id = asInt(q['id']);
-    final number = (q['quote_number'] ?? '').toString();
+    final number = formatQuoteNumber(q['quote_number']);
     final status = (q['status'] ?? 'draft').toString();
     final statusLabel = status == 'rejected'
         ? 'Revision Req.'
@@ -206,7 +206,10 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
     final client = (q['lead']?['company_name'] ?? 'Client').toString();
     final subject = (q['subject'] ?? '').toString();
     final total = asDouble(q['grand_total']);
-    final canEdit = widget.auth.can('quotes.edit') && (status == 'draft' || status == 'rejected');
+    final canEdit = widget.auth.can('quotes.edit') &&
+        (status == 'draft' ||
+            status == 'rejected' ||
+            (status == 'pending' && widget.auth.role != 'engineer'));
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),

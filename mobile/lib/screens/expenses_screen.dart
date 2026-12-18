@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -37,6 +39,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Map<String, dynamic>? _ledger;
 
   final _searchCtrl = TextEditingController();
+  Timer? _syncTimer;
 
   @override
   void initState() {
@@ -50,19 +53,27 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         _openExpenseForm(scanImmediately: true);
       }
     });
+    _syncTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (mounted && !_loading) {
+        _load(silent: true);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         ApiClient.instance.getJson('/expenses', query: {
@@ -106,7 +117,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         setState(() => _section = 'transfers');
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !silent) {
         setState(() {
           _error = e.toString();
           _loading = false;

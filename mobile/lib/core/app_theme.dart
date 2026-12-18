@@ -152,3 +152,63 @@ String stripRichTextHtml(String? raw) {
       .replaceAll(RegExp(r'\n{2,}'), '\n')
       .trim();
 }
+
+/// Format nullable quotation numbers consistently for draft/pending quotes before sending.
+String formatQuoteNumber(dynamic raw, {String fallback = 'Draft'}) {
+  final text = raw?.toString().trim() ?? '';
+  if (text.isEmpty || text.toLowerCase() == 'null') {
+    return fallback;
+  }
+  return text;
+}
+
+/// Extract the latest quotation map attached to a lead payload (either `latest_quotation` or `quotations[0]`).
+Map<String, dynamic>? leadLatestQuotation(Map<String, dynamic> lead) {
+  final latest = lead['latest_quotation'];
+  if (latest is Map) {
+    return Map<String, dynamic>.from(latest);
+  }
+  final list = lead['quotations'];
+  if (list is List && list.isNotEmpty && list.first is Map) {
+    return Map<String, dynamic>.from(list.first as Map);
+  }
+  return null;
+}
+
+/// Returns the existing draft quotation ID if a lead only has a draft to resume, or null.
+int? leadExistingDraftQuoteId(Map<String, dynamic> lead) {
+  final latest = leadLatestQuotation(lead);
+  if (latest != null && (latest['status']?.toString() ?? '') == 'draft') {
+    final id = asInt(latest['id']);
+    return id > 0 ? id : null;
+  }
+  return null;
+}
+
+/// Whether Create/Open Draft Quotation action should be shown for a lead.
+/// Hidden once any quotation is submitted/pending/approved/rejected/sent/awarded or lead is closed/awarded.
+bool leadCanStartOrResumeQuote(Map<String, dynamic> lead) {
+  final stage = (lead['stage']?.toString() ?? '').toLowerCase();
+  final status = (lead['status']?.toString() ?? '').toLowerCase();
+  if (const {'sent', 'awarded', 'project', 'lost', 'closed'}.contains(stage) || status == 'closed') {
+    return false;
+  }
+
+  final quotes = lead['quotations'];
+  if (quotes is List && quotes.isNotEmpty) {
+    final hasLocked = quotes.whereType<Map>().any((q) => (q['status']?.toString() ?? '') != 'draft');
+    if (hasLocked) return false;
+    return true;
+  }
+
+  final latest = leadLatestQuotation(lead);
+  if (latest != null) {
+    return (latest['status']?.toString() ?? '') == 'draft';
+  }
+
+  if (lead['has_existing_quotation'] == true) {
+    return false;
+  }
+
+  return true;
+}

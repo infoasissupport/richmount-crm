@@ -218,8 +218,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
     final source = (lead['source'] ?? 'Website').toString();
     final engineer = (lead['assigned_engineer']?['name'] ?? 'Unassigned').toString();
     final branch = (lead['branch']?['name'] ?? '').toString();
-    final quotes = (lead['quotations'] as List? ?? []);
-    final latestQuote = quotes.isNotEmpty && quotes.first is Map ? quotes.first as Map : null;
+    final latestQuote = leadLatestQuotation(lead);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -281,7 +280,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                   if (latestQuote != null)
                     _TagChip(
                       icon: Icons.description_outlined,
-                      label: '${latestQuote['quote_number']} (${latestQuote['status']})',
+                      label: '${formatQuoteNumber(latestQuote['quote_number'])} (${latestQuote['status']})',
                     ),
                 ],
               ),
@@ -305,13 +304,15 @@ class _LeadsScreenState extends State<LeadsScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                     ),
                   ),
-                  if (widget.auth.can('quotes.create') &&
-                      (lead['stage']?.toString() ?? '') != 'awarded') ...[
+                  if (widget.auth.can('quotes.create') && leadCanStartOrResumeQuote(lead)) ...[
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       onPressed: () => widget.onCreateQuotationFromLead(lead),
-                      icon: const Icon(Icons.note_add_outlined, size: 15),
-                      label: const Text('Create Quote'),
+                      icon: Icon(
+                        leadExistingDraftQuoteId(lead) != null ? Icons.edit_note_outlined : Icons.note_add_outlined,
+                        size: 15,
+                      ),
+                      label: Text(leadExistingDraftQuoteId(lead) != null ? 'Open Draft' : 'Create Quote'),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

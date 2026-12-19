@@ -111,7 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         break;
       case 'my_projects':
       case 'active_projects':
-        widget.onNavigateTab(2);
+        widget.onNavigateTab(3);
         break;
       case 'cash_in_hand':
       case 'my_expenses':

@@ -102,7 +102,7 @@ class _HomeShellState extends State<HomeShell> {
     if (!_ensureUnlockedForModule(module)) return;
     switch (module) {
       case 'quotations':
-        setState(() => _tabIndex = 3);
+        setState(() => _tabIndex = 2);
         break;
       case 'expenses':
         Navigator.push(
@@ -226,13 +226,13 @@ class _HomeShellState extends State<HomeShell> {
         }
         break;
       case NotificationTargetType.quotationsList:
-        _selectTab(3);
+        _selectTab(2);
         break;
       case NotificationTargetType.project:
         if (target.id != null) _openProject(target.id!);
         break;
       case NotificationTargetType.projectsList:
-        setState(() => _tabIndex = 2);
+        _selectTab(3);
         break;
       case NotificationTargetType.expenses:
         _openModule('expenses');
@@ -260,13 +260,13 @@ class _HomeShellState extends State<HomeShell> {
         onOpenLead: _openLead,
         onCreateQuotationFromLead: _openCreateQuoteFromLead,
       ),
-      ProjectsScreen(
-        auth: widget.auth,
-        onOpenProject: _openProject,
-      ),
       QuotationsScreen(
         auth: widget.auth,
         embedded: true,
+      ),
+      ProjectsScreen(
+        auth: widget.auth,
+        onOpenProject: _openProject,
       ),
     ];
 
@@ -464,18 +464,20 @@ class _HomeShellState extends State<HomeShell> {
                 selected: _tabIndex == 1,
                 onTap: () => _selectTab(1),
               ),
+
               _NavItem(
-                icon: Icons.work_rounded,
-                label: 'Projects',
+                icon: Icons.description_rounded,
+                label: 'Quotations',
                 selected: _tabIndex == 2,
                 onTap: () => _selectTab(2),
               ),
               _NavItem(
-                icon: Icons.description_rounded,
-                label: 'Quotations',
+                icon: Icons.work_rounded,
+                label: 'Projects',
                 selected: _tabIndex == 3,
                 onTap: () => _selectTab(3),
               ),
+
             ],
           ),
         ),
@@ -541,20 +543,20 @@ class _HomeShellState extends State<HomeShell> {
               _DrawerTile(
                 icon: Icons.description_outlined,
                 label: 'Quotations',
-                selected: _tabIndex == 3,
+                selected: _tabIndex == 2,
                 onTap: () {
                   Navigator.pop(context);
-                  _selectTab(3);
+                  _selectTab(2);
                 },
               ),
             if (widget.auth.can('projects.view'))
               _DrawerTile(
                 icon: Icons.work_outline,
                 label: 'Projects',
-                selected: _tabIndex == 2,
+                selected: _tabIndex == 3,
                 onTap: () {
                   Navigator.pop(context);
-                  setState(() => _tabIndex = 2);
+                  _selectTab(3);
                 },
               ),
             if (widget.auth.can('expenses.view'))

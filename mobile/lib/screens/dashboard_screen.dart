@@ -119,7 +119,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         widget.onOpenModule('expenses');
         break;
       default:
-        widget.onNavigateTab(3);
+        widget.onOpenModule('more');
     }
   }
 

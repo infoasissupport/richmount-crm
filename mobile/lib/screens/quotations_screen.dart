@@ -8,9 +8,14 @@ import 'quotation_builder_screen.dart';
 import 'quotation_detail_screen.dart';
 
 class QuotationsScreen extends StatefulWidget {
-  const QuotationsScreen({super.key, required this.auth});
+  const QuotationsScreen({
+    super.key,
+    required this.auth,
+    this.embedded = false,
+  });
 
   final AuthState auth;
+  final bool embedded;
 
   @override
   State<QuotationsScreen> createState() => _QuotationsScreenState();
@@ -81,25 +86,23 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Quotations'),
-        actions: [
-          if (widget.auth.can('quotes.create'))
-            IconButton(
-              onPressed: _openCreateQuotation,
-              icon: const Icon(Icons.add_circle_outline),
-              tooltip: 'Create Quotation',
+    final content = RefreshIndicator(
+      color: RmColors.crimson,
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.embedded) ...[
+            SectionHeader(
+              title: 'Quotations',
+              trailing: Text(
+                '${_kpis['total'] ?? _quotations.length} quotes',
+                style: const TextStyle(fontSize: 12.5, color: RmColors.textMuted, fontWeight: FontWeight.w600),
+              ),
             ),
-        ],
-      ),
-      body: RefreshIndicator(
-        color: RmColors.crimson,
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Row(
+            const SizedBox(height: 12),
+          ],
+          Row(
               children: [
                 Expanded(
                   child: TextField(
@@ -171,7 +174,25 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
               ..._quotations.map(_quoteCard),
           ],
         ),
+      );
+
+    if (widget.embedded) {
+      return content;
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Quotations'),
+        actions: [
+          if (widget.auth.can('quotes.create'))
+            IconButton(
+              onPressed: _openCreateQuotation,
+              icon: const Icon(Icons.add_circle_outline),
+              tooltip: 'Create Quotation',
+            ),
+        ],
       ),
+      body: content,
     );
   }
 

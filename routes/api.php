@@ -39,6 +39,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/leads/{lead}', [LeadApiController::class, 'show']);
         Route::put('/leads/{lead}', [LeadApiController::class, 'update']);
         Route::post('/leads/{lead}/assign', [LeadApiController::class, 'assign']);
+        Route::post('/leads/{lead}/comments', [LeadApiController::class, 'storeComment']);
 
         // Quotations Mobile API
         Route::get('/quotations', [QuotationApiController::class, 'index']);

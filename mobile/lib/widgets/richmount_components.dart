@@ -33,11 +33,17 @@ class StatusPill extends StatelessWidget {
       case 'draft':
       case 'revision':
         return 'amber';
+      case 'pending approval':
+        return 'purple';
       case 'rejected':
+      case 'revision req.':
+      case 'revision required':
       case 'lost':
       case 'cancelled':
       case 'overdue':
         return 'red';
+      case 'closed':
+        return 'gray';
       case 'opened':
       case 'inprogress':
       case 'in progress':

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\AssignEngineerRequest;
+use App\Http\Requests\Lead\StoreLeadCommentRequest;
 use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
 use App\Models\Lead;
@@ -85,14 +86,43 @@ class LeadApiController extends Controller
     {
         $this->authorize('view', $lead);
 
-        if ($user = request()->user()) {
+        $user = request()->user();
+        if ($user) {
             $lead->markOpenedByEngineer($user);
         }
 
+        $lead->load(['branch', 'assignedEngineer', 'closedBy', 'quotations', 'attachments', 'activities.user', 'comments.user', 'projects']);
+
         return response()->json([
             'success' => true,
-            'lead' => $lead->load(['branch', 'assignedEngineer', 'quotations', 'attachments', 'activities.user']),
+            'lead' => array_merge($lead->toArray(), [
+                'status_label' => $lead->statusLabel(),
+                'status_tone' => $lead->statusTone(),
+                'department_label' => $lead->departmentLabel(),
+                'can_comment' => $user ? $user->can('comment', $lead) : false,
+                'can_create_quotation' => $lead->canCreateQuotation(),
+            ]),
         ]);
+    }
+
+    public function storeComment(StoreLeadCommentRequest $request, Lead $lead): JsonResponse
+    {
+        $comment = $lead->comments()->create([
+            'user_id' => $request->user()->id,
+            'body' => $request->validated('body'),
+        ]);
+
+        $lead->activities()->create([
+            'user_id' => $request->user()->id,
+            'kind' => 'comment',
+            'text' => "Comment added by {$request->user()->name}",
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Comment added.',
+            'comment' => $comment->load('user'),
+        ], 201);
     }
 
     public function update(UpdateLeadRequest $request, Lead $lead): JsonResponse

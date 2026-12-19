@@ -81,7 +81,8 @@ class ZohoController extends Controller
             $authUrl = $this->zohoService->getAuthorizationUrl(
                 $redirectUri,
                 $request->input('client_id'),
-                $request->input('client_secret')
+                $request->input('client_secret'),
+                $request->input('accounts_server')
             );
 
             return redirect()->away($authUrl);

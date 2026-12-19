@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -37,6 +39,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Map<String, dynamic>? _ledger;
 
   final _searchCtrl = TextEditingController();
+  Timer? _syncTimer;
 
   @override
   void initState() {
@@ -50,19 +53,27 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         _openExpenseForm(scanImmediately: true);
       }
     });
+    _syncTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (mounted && !_loading) {
+        _load(silent: true);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         ApiClient.instance.getJson('/expenses', query: {
@@ -106,7 +117,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         setState(() => _section = 'transfers');
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !silent) {
         setState(() {
           _error = e.toString();
           _loading = false;
@@ -813,20 +824,17 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RmColors.navy),
                             ),
                             const Spacer(),
-                            if (exp['can_edit'] == true && !widget.auth.isTransferLocked)
-                              OutlinedButton.icon(
-                                onPressed: () => _openExpenseForm(
+                            if (exp['can_edit'] == true && !widget.auth.isTransferLocked) ...[
+                              RmActionIconButton.edit(
+                                tooltip: exp['status'] == 'rejected' ? 'Resubmit' : 'Edit',
+                                onTap: () => _openExpenseForm(
                                   existing: Map<String, dynamic>.from(exp['edit_payload'] as Map),
                                 ),
-                                icon: const Icon(Icons.edit_outlined, size: 15),
-                                label: Text(exp['status'] == 'rejected' ? 'Resubmit' : 'Edit'),
                               ),
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              onPressed: () => _openExpenseDetails(exp),
-                              icon: const Icon(Icons.visibility_outlined, size: 15),
-                              label: const Text('View'),
-                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
+                              const SizedBox(width: 8),
+                            ],
+                            RmActionIconButton.view(
+                              onTap: () => _openExpenseDetails(exp),
                             ),
                           ],
                         ),
@@ -897,13 +905,20 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RmColors.navy),
                           ),
                           const Spacer(),
-                          ElevatedButton(
-                            onPressed: () => _openTransferDetails(tr),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: needsAction ? RmColors.crimson : RmColors.navy,
+                          if (needsAction)
+                            ElevatedButton(
+                              onPressed: () => _openTransferDetails(tr),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: RmColors.crimson,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              child: const Text('View & Confirm'),
+                            )
+                          else
+                            RmActionIconButton.view(
+                              onTap: () => _openTransferDetails(tr),
                             ),
-                            child: Text(needsAction ? 'View & Confirm' : 'View'),
-                          ),
                         ],
                       ),
                     ],

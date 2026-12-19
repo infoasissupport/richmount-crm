@@ -21,6 +21,17 @@ return [
     'organization_id' => env('ZOHO_ORGANIZATION_ID', '849201938'),
 
     'accounts_url' => env('ZOHO_ACCOUNTS_URL', 'https://accounts.zoho.com'),
+    'accounts_servers' => [
+        'https://accounts.zoho.ae' => 'UAE (accounts.zoho.ae)',
+        'https://accounts.zoho.com' => 'US / Global (accounts.zoho.com)',
+        'https://accounts.zoho.in' => 'India (accounts.zoho.in)',
+        'https://accounts.zoho.eu' => 'Europe (accounts.zoho.eu)',
+        'https://accounts.zoho.sa' => 'Saudi Arabia (accounts.zoho.sa)',
+        'https://accounts.zoho.com.au' => 'Australia (accounts.zoho.com.au)',
+        'https://accounts.zoho.uk' => 'United Kingdom (accounts.zoho.uk)',
+        'https://accounts.zoho.jp' => 'Japan (accounts.zoho.jp)',
+        'https://accounts.zohocloud.ca' => 'Canada (accounts.zohocloud.ca)',
+    ],
     'api_url' => env('ZOHO_API_URL', 'https://www.zohoapis.com/books/v3'),
     'redirect_uri' => env('ZOHO_REDIRECT_URI'),
     'scope' => env('ZOHO_SCOPE', 'ZohoBooks.fullaccess.all'),

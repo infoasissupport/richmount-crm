@@ -158,6 +158,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
   String? _autoSavedLabel;
 
   String _quoteNumber = 'New Draft';
+  bool _hasQuoteNumber = false;
   String _quoteStatus = 'draft';
   String? _rejectionReason;
 
@@ -211,6 +212,12 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
   bool get _isEdit => widget.quotationId != null;
 
+  bool get _isReadOnly =>
+      _isEdit &&
+      (!widget.auth.can('quotes.edit') ||
+          const {'approved', 'sent', 'awarded'}.contains(_quoteStatus) ||
+          (_quoteStatus == 'pending' && widget.auth.role == 'engineer'));
+
   @override
   void initState() {
     super.initState();
@@ -248,7 +255,9 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
         final q = Map<String, dynamic>.from(qRes['quotation'] as Map);
         _leadId = asInt(q['lead_id']);
         _leadInfo = q['lead'] is Map ? Map<String, dynamic>.from(q['lead'] as Map) : null;
-        _quoteNumber = (q['quote_number'] ?? 'Edit Quotation').toString();
+        final rawQuoteNo = (q['quote_number'] ?? '').toString().trim();
+        _hasQuoteNumber = rawQuoteNo.isNotEmpty && rawQuoteNo.toLowerCase() != 'null';
+        _quoteNumber = formatQuoteNumber(q['quote_number'], fallback: 'Draft Quotation');
         _quoteStatus = (q['status'] ?? 'draft').toString();
         _rejectionReason = q['rejection_reason']?.toString();
 
@@ -440,6 +449,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
   double get _grandTotal => (((_taxable + _vatAmount)) * 100).roundToDouble() / 100;
 
   void _onFormMutated() {
+    if (_isReadOnly) return;
     setState(() {});
     if (_isEdit && _readyForAutosave && ['draft', 'rejected'].contains(_quoteStatus)) {
       _autosaveTimer?.cancel();
@@ -1117,7 +1127,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isEdit ? 'Edit $_quoteNumber' : 'New Quotation'),
+        title: Text(_isEdit ? (_hasQuoteNumber ? 'Edit $_quoteNumber' : 'Edit Draft Quotation') : 'New Quotation'),
         actions: [
           IconButton(
             tooltip: 'Preview PDF',
@@ -1177,7 +1187,38 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                     ),
                   ],
 
+                  if (_isReadOnly) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: RmColors.blueSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: RmColors.blue.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.lock_outline, color: RmColors.blue, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _quoteStatus == 'pending'
+                                  ? 'Read-only — Submitted for approval. Editing is locked until Estimation reviews it.'
+                                  : 'Read-only — ${_quoteStatus[0].toUpperCase()}${_quoteStatus.substring(1)} quotation.',
+                              style: const TextStyle(color: RmColors.blue, fontWeight: FontWeight.w600, fontSize: 12.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   // 1. Customer & Project
+                  AbsorbPointer(
+                    absorbing: _isReadOnly,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                   _sectionCard(
                     icon: Icons.business_outlined,
                     title: 'Customer & Project',
@@ -1226,6 +1267,11 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                               Text(
                                 '${_leadInfo?['branch_name'] ?? _leadInfo?['branch']?['name'] ?? ''} · ${_leadInfo?['department_label'] ?? _leadInfo?['department'] ?? ''}',
                                 style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Quote No: ${_hasQuoteNumber ? _quoteNumber : 'Generated when sent'}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: RmColors.navy),
                               ),
                             ],
                           ),
@@ -1741,34 +1787,38 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                       _sumRow('Grand Total', formatAed(_grandTotal), highlight: true),
                     ],
                   ),
+                      ],
+                    ),
+                  ),
 
                   const SizedBox(height: 16),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _saving ? null : () => _save(submitForApproval: false),
-                          child: const Text('Save Draft'),
-                        ),
-                      ),
-                      if (widget.auth.can('quotes.submit')) ...[
-                        const SizedBox(width: 10),
+                  if (!_isReadOnly)
+                    Row(
+                      children: [
                         Expanded(
-                          child: ElevatedButton(
-                            onPressed: _saving ? null : () => _save(submitForApproval: true),
-                            child: _saving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Text('Submit for Approval'),
+                          child: OutlinedButton(
+                            onPressed: _saving ? null : () => _save(submitForApproval: false),
+                            child: Text(_quoteStatus == 'pending' ? 'Save Changes' : 'Save Draft'),
                           ),
                         ),
+                        if (_quoteStatus != 'pending' && widget.auth.can('quotes.submit')) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: _saving ? null : () => _save(submitForApproval: true),
+                              child: _saving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Text('Submit for Approval'),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
                   const SizedBox(height: 24),
                 ],
               ),

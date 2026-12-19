@@ -921,4 +921,37 @@ class LeadTest extends TestCase
 
         $this->assertSame(1, $lead->quotations()->count());
     }
+
+    public function test_mobile_api_lead_detail_returns_metadata_and_accepts_comments(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::create([
+            'lead_number' => 'LD-2026-9970',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Sky Line API LLC',
+            'subject' => 'Tile Restoration',
+            'department' => 'construction',
+            'source' => 'Phone Call',
+            'branch_id' => $engineer->branch_id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $engineer->id,
+            'status' => 'pending',
+            'stage' => 'draft',
+        ]);
+
+        $this->actingAs($engineer, 'sanctum')
+            ->postJson("/api/v1/leads/{$lead->id}/comments", [
+                'body' => 'Site measurements verified with client.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('comment.body', 'Site measurements verified with client.');
+
+        $this->actingAs($engineer, 'sanctum')
+            ->getJson("/api/v1/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('lead.status_label', 'Pending Approval')
+            ->assertJsonPath('lead.department_label', 'Construction')
+            ->assertJsonPath('lead.can_comment', true)
+            ->assertJsonPath('lead.comments.0.body', 'Site measurements verified with client.');
+    }
 }

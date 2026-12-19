@@ -120,7 +120,10 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
-    final canEdit = widget.auth.can('quotes.edit') && (status == 'draft' || status == 'rejected');
+    final canEdit = widget.auth.can('quotes.edit') &&
+        (status == 'draft' ||
+            status == 'rejected' ||
+            (status == 'pending' && widget.auth.role != 'engineer'));
     final canReopen = widget.auth.role != 'engineer' &&
         widget.auth.can('quotes.edit') &&
         (status == 'approved' || status == 'sent');
@@ -147,7 +150,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(q?['quote_number']?.toString() ?? 'Quotation'),
+        title: Text(formatQuoteNumber(q?['quote_number'], fallback: 'Draft Quotation')),
         actions: [
           if (q != null)
             IconButton(
@@ -157,7 +160,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (_) => PdfViewerScreen(
-                    title: q['quote_number']?.toString() ?? 'Quotation',
+                    title: formatQuoteNumber(q['quote_number'], fallback: 'DRAFT'),
                     apiPath: '/quotations/${widget.quotationId}/pdf',
                   ),
                 ),
@@ -226,6 +229,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                                 style: const TextStyle(fontSize: 13.5, color: RmColors.textMuted),
                               ),
                               const Divider(height: 20),
+                              _kv('Quote Number', formatQuoteNumber(q?['quote_number'], fallback: 'Generated when sent')),
                               _kv('Quotation Date', formatDateOnly(q?['quote_date']?.toString())),
                               _kv('Validity', '${q?['validity_days'] ?? 30} days'),
                               _kv('Quotation Type', quoteTypeLabel),
@@ -357,7 +361,7 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               context,
                               MaterialPageRoute(
                                 builder: (_) => PdfViewerScreen(
-                                  title: q?['quote_number']?.toString() ?? 'Quotation PDF',
+                                  title: formatQuoteNumber(q?['quote_number'], fallback: 'DRAFT'),
                                   apiPath: '/quotations/${widget.quotationId}/pdf',
                                 ),
                               ),

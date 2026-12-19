@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:richmount_erp/core/api_client.dart';
 import 'package:richmount_erp/core/app_theme.dart';
 import 'package:richmount_erp/core/rich_text_controller.dart';
 import 'package:richmount_erp/main.dart';
@@ -75,5 +76,17 @@ void main() {
     );
     expect(loaded.text, 'Urgent\n• First\n• Second');
     expect(loaded.activeStyle.bold, isFalse); // cursor at end ('Second' is not bold)
+  });
+
+  test('ApiClient.init resets stale cached localhost URL when default server changes', () async {
+    SharedPreferences.setMockInitialValues({
+      'rm_api_base_url': 'http://127.0.0.1:8000/api/v1',
+      'rm_api_token': 'old-local-token',
+    });
+
+    await ApiClient.instance.init();
+
+    expect(ApiClient.instance.baseUrl, 'https://zoho.shinewise.in/api/v1');
+    expect(ApiClient.instance.token, isNull);
   });
 }

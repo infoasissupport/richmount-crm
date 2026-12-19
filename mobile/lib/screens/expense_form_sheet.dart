@@ -106,7 +106,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
   final _addressCtrl = TextEditingController();
   final _dateCtrl = TextEditingController(text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
   final _billCtrl = TextEditingController();
-  final _subtotalCtrl = TextEditingController();
+  final _amountCtrl = TextEditingController();
   final _lpoCtrl = TextEditingController();
   final _termsCtrl = TextEditingController();
   final _jobCtrl = TextEditingController();
@@ -153,7 +153,8 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
       _addressCtrl.text = (e['vendor_address'] ?? '').toString();
       _dateCtrl.text = (e['date'] ?? _dateCtrl.text).toString().split('T').first;
       _billCtrl.text = (e['bill_number'] ?? '').toString();
-      _subtotalCtrl.text = asDouble(e['subtotal']) > 0 ? asDouble(e['subtotal']).toStringAsFixed(2) : '';
+      final editAmount = asDouble(e['grand_total']) > 0 ? asDouble(e['grand_total']) : asDouble(e['subtotal']);
+      _amountCtrl.text = editAmount > 0 ? editAmount.toStringAsFixed(2) : '';
       _lpoCtrl.text = (e['lpo_number'] ?? '').toString();
       _termsCtrl.text = (e['payment_terms'] ?? '').toString();
       _jobCtrl.text = (e['job_reference'] ?? '').toString();
@@ -184,7 +185,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     _addressCtrl.dispose();
     _dateCtrl.dispose();
     _billCtrl.dispose();
-    _subtotalCtrl.dispose();
+    _amountCtrl.dispose();
     _lpoCtrl.dispose();
     _termsCtrl.dispose();
     _jobCtrl.dispose();
@@ -199,7 +200,9 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
   void _recalcFromItems() {
     if (_hasLineItems) {
       final gross = _items.fold<double>(0.0, (sum, i) => sum + i.gross);
-      _subtotalCtrl.text = gross > 0 ? gross.toStringAsFixed(2) : '';
+      final vat = (gross * _vatRate * 100).round() / 100;
+      final total = gross + vat;
+      _amountCtrl.text = total > 0 ? total.toStringAsFixed(2) : '';
     }
   }
 
@@ -387,8 +390,12 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
               )));
         _recalcFromItems();
         filled.add('${items.length} line item(s)');
+      } else if (asDouble(data['grand_total']) > 0) {
+        _amountCtrl.text = asDouble(data['grand_total']).toStringAsFixed(2);
+        filled.add('amount');
       } else if (asDouble(data['subtotal']) > 0) {
-        _subtotalCtrl.text = asDouble(data['subtotal']).toStringAsFixed(2);
+        final computedTotal = asDouble(data['subtotal']) * (1 + _vatRate);
+        _amountCtrl.text = computedTotal.toStringAsFixed(2);
         filled.add('amount');
       }
 
@@ -510,8 +517,8 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     final validItems = _items
         .where((i) => i.description.trim().isNotEmpty || i.rate > 0)
         .toList();
-    if (validItems.isEmpty && (double.tryParse(_subtotalCtrl.text) ?? 0) <= 0) {
-      showAppSnack(context, 'Enter Amount Excl. VAT or add at least one line item.', isError: true);
+    if (validItems.isEmpty && (double.tryParse(_amountCtrl.text) ?? 0) <= 0) {
+      showAppSnack(context, 'Enter Amount Incl. VAT or add at least one line item.', isError: true);
       return;
     }
 
@@ -529,7 +536,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         'vendor_address': _addressCtrl.text.trim(),
         'date': _dateCtrl.text.trim(),
         'bill_number': _billCtrl.text.trim(),
-        'subtotal': _subtotalCtrl.text.trim().isEmpty ? '1' : _subtotalCtrl.text.trim(),
+        if (_amountCtrl.text.trim().isNotEmpty) 'grand_total': _amountCtrl.text.trim(),
         'vat_rate': _vatRate == 0 ? '0' : '0.05',
         'lpo_number': _lpoCtrl.text.trim(),
         'payment_terms': _termsCtrl.text.trim(),
@@ -568,9 +575,18 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final subtotal = double.tryParse(_subtotalCtrl.text) ?? 0.0;
-    final vat = (subtotal * _vatRate * 100).round() / 100;
-    final grand = subtotal + vat;
+    final double subtotal;
+    final double vat;
+    final double grand;
+    if (_hasLineItems) {
+      subtotal = (_items.fold<double>(0.0, (sum, i) => sum + i.gross) * 100).round() / 100;
+      vat = (subtotal * _vatRate * 100).round() / 100;
+      grand = ((subtotal + vat) * 100).round() / 100;
+    } else {
+      grand = ((double.tryParse(_amountCtrl.text) ?? 0.0) * 100).round() / 100;
+      subtotal = _vatRate > 0 ? ((grand / (1 + _vatRate)) * 100).round() / 100 : grand;
+      vat = ((grand - subtotal) * 100).round() / 100;
+    }
 
     return Container(
       decoration: const BoxDecoration(
@@ -875,11 +891,11 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     children: [
                       Expanded(
                         child: TextFormField(
-                          controller: _subtotalCtrl,
+                          controller: _amountCtrl,
                           readOnly: _hasLineItems,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           decoration: InputDecoration(
-                            labelText: 'Amount Excl. VAT (AED) *',
+                            labelText: 'Amount Incl. VAT (AED) *',
                             helperText: _hasLineItems ? 'Calculated from lines' : null,
                           ),
                           onChanged: (_) => setState(() {}),
@@ -895,7 +911,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             DropdownMenuItem(value: 0.05, child: Text('5% UAE VAT')),
                             DropdownMenuItem(value: 0.0, child: Text('0% Exempt')),
                           ],
-                          onChanged: (v) => setState(() => _vatRate = v ?? 0.05),
+                          onChanged: (v) => setState(() {
+                            _vatRate = v ?? 0.05;
+                            _recalcFromItems();
+                          }),
                         ),
                       ),
                     ],
@@ -990,7 +1009,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                       ),
                     );
                   }),
-                  if (subtotal > 0) ...[
+                  if (grand > 0) ...[
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.all(12),

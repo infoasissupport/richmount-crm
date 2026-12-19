@@ -111,7 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         break;
       case 'my_projects':
       case 'active_projects':
-        widget.onNavigateTab(2);
+        widget.onNavigateTab(3);
         break;
       case 'cash_in_hand':
       case 'my_expenses':
@@ -119,7 +119,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         widget.onOpenModule('expenses');
         break;
       default:
-        widget.onNavigateTab(3);
+        widget.onOpenModule('more');
     }
   }
 
@@ -216,42 +216,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
             )
           else ...[
             _buildKpiGrid(),
-            const SizedBox(height: 22),
-            SectionHeader(
-              title: 'Recent Leads',
-              trailing: TextButton(
-                onPressed: () => widget.onNavigateTab(1),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'View All',
-                      style: TextStyle(
-                        color: RmColors.crimson,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    SizedBox(width: 4),
-                    Icon(Icons.arrow_forward, size: 16, color: RmColors.crimson),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 18),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: RmColors.border),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x0810193B), blurRadius: 10, offset: Offset(0, 3)),
+                ],
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Recent Leads',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: RmColors.text,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => widget.onNavigateTab(1),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View All',
+                              style: TextStyle(
+                                color: RmColors.crimson,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            SizedBox(width: 3),
+                            Icon(Icons.arrow_forward, size: 15, color: RmColors.crimson),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _searchCtrl,
                     decoration: InputDecoration(
-                      hintText: 'Search leads by name, company...',
+                      hintText: 'Search leads by name, company, source...',
+                      hintStyle: const TextStyle(fontSize: 13, color: RmColors.textMuted),
                       prefixIcon: const Icon(Icons.search, size: 18, color: RmColors.textMuted),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                       suffixIcon: _search.isNotEmpty
                           ? IconButton(
                               icon: const Icon(Icons.close, size: 16),
@@ -275,17 +299,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: DropdownButtonFormField<String>(
                           initialValue: _statusFilter,
                           isExpanded: true,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: RmColors.text),
+                          icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: RmColors.textMuted),
                           decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.filter_alt_outlined, size: 16),
-                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            prefixIcon: Icon(Icons.filter_alt_outlined, size: 16, color: RmColors.textMuted),
+                            prefixIconConstraints: BoxConstraints(minWidth: 32, minHeight: 34),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 9),
                           ),
                           items: const [
-                            DropdownMenuItem(value: '', child: Text('All Status')),
-                            DropdownMenuItem(value: 'new', child: Text('New')),
-                            DropdownMenuItem(value: 'opened', child: Text('Opened')),
-                            DropdownMenuItem(value: 'quoted', child: Text('Quoted')),
-                            DropdownMenuItem(value: 'awarded', child: Text('Won / Awarded')),
-                            DropdownMenuItem(value: 'lost', child: Text('Lost')),
+                            DropdownMenuItem(value: '', child: Text('All Status', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'new', child: Text('New', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'opened', child: Text('Opened', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'quoted', child: Text('Quoted', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'awarded', child: Text('Won / Awarded', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'lost', child: Text('Lost', overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: (v) {
                             _statusFilter = v ?? '';
@@ -293,21 +320,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           },
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: _periodFilter,
                           isExpanded: true,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: RmColors.text),
+                          icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: RmColors.textMuted),
                           decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.calendar_today_outlined, size: 15),
-                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            prefixIcon: Icon(Icons.calendar_today_outlined, size: 15, color: RmColors.textMuted),
+                            prefixIconConstraints: BoxConstraints(minWidth: 32, minHeight: 34),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 9),
                           ),
                           items: const [
-                            DropdownMenuItem(value: 'month', child: Text('This Month')),
-                            DropdownMenuItem(value: '7', child: Text('Last 7 Days')),
-                            DropdownMenuItem(value: '30', child: Text('Last 30 Days')),
-                            DropdownMenuItem(value: 'year', child: Text('This Year')),
-                            DropdownMenuItem(value: 'all', child: Text('All Time')),
+                            DropdownMenuItem(value: 'month', child: Text('This Month', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: '7', child: Text('Last 7 Days', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: '30', child: Text('Last 30 Days', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'year', child: Text('This Year', overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(value: 'all', child: Text('All Time', overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: (v) {
                             _periodFilter = v ?? 'month';
@@ -317,18 +347,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  if (_recentLeads.isEmpty)
+                    const EmptyStateCard(
+                      icon: Icons.inbox_outlined,
+                      title: 'No matching leads found',
+                      subtitle: 'Try switching the status or date period filter.',
+                    )
+                  else
+                    ..._recentLeads.map(_buildLeadCard),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            if (_recentLeads.isEmpty)
-              const EmptyStateCard(
-                icon: Icons.inbox_outlined,
-                title: 'No matching leads found',
-                subtitle: 'Try switching the status or date period filter.',
-              )
-            else
-              ..._recentLeads.map(_buildLeadCard),
           ],
         ],
       ),
@@ -376,178 +406,141 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildLeadCard(Map<String, dynamic> lead) {
     final id = asInt(lead['id']);
-    final company = (lead['company_name'] ?? 'Lead').toString();
-    final subject = (lead['subject'] ?? '').toString();
+    final company = (lead['company_name'] ?? lead['customer_name'] ?? 'Lead').toString();
+    final recordedBy = (lead['created_by']?['name'] ?? lead['recorded_by'] ?? '').toString().trim();
+    final subject = (lead['subject'] ?? '').toString().trim();
+    final subtitleText = recordedBy.isNotEmpty ? 'Recorded By $recordedBy' : (subject.isNotEmpty ? subject : '—');
     final leadNo = (lead['lead_number'] ?? '').toString();
-    final status = (lead['status'] ?? lead['stage'] ?? 'New').toString();
+    final status = (lead['status_label'] ?? lead['status'] ?? lead['stage'] ?? 'New').toString();
     final engineer = (lead['assigned_engineer']?['name'] ?? lead['engineer_name'] ?? 'Unassigned').toString();
     final source = (lead['source'] ?? 'Direct').toString();
     final dateText = (lead['date'] ?? formatDateOnly((lead['lead_date'] ?? lead['created_at'])?.toString())).toString();
+    final isDraft = leadExistingDraftQuoteId(lead) != null;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: RmColors.border),
         boxShadow: const [
-          BoxShadow(color: Color(0x0810193B), blurRadius: 10, offset: Offset(0, 3)),
+          BoxShadow(color: Color(0x0610193B), blurRadius: 6, offset: Offset(0, 2)),
         ],
       ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => widget.onOpenLead(id),
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Column(
             children: [
-              AvatarBadge(
-                name: company,
-                size: 40,
-                background: RmColors.blueSoft,
-                foreground: RmColors.blue,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AvatarBadge(
+                    name: company,
+                    size: 38,
+                    background: const Color(0xFFF1F5F9),
+                    foreground: RmColors.text,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          company,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: RmColors.text,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleText,
+                          style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      StatusPill(
+                        label: status,
+                        tone: StatusPill.toneForStatus(status),
+                        compact: true,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        leadNo,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: RmColors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      company,
+              const Divider(height: 18, color: RmColors.border),
+              Row(
+                children: [
+                  AvatarBadge(
+                    name: engineer,
+                    size: 26,
+                    background: const Color(0xFFF1F5F9),
+                    foreground: RmColors.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      engineer,
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                         color: RmColors.text,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subject.isNotEmpty ? subject : '—',
-                      style: const TextStyle(fontSize: 12.5, color: RmColors.textMuted),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  RmSourcePill(source: source),
+                ],
               ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  StatusPill(
-                    label: status,
-                    tone: StatusPill.toneForStatus(status),
-                    compact: true,
-                  ),
-                  const SizedBox(height: 4),
+                  const Icon(Icons.calendar_today_outlined, size: 14, color: RmColors.textMuted),
+                  const SizedBox(width: 6),
                   Text(
-                    leadNo,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: RmColors.textMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    dateText,
+                    style: const TextStyle(fontSize: 12.5, color: RmColors.textMuted, fontWeight: FontWeight.w500),
                   ),
+                  const Spacer(),
+                  RmActionIconButton.view(
+                    onTap: () => widget.onOpenLead(id),
+                  ),
+                  if (widget.auth.can('quotes.create') && leadCanStartOrResumeQuote(lead)) ...[
+                    const SizedBox(width: 8),
+                    RmActionIconButton.quote(
+                      isDraft: isDraft,
+                      onTap: () => widget.onCreateQuotationFromLead(lead),
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
-          const Divider(height: 20, color: RmColors.border),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Assigned To', style: TextStyle(fontSize: 11, color: RmColors.textMuted)),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        AvatarBadge(
-                          name: engineer,
-                          size: 26,
-                          background: RmColors.amberSoft,
-                          foreground: RmColors.amber,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            engineer,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: RmColors.text,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Source', style: TextStyle(fontSize: 11, color: RmColors.textMuted)),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: RmColors.blueSoft,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        source,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: RmColors.blue,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(Icons.calendar_today_outlined, size: 14, color: RmColors.textMuted),
-              const SizedBox(width: 5),
-              Text(
-                dateText,
-                style: const TextStyle(fontSize: 12, color: RmColors.textMuted, fontWeight: FontWeight.w500),
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: () => widget.onOpenLead(id),
-                icon: const Icon(Icons.visibility_outlined, size: 15),
-                label: const Text('View'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: RmColors.navy,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                ),
-              ),
-              if (widget.auth.can('quotes.create') && (lead['stage']?.toString() ?? '') != 'awarded') ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => widget.onCreateQuotationFromLead(lead),
-                  icon: const Icon(Icons.note_add_outlined, size: 15),
-                  label: const Text('Quote'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

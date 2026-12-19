@@ -117,23 +117,36 @@ class ZohoService
     }
 
     /**
-     * Build OAuth2 authorization URL and optionally store Client ID / Secret in DB.
+     * Build OAuth2 authorization URL and optionally store Client ID / Secret / Region in DB.
      */
-    public function getAuthorizationUrl(string $redirectUri, ?string $customClientId = null, ?string $customClientSecret = null): string
-    {
-        $clientId = trim((string) $customClientId) ?: $this->getEffectiveClientId();
-        $clientSecret = trim((string) $customClientSecret) ?: $this->getEffectiveClientSecret();
+    public function getAuthorizationUrl(
+        string $redirectUri,
+        ?string $customClientId = null,
+        ?string $customClientSecret = null,
+        ?string $customAccountsServer = null
+    ): string {
+        $cleanId = preg_replace('/\s+/', '', trim((string) $customClientId)) ?? '';
+        $cleanSecret = trim((string) $customClientSecret);
+        $clientId = $cleanId !== '' ? $cleanId : $this->getEffectiveClientId();
+        $clientSecret = $cleanSecret !== '' ? $cleanSecret : $this->getEffectiveClientSecret();
 
         if ($clientId === '' || str_contains(strtolower($clientId), 'demo')) {
             throw new \RuntimeException('Please enter your Zoho Client ID before connecting.');
         }
 
-        if ($customClientId || $customClientSecret) {
+        $allowedServers = array_keys((array) config('zoho.accounts_servers', []));
+        $normalizedServer = rtrim(trim((string) $customAccountsServer), '/');
+        if ($normalizedServer !== '' && ! in_array($normalizedServer, $allowedServers, true)) {
+            throw new \InvalidArgumentException('Unsupported Zoho data center selected.');
+        }
+
+        if ($cleanId !== '' || $cleanSecret !== '' || $normalizedServer !== '') {
             $conn = $this->activeConnection() ?? new ZohoConnection;
-            $conn->fill([
+            $conn->fill(array_filter([
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
-            ]);
+                'accounts_server' => $normalizedServer !== '' ? $normalizedServer : $conn->accounts_server,
+            ], fn ($v) => $v !== null));
             $conn->save();
         }
 
@@ -1471,6 +1484,7 @@ class ZohoService
             'organization_name' => $conn?->organization_name ?: 'Rich Mount Contracting LLC',
             'organization_id' => $this->getEffectiveOrganizationId(),
             'organizations' => $conn?->organizations ?? [],
+            'accounts_server' => $this->getEffectiveAccountsUrl(),
             'api_domain' => $conn?->api_domain ?? 'https://www.zohoapis.com',
             'last_sync' => $lastSync?->synced_at,
             'synced_count' => $allLogs->where('status', 'synced')->count(),

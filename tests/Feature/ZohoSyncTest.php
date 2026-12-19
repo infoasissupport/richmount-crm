@@ -366,4 +366,25 @@ class ZohoSyncTest extends TestCase
         $this->assertNotNull($editLog);
         $this->assertEquals('synced', $editLog->status);
     }
+
+    public function test_zoho_connect_uses_selected_regional_accounts_server_and_trims_client_id(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+
+        $response = $this->actingAs($superAdmin)->post(route('zoho.connect'), [
+            'accounts_server' => 'https://accounts.zoho.ae',
+            'client_id' => ' 1000.TESTAE12345 ',
+            'client_secret' => 'secret_ae_xyz',
+        ]);
+
+        $location = (string) $response->headers->get('Location');
+        $response->assertRedirect();
+        $this->assertStringStartsWith('https://accounts.zoho.ae/oauth/v2/auth?', $location);
+        $this->assertStringContainsString('client_id=1000.TESTAE12345', $location);
+
+        $this->assertDatabaseHas('zoho_connections', [
+            'accounts_server' => 'https://accounts.zoho.ae',
+            'client_id' => '1000.TESTAE12345',
+        ]);
+    }
 }

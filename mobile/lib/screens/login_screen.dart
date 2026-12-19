@@ -209,7 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 keyboardType: TextInputType.url,
                                 decoration: const InputDecoration(
                                   labelText: 'Backend API URL',
-                                  hintText: 'http://127.0.0.1:8000/api/v1',
+                                  hintText: 'https://zoho.shinewise.in/api/v1',
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -227,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   _PresetChip(
                                     label: 'Live Server',
-                                    onTap: () => setState(() => _urlCtrl.text = 'https://richmount.attechoasis.in/api/v1'),
+                                    onTap: () => setState(() => _urlCtrl.text = 'https://zoho.shinewise.in/api/v1'),
                                   ),
                                 ],
                               ),

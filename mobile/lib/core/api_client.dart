@@ -22,20 +22,21 @@ class ApiClient {
 
   static const _tokenKey = 'rm_api_token';
   static const _baseUrlKey = 'rm_api_base_url';
+  static const _defaultBaseUrlKey = 'rm_api_default_base_url';
   static const _userKey = 'rm_cached_user';
 
-  String _baseUrl = defaultBaseUrl();
+  String _baseUrl = normalizeBaseUrl(defaultBaseUrl());
   String? _token;
 
   String get baseUrl => _baseUrl;
   String? get token => _token;
 
   static String defaultBaseUrl() {
-    if (kIsWeb) return 'http://127.0.0.1:8000/api/v1';
+    if (kIsWeb) return 'https://zoho.shinewise.in/api/v1';
     if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api/v1';
+      return 'https://zoho.shinewise.in/api/v1';
     }
-    return 'http://127.0.0.1:8000/api/v1';
+    return 'https://zoho.shinewise.in/api/v1';
   }
 
   /// Convert a relative storage or API asset path into a full URL using the server origin.
@@ -52,6 +53,20 @@ class ApiClient {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    final compiledDefault = normalizeBaseUrl(defaultBaseUrl());
+    final previousDefault = prefs.getString(_defaultBaseUrlKey);
+
+    if (previousDefault != compiledDefault) {
+      // Compiled default server changed (e.g. localhost -> live domain): drop stale cached URL & session
+      await prefs.setString(_defaultBaseUrlKey, compiledDefault);
+      await prefs.remove(_baseUrlKey);
+      await prefs.remove(_tokenKey);
+      await prefs.remove(_userKey);
+      _baseUrl = compiledDefault;
+      _token = null;
+      return;
+    }
+
     _token = prefs.getString(_tokenKey);
     final savedUrl = prefs.getString(_baseUrlKey);
     if (savedUrl != null && savedUrl.trim().isNotEmpty) {

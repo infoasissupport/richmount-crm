@@ -10,6 +10,7 @@ use App\Http\Requests\Lead\UpdateLeadRequest;
 use App\Models\Lead;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\DashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -20,17 +21,35 @@ class LeadApiController extends Controller
         $this->authorize('viewAny', Lead::class);
 
         $baseQuery = Lead::accessibleBy($request->user());
-        $period = $request->get('period', 'all');
+        $period = (string) $request->get('period', 'all');
 
         $leads = (clone $baseQuery)
-            ->with(['branch', 'assignedEngineer', 'quotations' => fn($q) => $q->latest()])
+            ->with(['branch', 'assignedEngineer', 'createdBy', 'quotations' => fn($q) => $q->latest()])
             ->when($request->boolean('quotable'), fn($q) => $q->quotable())
             ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('stage'), fn($q) => $q->where('stage', $request->stage))
-            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
-            ->when($period === 'today', fn($q) => $q->whereDate('created_at', now()->toDateString()))
-            ->when($period === 'week', fn($q) => $q->where('created_at', '>=', now()->startOfWeek()))
-            ->when($period === 'month', fn($q) => $q->where('created_at', '>=', now()->startOfMonth()))
+            ->when($request->filled('status'), function ($q) use ($request) {
+                $status = strtolower((string) $request->status);
+                if (in_array($status, ['revision req.', 'revision req', 'revision required', 'rejected'], true)) {
+                    $q->whereIn('status', ['Revision Req.', 'Rejected', 'Revision Required', 'rejected']);
+                } else {
+                    $q->whereRaw('LOWER(status) = ?', [$status]);
+                }
+            })
+            ->when($period !== 'all', function ($q) use ($period) {
+                $from = match ($period) {
+                    'today' => now()->startOfDay(),
+                    'week' => now()->startOfWeek(),
+                    '7' => now()->subDays(7),
+                    '30' => now()->subDays(30),
+                    'year' => now()->startOfYear(),
+                    'month' => now()->startOfMonth(),
+                    default => null,
+                };
+                if ($from) {
+                    $q->where('created_at', '>=', $from);
+                }
+            })
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%' . $request->search . '%';
                 $q->where(fn($sq) => $sq->where('company_name', 'like', $term)
@@ -41,8 +60,18 @@ class LeadApiController extends Controller
             ->latest()
             ->paginate((int) $request->get('per_page', 15));
 
+        $leads->getCollection()->transform(function (Lead $lead) {
+            $arr = $lead->toArray();
+            $arr['status_label'] = $lead->statusLabel();
+            $arr['status_tone'] = $lead->statusTone();
+            return $arr;
+        });
+
+        $kpiCards = app(DashboardService::class)->getLeadKpis($request->user(), $period);
+
         return response()->json([
             'success' => true,
+            'kpi_cards' => $kpiCards,
             'kpis' => [
                 'total' => (clone $baseQuery)->count(),
                 'new' => (clone $baseQuery)->where('stage', 'new')->count(),

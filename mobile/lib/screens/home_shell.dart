@@ -487,117 +487,184 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildDrawer() {
     return Drawer(
-      backgroundColor: RmColors.navyDark,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                    child: Image.asset(
-                      'assets/images/logo.png',
-                      width: 34,
-                      height: 28,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Icon(Icons.business, color: RmColors.crimson),
-                    ),
+      width: 280,
+      backgroundColor: const Color(0xFF13133D),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(topRight: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          // White Brand Header matching web mobile sidebar
+          Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.only(topRight: Radius.circular(20)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: SizedBox(
+                height: 76,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Image.asset(
+                        'assets/images/logo.png',
+                        width: 52,
+                        height: 44,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Icon(Icons.business, color: RmColors.crimson, size: 32),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'RICH MOUNT',
+                              style: TextStyle(
+                                color: RmColors.crimson,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16.5,
+                                height: 1,
+                              ),
+                            ),
+                            SizedBox(height: 5),
+                            Text(
+                              'ERP SYSTEM',
+                              style: TextStyle(
+                                color: Color(0xFF555B63),
+                                fontSize: 10.5,
+                                letterSpacing: 3.0,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.pop(context),
+                          child: const SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: Icon(Icons.close, size: 17, color: Color(0xFF475569)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                ),
+              ),
+            ),
+          ),
+
+          // Deep Navy Sidebar Body with web glowing curves & colored icon tiles
+          Expanded(
+            child: ClipRect(
+              child: CustomPaint(
+                painter: _SidebarBgPainter(),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 10),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('RICH MOUNT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text(widget.auth.branchName, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                        _DrawerTile(
+                          icon: Icons.grid_view_rounded,
+                          iconColor: const Color(0xFFA5B4FC),
+                          label: 'Dashboard',
+                          selected: _tabIndex == 0,
+                          onTap: () {
+                            Navigator.pop(context);
+                            _selectTab(0);
+                          },
+                        ),
+                        if (widget.auth.can('leads.view'))
+                          _DrawerTile(
+                            icon: Icons.person_add_alt_1_outlined,
+                            iconColor: const Color(0xFF7DD3FC),
+                            label: 'Lead Management',
+                            selected: _tabIndex == 1,
+                            onTap: () {
+                              Navigator.pop(context);
+                              _selectTab(1);
+                            },
+                          ),
+                        if (widget.auth.can('quotes.view'))
+                          _DrawerTile(
+                            icon: Icons.description_outlined,
+                            iconColor: const Color(0xFFF9A8D4),
+                            label: 'Quotations',
+                            selected: _tabIndex == 2,
+                            onTap: () {
+                              Navigator.pop(context);
+                              _selectTab(2);
+                            },
+                          ),
+                        if (widget.auth.can('projects.view'))
+                          _DrawerTile(
+                            icon: Icons.work_outline,
+                            iconColor: const Color(0xFFFCD34D),
+                            label: 'Projects',
+                            selected: _tabIndex == 3,
+                            onTap: () {
+                              Navigator.pop(context);
+                              _selectTab(3);
+                            },
+                          ),
+                        if (widget.auth.can('expenses.view'))
+                          _DrawerTile(
+                            icon: Icons.account_balance_wallet_outlined,
+                            iconColor: const Color(0xFF6EE7B7),
+                            label: 'Expenses',
+                            onTap: () {
+                              Navigator.pop(context);
+                              _openModule('expenses');
+                            },
+                          ),
+                        if (widget.auth.can('reports.view'))
+                          _DrawerTile(
+                            icon: Icons.bar_chart_rounded,
+                            iconColor: const Color(0xFFC4B5FD),
+                            label: 'Reports',
+                            onTap: () {
+                              Navigator.pop(context);
+                              _openModule('reports');
+                            },
+                          ),
+                        const Spacer(),
+                        const Divider(color: Colors.white12, height: 18),
+                        _DrawerTile(
+                          icon: Icons.settings_outlined,
+                          iconColor: const Color(0xFFCBD5E1),
+                          label: 'Profile & Settings',
+                          onTap: () {
+                            Navigator.pop(context);
+                            _openModule('profile');
+                          },
+                        ),
+                        _DrawerTile(
+                          icon: Icons.logout_rounded,
+                          iconColor: const Color(0xFFFCA5A5),
+                          label: 'Sign Out',
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.auth.logout();
+                          },
+                        ),
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-            const Divider(color: Colors.white12),
-            _DrawerTile(
-              icon: Icons.dashboard_outlined,
-              label: 'Dashboard',
-              selected: _tabIndex == 0,
-              onTap: () {
-                Navigator.pop(context);
-                setState(() => _tabIndex = 0);
-              },
-            ),
-            if (widget.auth.can('leads.view'))
-              _DrawerTile(
-                icon: Icons.groups_outlined,
-                label: 'Lead Management',
-                selected: _tabIndex == 1,
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() => _tabIndex = 1);
-                },
-              ),
-            if (widget.auth.can('quotes.view'))
-              _DrawerTile(
-                icon: Icons.description_outlined,
-                label: 'Quotations',
-                selected: _tabIndex == 2,
-                onTap: () {
-                  Navigator.pop(context);
-                  _selectTab(2);
-                },
-              ),
-            if (widget.auth.can('projects.view'))
-              _DrawerTile(
-                icon: Icons.work_outline,
-                label: 'Projects',
-                selected: _tabIndex == 3,
-                onTap: () {
-                  Navigator.pop(context);
-                  _selectTab(3);
-                },
-              ),
-            if (widget.auth.can('expenses.view'))
-              _DrawerTile(
-                icon: Icons.receipt_long_outlined,
-                label: 'Expenses & Petty Cash',
-                onTap: () {
-                  Navigator.pop(context);
-                  _openModule('expenses');
-                },
-              ),
-            if (widget.auth.can('reports.view'))
-              _DrawerTile(
-                icon: Icons.analytics_outlined,
-                label: 'Reports',
-                onTap: () {
-                  Navigator.pop(context);
-                  _openModule('reports');
-                },
-              ),
-            const Spacer(),
-            const Divider(color: Colors.white12),
-            _DrawerTile(
-              icon: Icons.person_outline,
-              label: 'Profile & Settings',
-              onTap: () {
-                Navigator.pop(context);
-                _openModule('profile');
-              },
-            ),
-            _DrawerTile(
-              icon: Icons.logout,
-              label: 'Sign Out',
-              onTap: () {
-                Navigator.pop(context);
-                widget.auth.logout();
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -652,32 +719,131 @@ class _NavItem extends StatelessWidget {
 class _DrawerTile extends StatelessWidget {
   const _DrawerTile({
     required this.icon,
+    required this.iconColor,
     required this.label,
     required this.onTap,
     this.selected = false,
   });
 
   final IconData icon;
+  final Color iconColor;
   final String label;
   final VoidCallback onTap;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon, color: selected ? RmColors.crimson : Colors.white70),
-      title: Text(
-        label,
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? RmColors.crimson : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.white : iconColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: selected
+                        ? const [BoxShadow(color: Color(0x2E000000), blurRadius: 6, offset: Offset(0, 2))]
+                        : null,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: selected ? RmColors.crimson : iconColor,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: selected ? Colors.white : const Color(0xFFEDEFF1),
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-      selected: selected,
-      selectedTileColor: Colors.white10,
-      onTap: onTap,
     );
   }
+}
+
+/// Recreates the web sidebar SVG's deep navy radial glow and crimson curved lines.
+class _SidebarBgPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..color = const Color(0xFF13133D));
+
+    // Right orb with subtle crimson lower glow
+    final orbCenter = Offset(size.width * 1.18, size.height * 0.54);
+    final orbRadius = size.width * 0.72;
+    final orbPaint = Paint()
+      ..shader = const RadialGradient(
+        colors: [Color(0xFF1D2050), Color(0xFF3A1B45), Color(0xFF6A1A3C)],
+        stops: [0.0, 0.75, 1.0],
+      ).createShader(Rect.fromCircle(center: orbCenter, radius: orbRadius));
+    canvas.drawCircle(orbCenter, orbRadius, orbPaint);
+
+    final orbStroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x663B3F86), Color(0x99B02A4F)],
+      ).createShader(rect);
+    canvas.drawCircle(orbCenter, orbRadius, orbStroke);
+
+    // Bottom crimson hill arc
+    final hillCenter = Offset(-size.width * 0.35, size.height * 1.24);
+    final hillRadius = size.height * 0.56;
+    final hillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xCC171943), Color(0xCC2A1A40)],
+      ).createShader(rect);
+    canvas.drawCircle(hillCenter, hillRadius, hillPaint);
+
+    final hillStroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0x333A3E8A), Color(0xCCD0315A)],
+      ).createShader(rect);
+    canvas.drawCircle(hillCenter, hillRadius, hillStroke);
+
+    // Secondary outer arc
+    canvas.drawCircle(
+      Offset(-size.width * 0.45, size.height * 1.25),
+      size.height * 0.47,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = const Color(0x55C02C55),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _MoreHubScreen extends StatelessWidget {

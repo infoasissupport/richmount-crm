@@ -476,3 +476,119 @@ void showAppSnack(BuildContext context, String message, {bool isError = false}) 
     ),
   );
 }
+
+/// Square icon-only row action button matching the web `.act` buttons (`34x34`, rounded square).
+class RmActionIconButton extends StatelessWidget {
+  const RmActionIconButton({
+    super.key,
+    required this.icon,
+    required this.backgroundColor,
+    required this.tooltip,
+    required this.onTap,
+    this.foregroundColor = Colors.white,
+    this.size = 34,
+  });
+
+  const RmActionIconButton.view({
+    super.key,
+    required this.onTap,
+    this.tooltip = 'View details',
+  })  : icon = Icons.visibility_outlined,
+        backgroundColor = const Color(0xFF3A3A86),
+        foregroundColor = Colors.white,
+        size = 34;
+
+  const RmActionIconButton.edit({
+    super.key,
+    required this.onTap,
+    this.tooltip = 'Edit',
+  })  : icon = Icons.edit_outlined,
+        backgroundColor = const Color(0xFFB8355A),
+        foregroundColor = Colors.white,
+        size = 34;
+
+  const RmActionIconButton.quote({
+    super.key,
+    required this.onTap,
+    bool isDraft = false,
+    String? tooltip,
+  })  : icon = isDraft ? Icons.edit_note_outlined : Icons.post_add_outlined,
+        backgroundColor = const Color(0xFFB8355A),
+        foregroundColor = Colors.white,
+        tooltip = tooltip ?? (isDraft ? 'Open Draft Quotation' : 'Create Quotation'),
+        size = 34;
+
+  final IconData icon;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(icon, size: 17, color: foregroundColor),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Source badge matching the web Lead source pill colors and icons.
+class RmSourcePill extends StatelessWidget {
+  const RmSourcePill({super.key, required this.source});
+
+  final String source;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = source.trim().isEmpty ? 'Direct' : source.trim();
+    final lower = label.toLowerCase();
+    final (IconData icon, Color bg, Color fg) = switch (lower) {
+      'phone call' || 'phone' => (Icons.call_outlined, RmColors.amberSoft, RmColors.amber),
+      'gmail' || 'email' => (Icons.mail_outline, RmColors.redSoft, RmColors.red),
+      'domain email (info)' => (Icons.mail_outline, const Color(0xFFFDF2F8), const Color(0xFFBE185D)),
+      'client portal' => (Icons.work_outline, RmColors.greenSoft, RmColors.green),
+      'direct person' || 'referral' || 'whatsapp' => (Icons.person_outline, RmColors.greenSoft, RmColors.green),
+      'social media' => (Icons.share_outlined, RmColors.purpleSoft, RmColors.purple),
+      'exhibition' => (Icons.emoji_events_outlined, const Color(0xFFFDF2F8), const Color(0xFFBE185D)),
+      'website' => (Icons.language_outlined, RmColors.blueSoft, RmColors.blue),
+      _ => (Icons.info_outline, const Color(0xFFF1F5F9), RmColors.textMuted),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -824,20 +824,17 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RmColors.navy),
                             ),
                             const Spacer(),
-                            if (exp['can_edit'] == true && !widget.auth.isTransferLocked)
-                              OutlinedButton.icon(
-                                onPressed: () => _openExpenseForm(
+                            if (exp['can_edit'] == true && !widget.auth.isTransferLocked) ...[
+                              RmActionIconButton.edit(
+                                tooltip: exp['status'] == 'rejected' ? 'Resubmit' : 'Edit',
+                                onTap: () => _openExpenseForm(
                                   existing: Map<String, dynamic>.from(exp['edit_payload'] as Map),
                                 ),
-                                icon: const Icon(Icons.edit_outlined, size: 15),
-                                label: Text(exp['status'] == 'rejected' ? 'Resubmit' : 'Edit'),
                               ),
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              onPressed: () => _openExpenseDetails(exp),
-                              icon: const Icon(Icons.visibility_outlined, size: 15),
-                              label: const Text('View'),
-                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
+                              const SizedBox(width: 8),
+                            ],
+                            RmActionIconButton.view(
+                              onTap: () => _openExpenseDetails(exp),
                             ),
                           ],
                         ),
@@ -908,13 +905,20 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RmColors.navy),
                           ),
                           const Spacer(),
-                          ElevatedButton(
-                            onPressed: () => _openTransferDetails(tr),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: needsAction ? RmColors.crimson : RmColors.navy,
+                          if (needsAction)
+                            ElevatedButton(
+                              onPressed: () => _openTransferDetails(tr),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: RmColors.crimson,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              child: const Text('View & Confirm'),
+                            )
+                          else
+                            RmActionIconButton.view(
+                              onTap: () => _openTransferDetails(tr),
                             ),
-                            child: Text(needsAction ? 'View & Confirm' : 'View'),
-                          ),
                         ],
                       ),
                     ],

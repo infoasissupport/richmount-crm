@@ -303,9 +303,9 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
                     ),
                   ),
                   const Spacer(),
-                  if (canEdit)
-                    OutlinedButton.icon(
-                      onPressed: () async {
+                  if (canEdit) ...[
+                    RmActionIconButton.edit(
+                      onTap: () async {
                         final res = await Navigator.push<bool>(
                           context,
                           MaterialPageRoute(
@@ -317,12 +317,11 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
                         );
                         if (res == true) _load();
                       },
-                      icon: const Icon(Icons.edit_outlined, size: 15),
-                      label: const Text('Edit'),
                     ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () async {
+                    const SizedBox(width: 8),
+                  ],
+                  RmActionIconButton.view(
+                    onTap: () async {
                       await Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -331,9 +330,6 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
                       );
                       _load();
                     },
-                    icon: const Icon(Icons.visibility_outlined, size: 15),
-                    label: const Text('View'),
-                    style: ElevatedButton.styleFrom(backgroundColor: RmColors.navy),
                   ),
                 ],
               ),

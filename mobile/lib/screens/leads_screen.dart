@@ -294,29 +294,14 @@ class _LeadsScreenState extends State<LeadsScreen> {
                     style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
                   ),
                   const Spacer(),
-                  ElevatedButton.icon(
-                    onPressed: () => widget.onOpenLead(id),
-                    icon: const Icon(Icons.visibility_outlined, size: 15),
-                    label: const Text('View'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: RmColors.navy,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    ),
+                  RmActionIconButton.view(
+                    onTap: () => widget.onOpenLead(id),
                   ),
                   if (widget.auth.can('quotes.create') && leadCanStartOrResumeQuote(lead)) ...[
                     const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => widget.onCreateQuotationFromLead(lead),
-                      icon: Icon(
-                        leadExistingDraftQuoteId(lead) != null ? Icons.edit_note_outlined : Icons.note_add_outlined,
-                        size: 15,
-                      ),
-                      label: Text(leadExistingDraftQuoteId(lead) != null ? 'Open Draft' : 'Create Quote'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
+                    RmActionIconButton.quote(
+                      isDraft: leadExistingDraftQuoteId(lead) != null,
+                      onTap: () => widget.onCreateQuotationFromLead(lead),
                     ),
                   ],
                 ],

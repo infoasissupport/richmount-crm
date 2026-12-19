@@ -51,7 +51,7 @@
         <div class="info-box" style="margin-bottom: 14px;">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-info"/></svg>
             <span>
-                Authorized Redirect URI in Zoho Developer Console:
+                In Zoho Developer Console, create a <strong>Server-based Application</strong> matching your Zoho account region below and set Authorized Redirect URI to:
                 <code style="font-family: monospace; font-weight: 600;">{{ $redirectUri }}</code>
             </span>
         </div>
@@ -59,6 +59,17 @@
         @can('zoho.sync')
         <form action="{{ route('zoho.connect') }}" method="POST" class="form-grid">
             @csrf
+            <div class="field span-2">
+                <label class="label req" for="zohoAccountsServer">Zoho Region / Data Center</label>
+                <select class="select" id="zohoAccountsServer" name="accounts_server" required>
+                    @php $selectedServer = $status['accounts_server'] ?? config('zoho.accounts_url', 'https://accounts.zoho.com'); @endphp
+                    @foreach(config('zoho.accounts_servers', []) as $serverUrl => $serverLabel)
+                        <option value="{{ $serverUrl }}" {{ $selectedServer === $serverUrl ? 'selected' : '' }}>{{ $serverLabel }}</option>
+                    @endforeach
+                </select>
+                <small style="color: var(--muted); font-size: 11.5px;">If Zoho says "Invalid Client / Client ID passed does not exist", select the region where your Zoho Books account was created (e.g. UAE <code>accounts.zoho.ae</code> or India <code>accounts.zoho.in</code>).</small>
+            </div>
+
             <div class="field">
                 <label class="label req" for="zohoClientId">Zoho Client ID</label>
                 <input class="input" id="zohoClientId" name="client_id" type="text" required

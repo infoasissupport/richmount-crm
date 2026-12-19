@@ -80,18 +80,6 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
     }
   }
 
-  Future<void> _openCreateQuotation() async {
-    final created = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => QuotationBuilderScreen(auth: widget.auth),
-      ),
-    );
-    if (created == true) {
-      _load();
-    }
-  }
-
   (IconData, Color, Color) _kpiStyle(String key, int index) {
     switch (key) {
       case 'quotes':
@@ -216,22 +204,10 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
                         ),
                       ),
                     ),
-                    if (widget.auth.can('quotes.create'))
-                      ElevatedButton.icon(
-                        onPressed: _openCreateQuotation,
-                        icon: const Icon(Icons.add, size: 16),
-                        label: const Text('New'),
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      )
-                    else
-                      Text(
-                        '${_quotations.length} quotes',
-                        style: const TextStyle(fontSize: 12, color: RmColors.textMuted, fontWeight: FontWeight.w600),
-                      ),
+                    Text(
+                      '${_quotations.length} quotes',
+                      style: const TextStyle(fontSize: 12, color: RmColors.textMuted, fontWeight: FontWeight.w600),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -341,14 +317,6 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Quotations'),
-        actions: [
-          if (widget.auth.can('quotes.create'))
-            IconButton(
-              onPressed: _openCreateQuotation,
-              icon: const Icon(Icons.add_circle_outline),
-              tooltip: 'Create Quotation',
-            ),
-        ],
       ),
       body: content,
     );

@@ -11,6 +11,7 @@ use App\Models\QuotationContact;
 use App\Models\QuotationLineItem;
 use App\Models\QuotationTemplate;
 use App\Models\User;
+use App\Services\DashboardService;
 use App\Services\QuotationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,16 +25,33 @@ class QuotationApiController extends Controller
         $this->authorize('viewAny', Quotation::class);
 
         $baseQuery = Quotation::accessibleBy($request->user());
-        $period = $request->get('period', 'all');
+        $period = (string) $request->get('period', 'all');
 
         $quotations = (clone $baseQuery)
-            ->with(['lead', 'branch', 'preparedBy'])
-            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
+            ->with(['lead.assignedEngineer', 'branch', 'preparedBy'])
+            ->when($request->filled('status') && $request->status !== 'all', function ($q) use ($request) {
+                if ($request->status === 'awaiting_project') {
+                    $q->where('status', 'awarded')->whereDoesntHave('project');
+                } else {
+                    $q->where('status', $request->status);
+                }
+            })
             ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('lead_id'), fn($q) => $q->where('lead_id', $request->lead_id))
-            ->when($period === 'today', fn($q) => $q->whereDate('created_at', now()->toDateString()))
-            ->when($period === 'week', fn($q) => $q->where('created_at', '>=', now()->startOfWeek()))
-            ->when($period === 'month', fn($q) => $q->where('created_at', '>=', now()->startOfMonth()))
+            ->when($period !== 'all', function ($q) use ($period) {
+                $from = match ($period) {
+                    'today' => now()->startOfDay(),
+                    'week' => now()->startOfWeek(),
+                    '7' => now()->subDays(7),
+                    '30' => now()->subDays(30),
+                    'year' => now()->startOfYear(),
+                    'month' => now()->startOfMonth(),
+                    default => null,
+                };
+                if ($from) {
+                    $q->where('created_at', '>=', $from);
+                }
+            })
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%' . $request->search . '%';
                 $q->where(fn($sq) => $sq->where('quote_number', 'like', $term)
@@ -44,8 +62,11 @@ class QuotationApiController extends Controller
             ->latest()
             ->paginate((int) $request->get('per_page', 15));
 
+        $kpiCards = app(DashboardService::class)->getQuotationKpis($request->user(), $period);
+
         return response()->json([
             'success' => true,
+            'kpi_cards' => $kpiCards,
             'kpis' => [
                 'total' => (clone $baseQuery)->count(),
                 'draft' => (clone $baseQuery)->where('status', 'draft')->count(),

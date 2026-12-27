@@ -14,7 +14,7 @@
 <section class="page-head" id="pageHead">
     <div>
         @include('partials.page-back')
-        <h1>{{ $project->project_number }} — {{ $project->name }}</h1>
+        <h1>{{ $project->project_number }}</h1>
      
     </div>
     <div class="page-actions">
@@ -92,10 +92,10 @@
         </header>
 
         <div class="table-wrap recent-wrap">
-            <table class="table" id="projIncomeReport">
+            <table class="table cards" id="projIncomeReport">
                 <thead>
                     <tr>
-                        <th class="rl-no">Sl No</th>
+                        <th class="rl-no dt-no">Sl No</th>
                         <th>Date</th>
                         <th>Invoice Number</th>
                         <th>Description</th>
@@ -109,20 +109,20 @@
                 <tbody>
                     @forelse($incomeRows as $row)
                         <tr>
-                            <td class="rl-no">{{ $incomeRows->firstItem() + $loop->index }}</td>
-                            <td><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
-                            <td class="strong">{{ $row['invoice_number'] }}</td>
-                            <td title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
-                            <td class="strong" title="{{ $row['client'] }}">
+                            <td class="rl-no dt-no">{{ $incomeRows->firstItem() + $loop->index }}</td>
+                            <td data-label="Date"><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
+                            <td data-label="Invoice Number" class="strong">{{ $row['invoice_number'] }}</td>
+                            <td data-label="Description" title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
+                            <td data-label="Client" class="strong" title="{{ $row['client'] }}">
                                 <span class="cell-who">
                                     <span class="avatar sm av-{{ \App\Support\Avatar::tone($row['client']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($row['client']) }}</span>
                                     <span class="cell-text">{{ $row['client'] }}</span>
                                 </span>
                             </td>
-                            <td class="num"><b>{{ number_format($row['invoice_amount'], 2) }}</b></td>
-                            <td class="num">{{ number_format($row['tax_amount'], 2) }}</td>
-                            <td><span class="pill pill-blue"><i></i>{{ $row['invoice_status'] }}</span></td>
-                            <td><span class="pill {{ $row['payment_status'] === 'Received' ? 'pill-green' : ($row['payment_status'] === 'Partially Received' ? 'pill-amber' : 'pill-gray') }}"><i></i>{{ $row['payment_status'] }}</span></td>
+                            <td data-label="Invoice Amount" class="num"><b>{{ number_format($row['invoice_amount'], 2) }}</b></td>
+                            <td data-label="Tax (AED)" class="num">{{ number_format($row['tax_amount'], 2) }}</td>
+                            <td data-label="Invoice Status"><span class="pill pill-blue"><i></i>{{ $row['invoice_status'] }}</span></td>
+                            <td data-label="Payment Status"><span class="pill {{ $row['payment_status'] === 'Received' ? 'pill-green' : ($row['payment_status'] === 'Partially Received' ? 'pill-amber' : 'pill-gray') }}"><i></i>{{ $row['payment_status'] }}</span></td>
                         </tr>
                     @empty
                         <tr><td colspan="9" class="ta-c empty">{{ request()->filled('income_search') || request()->filled('income_payment') ? 'No income matches your search.' : 'No invoice activity recorded for this project.' }}</td></tr>
@@ -166,10 +166,10 @@
         </div>
 
         <div class="table-wrap recent-wrap" style="margin-top: 12px;">
-            <table class="table" id="projExpenseReport">
+            <table class="table cards" id="projExpenseReport">
                 <thead>
                     <tr>
-                        <th class="rl-no">Sl No</th>
+                        <th class="rl-no dt-no">Sl No</th>
                         <th>Date</th>
                         <th>Expense No</th>
                         <th>Category</th>
@@ -186,21 +186,21 @@
                 <tbody>
                     @forelse($expenseRows as $row)
                         <tr>
-                            <td class="rl-no">{{ $expenseRows->firstItem() + $loop->index }}</td>
-                            <td><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
-                            <td class="strong">{{ $row['expense_number'] }}</td>
-                            <td>{{ $row['category'] }}</td>
-                            <td title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
-                            <td title="{{ $row['vendor'] }}"><span class="cell-text">{{ $row['vendor'] }}</span></td>
-                            <td class="num"><b>{{ number_format($row['amount'], 2) }}</b></td>
-                            <td class="num">{{ number_format($row['tax'], 2) }}</td>
-                            <td>
+                            <td class="rl-no dt-no">{{ $expenseRows->firstItem() + $loop->index }}</td>
+                            <td data-label="Date"><span class="cell-date"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>{{ $row['date'] }}</span></td>
+                            <td data-label="Expense No" class="strong">{{ $row['expense_number'] }}</td>
+                            <td data-label="Category">{{ $row['category'] }}</td>
+                            <td data-label="Description" title="{{ $row['description'] }}"><span class="cell-text">{{ $row['description'] }}</span></td>
+                            <td data-label="Vendor" title="{{ $row['vendor'] }}"><span class="cell-text">{{ $row['vendor'] }}</span></td>
+                            <td data-label="Amount (AED)" class="num"><b>{{ number_format($row['amount'], 2) }}</b></td>
+                            <td data-label="Tax (AED)" class="num">{{ number_format($row['tax'], 2) }}</td>
+                            <td data-label="Payment Method">
                                 <span class="pill pill-{{ $row['payment_method'] === 'Card' ? 'purple' : 'blue' }} src-pill">
                                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $row['payment_method'] === 'Card' ? 'credit-card' : 'wallet' }}"/></svg>
                                     {{ $row['payment_method'] }}
                                 </span>
                             </td>
-                            <td>
+                            <td data-label="Receipt">
                                 @if($row['receipt'])
                                     <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" @if($receiptPreview = \App\Support\FilePreview::type($row['receipt'])) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $row['expense_number'] }}" @endif class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
@@ -209,8 +209,8 @@
                                     —
                                 @endif
                             </td>
-                            <td>{{ $row['branch'] }}</td>
-                            <td title="{{ $row['created_by'] }}">
+                            <td data-label="Branch">{{ $row['branch'] }}</td>
+                            <td data-label="Created By" title="{{ $row['created_by'] }}">
                                 <span class="cell-who">
                                     <span class="avatar sm av-{{ \App\Support\Avatar::tone($row['created_by']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($row['created_by']) }}</span>
                                     <span class="cell-text">{{ $row['created_by'] }}</span>

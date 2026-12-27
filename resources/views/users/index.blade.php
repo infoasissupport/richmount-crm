@@ -221,7 +221,7 @@
                 <tbody>
                     @php $permRowNo = 0; @endphp
                     @foreach($groups as $groupTitle => $permKeys)
-                        <tr class="group" data-mx-group="{{ $groupTitle }}"><td colspan="7"><strong>{{ $groupTitle }}</strong></td></tr>
+                        <tr class="group" data-mx-group="{{ $groupTitle }}"><td colspan="5"><strong>{{ $groupTitle }}</strong></td><td class="mx-no"></td><td class="mx-key"></td></tr>
                         @foreach($permKeys as $pKey)
                             @php $permLabel = ucwords(str_replace(['.', '_'], ' ', $pKey)); @endphp
                             <tr data-mx-row data-mx-group="{{ $groupTitle }}" data-mx-search="{{ strtolower($permLabel.' '.$pKey.' '.$groupTitle) }}">
@@ -250,7 +250,7 @@
                             </tr>
                         @endforeach
                     @endforeach
-                    <tr class="mx-empty" hidden><td colspan="7" class="empty">No permissions match your search.</td></tr>
+                    <tr class="mx-empty" hidden><td colspan="5" class="empty">No permissions match your search.</td><td class="mx-no"></td><td class="mx-key"></td></tr>
                 </tbody>
             </table>
         </div>

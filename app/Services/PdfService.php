@@ -30,8 +30,8 @@ class PdfService
     }
 
     /**
-     * The burgundy company address band (in place of pdf.partials.address-band), just under the content of the last
-     * page; drawn rather than laid out, so when that page is full it squeezes into the bottom margin instead of being
+     * The burgundy company address band (in place of pdf.partials.address-band), at the bottom of the last page only,
+     * so a quotation has one footer; drawn rather than laid out, so when that page is full it squeezes into the bottom margin instead of being
      * pushed onto a page of its own.
      *
      * @param  Canvas  $canvas
@@ -43,8 +43,8 @@ class PdfService
         $pageHeight = $canvas->get_height();
         $height = 19.5;        // 26px, as in pdf.partials.address-band
         $size = 9.0;
-        $top = $contentEnd + 10.0; // just under the content
-        if ($top + $height > $pageHeight - 4.0) {
+        $top = $pageHeight - 10.0 - $height; // the bottom of the page
+        if ($contentEnd + 4.0 > $top) {
             // the last page is (nearly) full: a slimmer band in the narrow bottom margin, just clear of the content
             $height = 13.0;
             $size = 7.5;
@@ -70,7 +70,7 @@ class PdfService
     private const SHORT_LAST_PAGE = 260.0;
 
     /**
-     * Renders quotations.pdf.standard (compact: tighter spacing) with the address band under the content of the
+     * Renders quotations.pdf.standard (compact: tighter spacing) with the address band at the bottom of the
      * last page, drawn when the #pdf-end marker (the end of the content) is drawn, on that same page.
      *
      * @param  array<string, mixed>  $data

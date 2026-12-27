@@ -6,7 +6,7 @@
      *  - section:  project line, red section headings (PRELIMINARIES, SCOPE OF WORK...) with numbering restarting
      *              in each section, Included / description-only rows, section subtotals (reference format 1).
      * All three: letterhead, client / quote details, green total band with the amount in words, Terms and
-     * Conditions, Payment Terms, Point of Contact and the burgundy address band after the last content.
+     * Conditions, Payment Terms, Point of Contact and the burgundy address band at the bottom of the last page.
      * Needs: $quote, $lead, $branch, $items, $outputMode (tax | notax | tech), $quoteType.
      */
     use App\Models\Quotation;
@@ -50,6 +50,33 @@
         $rows[] = ['kind' => $line->isSection() ? 'section' : ($line->isNote() ? 'note' : 'item'), 'line' => $line, 'subdescs' => []];
     }
 
+    // column widths of the items table, in percent: SL. No., Description, Qty, Unit (, Rate, Price)
+    $widths = $priced ? [7, 40, 9, 10, 12, 22] : [7, 63, 9, 21];
+
+    // dompdf cannot continue a table row on the next page: a tall one jumps there whole, leaving a gap behind it, and
+    // is cut off when it is taller than a page. Rows about this tall (px) print as a block instead, which can continue.
+    $tallRow = 200;
+    $isTall = function (array $row) use ($quoteType, $fit, $widths, $tallRow): bool {
+        if ($row['kind'] === 'section') {
+            return false;
+        }
+        $charsPerLine = $widths[1] * 1.35;
+        $height = 0;
+        foreach ([$row['line'], ...$row['subdescs']] as $part) {
+            foreach (explode("\n", RichText::toPlain($part->description)) as $textLine) {
+                $height += 13 * max(1, ceil(mb_strlen($textLine) / $charsPerLine));
+            }
+        }
+        if ($quoteType !== 'simple') {
+            foreach ($row['line']->photos ?? [] as $path) {
+                $height += ($fit($path, 175, 135)['h'] ?? 0) + 5;
+            }
+        }
+
+        return $height > $tallRow;
+    };
+    $tallRows = array_map($isTall, $rows);
+
     // rows with nothing in Qty / Unit / Rate / Price (description-only rows, items left blank) join the item above
     // column by column: that item's figure cells span down over them, and they print no figure cells of their own
     $hasNoFigures = fn (array $row) => $row['kind'] === 'note' || ($row['kind'] === 'item' && ! $row['line']->isUnpriced()
@@ -61,6 +88,8 @@
     foreach ($rows as $i => $row) {
         if ($row['kind'] === 'section') {
             $spanOwner = null;
+        } elseif ($tallRows[$i]) {
+            $spanOwner = null; // printed outside the table, which a span cannot cross
         } elseif ($hasNoFigures($row) && $spanOwner !== null) {
             $figureSpan[$spanOwner]++;
             $spannedRows[$i] = true;
@@ -142,6 +171,16 @@
         .photo img { border: 1px solid #ccc; }
         .photo small { display: block; font-size: 8.5px; color: #444; font-style: italic; margin-top: 2px; }
 
+        /* a tall item row, printed as a block that can continue on the next page (see $tallRows) */
+        .items .cols td { border: none; padding: 0; height: 0; line-height: 0; font-size: 0; }
+        .tall { position: relative; border: 1px solid #111; border-top: none; font-size: 10px; }
+        .tall .rule { border-right: 1px solid #111; }
+        .tall .desc { border-left: 1px solid #111; padding: 5px 4px; overflow-wrap: anywhere; }
+        .tall .desc ul, .tall .desc ol { margin: 2px 0 2px 14px; padding: 0; }
+        .tall .subdesc { margin-top: 4px; }
+        .tall .fig { position: absolute; top: 5px; text-align: center; }
+        .tall .fig.r { text-align: right; font-weight: bold; }
+
         .total td { background: #d5efd9; border: 1px solid #111; padding: 5px 6px; font-weight: bold; font-size: 10.5px; }
         .total .amt { text-align: right; white-space: nowrap; }
         .words td { background: #d5efd9; border: 1px solid #111; padding: 7px 6px; text-align: center; font-weight: bold; font-size: 10.5px; }
@@ -205,14 +244,9 @@
 
     <table class="items">
         <tr>
-            <th style="width: 7%;">SL. No.</th>
-            <th style="width: {{ $priced ? 40 : 63 }}%;">Description</th>
-            <th style="width: 9%;">Qty</th>
-            <th style="width: {{ $priced ? 10 : 21 }}%;">Unit</th>
-            @if($priced)
-                <th style="width: 12%;">Rate</th>
-                <th style="width: 22%;">Price</th>
-            @endif
+            @foreach(array_slice(['SL. No.', 'Description', 'Qty', 'Unit', 'Rate', 'Price'], 0, $cols) as $column => $heading)
+                <th style="width: {{ $widths[$column] }}%;">{{ $heading }}</th>
+            @endforeach
         </tr>
 
         @php $number = 0; @endphp
@@ -233,18 +267,16 @@
                 $photos = collect($line->photos ?? [])->map(fn ($path, $i) => ($img = $fit($path, $quoteType === 'simple' ? 190 : 175, $quoteType === 'simple' ? 150 : 135)) ? $img + ['caption' => $line->photoCaption($i)] : null)->filter();
                 $photosInCell = $quoteType !== 'simple';
             @endphp
+            @if($tallRows[$index])
+                </table>
+                @include('quotations.pdf.partials.tall-row')
+                <table class="items">
+                    <tr class="cols">@foreach($widths as $width)<td style="width: {{ $width }}%;"></td>@endforeach</tr>
+            @else
             <tr>
                 <td class="no">{{ $number }}</td>
                 <td class="desc">
-                    {!! RichText::toHtml($line->description) !!}
-                    @foreach($row['subdescs'] as $subdesc)
-                        <div class="subdesc">{!! RichText::toHtml($subdesc->description) !!}</div>
-                    @endforeach
-                    @if($photosInCell)
-                        @foreach($photos as $photo)
-                            <span class="photo"><img src="{{ $photo['src'] }}" width="{{ $photo['w'] }}" height="{{ $photo['h'] }}" alt="">@if($photo['caption'])<small>{{ $photo['caption'] }}</small>@endif</span>
-                        @endforeach
-                    @endif
+                    @include('quotations.pdf.partials.item-description')
                 </td>
                 @php
                     $span = $figureSpan[$index] ?? 1;
@@ -271,6 +303,7 @@
                     @endif
                 @endif
             </tr>
+            @endif
 
             @if(! $photosInCell && $photos->isNotEmpty())
                 <tr>
@@ -342,7 +375,7 @@
         </div>
     @endif
 
-    {{-- end of the content: the address band is drawn just below this point (App\Services\PdfService) --}}
+    {{-- end of the content: the address band is drawn at the bottom of the page this lands on (App\Services\PdfService) --}}
     <div id="pdf-end" style="height: 0;"></div>
 </body>
 </html>

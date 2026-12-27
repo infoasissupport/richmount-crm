@@ -16,7 +16,7 @@ class UpdateTransferRequest extends FormRequest
         return [
             'to_user_id' => ['sometimes', 'exists:users,id'],
             'amount' => ['sometimes', 'numeric', 'min:1'],
-            'payment_method' => ['sometimes', 'in:cash,cheque,bank_transfer'],
+            'payment_method' => ['sometimes', 'in:cash,bank_transfer,card,cheque'],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

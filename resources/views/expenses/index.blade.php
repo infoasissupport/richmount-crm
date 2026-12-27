@@ -147,6 +147,7 @@
                             $senderIsCompany = ! $tr->fromUser || $transferDetails['from'] === 'Main Float / Company';
                             [$methodIcon, $methodTone] = match ($tr->payment_method) {
                                 'bank_transfer' => ['building', 'purple'],
+                                'card' => ['credit-card', 'green'],
                                 'cheque' => ['file-text', 'amber'],
                                 default => ['wallet', 'blue'],
                             };
@@ -387,9 +388,9 @@
                     <div class="field">
                         <label class="label req" for="trMethod">Transfer Method</label>
                         <select class="select" id="trMethod" name="payment_method" required>
-                            <option value="cash" @selected(old('payment_method') === 'cash')>Cash in Envelope</option>
-                            <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Direct Bank Transfer</option>
-                            <option value="cheque" @selected(old('payment_method') === 'cheque')>Company Cheque</option>
+                            <option value="cash" @selected(old('payment_method') === 'cash')>Cash</option>
+                            <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Bank Transfer</option>
+                            <option value="card" @selected(old('payment_method') === 'card')>Card</option>
                         </select>
                     </div>
 

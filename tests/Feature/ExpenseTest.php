@@ -117,6 +117,21 @@ class ExpenseTest extends TestCase
         $this->assertEquals('pending', $transfer->status);
     }
 
+    public function test_transfer_can_be_sent_by_card(): void
+    {
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail());
+        $recipient = User::where('role_name', 'engineer')->firstOrFail();
+
+        $this->post('/transfers', [
+            'to_user_id' => $recipient->id,
+            'amount' => 300,
+            'payment_method' => 'card',
+            'notes' => 'Float sent by card',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('transfers', ['notes' => 'Float sent by card', 'payment_method' => 'card']);
+    }
+
     public function test_transfer_records_the_disbursing_engineer(): void
     {
         $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail());

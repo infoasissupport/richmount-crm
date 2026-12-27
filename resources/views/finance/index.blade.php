@@ -190,7 +190,9 @@
                         <select class="select" id="editTransferMethod" name="payment_method" required>
                             <option value="cash">Cash</option>
                             <option value="bank_transfer">Bank Transfer</option>
-                            <option value="cheque">Cheque</option>
+                            <option value="card">Card</option>
+                            {{-- No longer offered; keeps older cheque transfers editable. --}}
+                            <option value="cheque" hidden>Cheque</option>
                         </select>
                     </div>
                     <div class="field span-2">

@@ -84,16 +84,15 @@ background:#fff;
 }
 .brand {
   height: 78px; flex: none;
-  display: flex; align-items: center; gap: 8px;
-padding: 0 13px 0 6px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 13px 0 24px;
   text-decoration: none; color: var(--dark);
   @media (max-width: 1199px) {
 background: #fff;
 border-radius: 0px 20px 0 0;
   }
 }
-.brand img { width: 96px; height: auto; }
-.brand img.brand-mark { display: none; width: 46px; }
+.brand img { width: 56px; height: auto; }
 .sidebar-close { display: none; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-name  { color:var(--primary) ; font-weight: 800; font-size: 17px; letter-spacing: .2px; line-height: 1; white-space: nowrap; }
@@ -200,8 +199,7 @@ position: relative;
 /* collapsed (desktop) */
 .app.collapsed { --sidebar-w: 84px; }
 .app.collapsed .brand { padding: 0; justify-content: center; }
-.app.collapsed .brand img.brand-logo { display: none; }
-.app.collapsed .brand img.brand-mark { display: block; }
+.app.collapsed .brand img { width: 46px; }
 .app.collapsed .brand-text,
 .app.collapsed .nav-label,
 .app.collapsed .nav-chev,
@@ -1852,13 +1850,11 @@ body.compact .content { gap: 12px; }
   .sidebar-close:hover { background: var(--primary-soft); color: var(--primary); }
   .sidebar-close .ic { width: 16px; height: 16px; }
   .app .sidebar .brand { padding-right: 44px; }
-  .sidebar .brand img { width: 80px; }
+
   .app.nav-open .scrim { display: block; position: fixed; inset: 0; background: rgba(8, 10, 11, .45); z-index: 35; }
   .app.collapsed .brand-text, .app.collapsed .nav-label, .app.collapsed .nav-chev, .app.collapsed .side-tagline, .app.collapsed .side-search input { display: revert; }
   .app.collapsed .nav-item { justify-content: flex-start; padding: 0 12px; }
   .app.collapsed .brand { padding: 0 18px 0 20px; justify-content: flex-start; }
-  .app.collapsed .brand img.brand-logo { display: block; }
-  .app.collapsed .brand img.brand-mark { display: none; }
   .nav-group.open .nav-sub { display: block; }
   .nav-group.open .nav-chev { transform: rotate(90deg); }
   .nav-flyout { display: none; }

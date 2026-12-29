@@ -17,7 +17,8 @@ class VehicleController extends Controller
      */
     public function index(Request $request): View
     {
-        abort_unless($request->user()->can('expenses.approve'), 403);
+        $user = $request->user();
+        abort_unless($user && ($user->isSuperAdmin() || $user->isAccountant()), 403);
 
         $vehicles = Vehicle::orderBy('registration_number')->paginate(20);
 

@@ -50,7 +50,7 @@ class ExpenseApiController extends Controller
             ->latest('id')
             ->paginate((int) $request->get('per_page', 20));
 
-        $engineers = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+        $engineers = User::whereIn('role_name', User::pettyCashRoleNames())
             ->when(! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch')
             ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
@@ -102,7 +102,7 @@ class ExpenseApiController extends Controller
                 'label' => $c->displayLabel(),
             ]);
 
-        $recipients = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+        $recipients = User::whereIn('role_name', User::pettyCashRoleNames())
             ->where('is_active', true)
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')
@@ -237,7 +237,7 @@ class ExpenseApiController extends Controller
     public function storeCompanyCard(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! $user || (! $user->can('expenses.create') && ! $user->can('expenses.approve'))) {
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAccountant())) {
             abort(403);
         }
 

@@ -209,11 +209,13 @@ class ExpenseService
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
             $status = $isAccountant && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
 
+            $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
+
             $expense = Expense::create([
-                'expense_number' => Expense::nextExpenseNumber(),
+                'expense_number' => Expense::nextExpenseNumber($branchId),
                 'vehicle_id' => $data['vehicle_id'] ?? null,
                 'project_id' => $data['project_id'] ?? null,
-                'branch_id' => $data['branch_id'] ?? $author->branch_id,
+                'branch_id' => $branchId,
                 'user_id' => $data['user_id'] ?? $author->id,
                 'category' => $data['category'] ?? ExpenseCategory::Purchase->value,
                 'wages_party' => $data['wages_party'] ?? null,

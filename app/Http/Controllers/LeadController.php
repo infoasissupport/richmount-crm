@@ -95,7 +95,8 @@ class LeadController extends Controller
         $leads = $query->paginate(15);
         $branches = Branch::active()->get();
         $engineers = User::where('role_name', 'engineer')->get();
-        $nextLeadNumber = Lead::nextLeadNumber();
+        $nextLeadNumber = Lead::nextLeadNumber($user->branch_id);
+        $nextLeadNumbersByBranch = $branches->mapWithKeys(fn (Branch $b) => [$b->id => Lead::nextLeadNumber($b->id)]);
         $clientNames = Lead::accessibleBy($user)->distinct()->pluck('company_name')->filter()->values();
 
         if ($request->wantsJson()) {
@@ -110,7 +111,7 @@ class LeadController extends Controller
 
         $estimators = $user->filterableEstimators();
 
-        return view('leads.index', compact('leads', 'kpis', 'kpiCards', 'branches', 'engineers', 'nextLeadNumber', 'clientNames', 'estimators'));
+        return view('leads.index', compact('leads', 'kpis', 'kpiCards', 'branches', 'engineers', 'nextLeadNumber', 'nextLeadNumbersByBranch', 'clientNames', 'estimators'));
     }
 
     /**
@@ -129,7 +130,7 @@ class LeadController extends Controller
     public function store(StoreLeadRequest $request): RedirectResponse|JsonResponse
     {
         $validated = $request->validated();
-        $validated['lead_number'] = Lead::nextLeadNumber();
+        $validated['lead_number'] = Lead::nextLeadNumber((int) $validated['branch_id']);
         $validated['lead_date'] = $validated['lead_date'] ?? now()->toDateString();
         $validated['created_by_id'] = $request->user()->id;
         $isDraft = (bool) $request->input('save_as_draft', false);

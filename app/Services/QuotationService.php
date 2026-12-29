@@ -557,7 +557,7 @@ class QuotationService
     {
         return DB::transaction(function () use ($quotation, $sender, $options) {
             if (empty($quotation->quote_number)) {
-                $quotation->quote_number = Quotation::nextQuoteNumber();
+                $quotation->quote_number = Quotation::nextQuoteNumber($quotation->branch_id);
             }
 
             $quotation->update([

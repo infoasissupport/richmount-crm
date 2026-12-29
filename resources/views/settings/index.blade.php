@@ -119,7 +119,7 @@
             <dd>5.00%</dd>
 
             <dt>Configured Branches</dt>
-            <dd>{{ $branchesCount }} operational branches (Dubai, Abu Dhabi, Sharjah, Al Ain)</dd>
+            <dd>{{ $branchesCount }} operational branches (Head Office, Branch 1 (R &amp; A), Branch 2 (N &amp; R))</dd>
 
             <dt>Accounting Integration</dt>
             <dd>Zoho Books (two-way sync for Petty Cash, Invoices, and Projects)</dd>

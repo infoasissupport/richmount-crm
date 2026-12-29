@@ -15,6 +15,7 @@ class Branch extends Model
         'name',
         'short_name',
         'code',
+        'number_prefix',
         'country',
         'quote_format',
         'trn_number',
@@ -45,6 +46,17 @@ class Branch extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
+    }
+
+    /**
+     * Prefix used for sequential document numbers (e.g. RMC, RMW, RMA).
+     */
+    public function documentPrefix(): string
+    {
+        $raw = trim((string) ($this->number_prefix ?: $this->code));
+        $clean = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $raw));
+
+        return $clean !== '' ? $clean : 'RMC';
     }
 
     /**

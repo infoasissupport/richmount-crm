@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -79,12 +80,23 @@ class RolesAndPermissionsSeeder extends Seeder
             Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
         }
 
+        $hasDisplayName = Schema::hasColumn(config('permission.table_names.roles', 'roles'), 'display_name');
+        $upsertRole = function (string $name, string $displayName) use ($hasDisplayName): Role {
+            $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+            if ($hasDisplayName && empty($role->display_name)) {
+                $role->display_name = $displayName;
+                $role->save();
+            }
+
+            return $role;
+        };
+
         // 1. Super Admin: All permissions
-        $superAdmin = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $superAdmin = $upsertRole('super_admin', 'Super Admin');
         $superAdmin->syncPermissions(Permission::all());
 
         // 2. Estimation User
-        $estimation = Role::firstOrCreate(['name' => 'estimation', 'guard_name' => 'web']);
+        $estimation = $upsertRole('estimation', 'Estimation User');
         $estimation->syncPermissions([
             'dashboard.view',
             'leads.view', 'leads.create', 'leads.assign', 'leads.delete',
@@ -96,7 +108,7 @@ class RolesAndPermissionsSeeder extends Seeder
         ]);
 
         // 3. Project Engineer
-        $engineer = Role::firstOrCreate(['name' => 'engineer', 'guard_name' => 'web']);
+        $engineer = $upsertRole('engineer', 'Project Engineer');
         $engineer->syncPermissions([
             'dashboard.view',
             'leads.view',
@@ -108,7 +120,7 @@ class RolesAndPermissionsSeeder extends Seeder
         ]);
 
         // 4. Accountant
-        $accountant = Role::firstOrCreate(['name' => 'accountant', 'guard_name' => 'web']);
+        $accountant = $upsertRole('accountant', 'Accountant');
         $accountant->syncPermissions([
             'dashboard.view',
             'quotes.view',

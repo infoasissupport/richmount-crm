@@ -4,6 +4,7 @@ namespace App\Http\Requests\User;
 
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreUserRequest extends FormRequest
 {
@@ -21,7 +22,7 @@ class StoreUserRequest extends FormRequest
             'role_name' => [
                 'required',
                 'string',
-                'in:super_admin,estimation,engineer,accountant',
+                Rule::exists('roles', 'name')->where('guard_name', 'web'),
                 function (string $attribute, mixed $value, \Closure $fail) {
                     if ($value === 'super_admin' && User::where('role_name', 'super_admin')->exists()) {
                         $fail('A Super Admin account already exists. Only one Super Admin is allowed.');

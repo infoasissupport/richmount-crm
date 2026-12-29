@@ -13,7 +13,7 @@ class CompanyCardController extends Controller
     public function store(Request $request): JsonResponse|RedirectResponse
     {
         $user = $request->user();
-        if (! $user || (! $user->can('expenses.create') && ! $user->can('expenses.approve'))) {
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAccountant())) {
             abort(403);
         }
 

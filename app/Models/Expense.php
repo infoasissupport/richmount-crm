@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\DocumentNumber;
 use App\Support\ExpenseCategory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -76,26 +77,14 @@ class Expense extends Model
             return $query;
         }
 
-        return $query->where('branch_id', $user->branch_id);
+        return $user->can('expenses.approve')
+            ? $query->where('branch_id', $user->branch_id)
+            : $query->where('user_id', $user->id);
     }
 
-    public static function nextExpenseNumber(): string
+    public static function nextExpenseNumber(?int $branchId = null): string
     {
-        $year = date('Y');
-        $prefix = "EXP-{$year}-";
-
-        $latest = static::withTrashed()
-            ->where('expense_number', 'like', "{$prefix}%")
-            ->orderByDesc('id')
-            ->value('expense_number');
-
-        if ($latest && preg_match('/-(\d+)$/', $latest, $matches)) {
-            $seq = intval($matches[1]) + 1;
-        } else {
-            $seq = 1;
-        }
-
-        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return DocumentNumber::next(static::class, 'expense_number', 'EXP', $branchId);
     }
 
     public function project(): BelongsTo
@@ -168,6 +157,17 @@ class Expense extends Model
     public function categoryLabel(): string
     {
         return ExpenseCategory::labelFor($this->category);
+    }
+
+    /**
+     * Purchase and Asset Purchase expenses are synced to Zoho Books Bills instead of Expenses.
+     */
+    public function isZohoBillCategory(): bool
+    {
+        $normalized = ExpenseCategory::LEGACY_KEYS[strtolower((string) $this->category)]
+            ?? strtolower((string) $this->category);
+
+        return ExpenseCategory::tryFrom($normalized)?->syncsAsZohoBill() ?? false;
     }
 
     public function statusTone(): string

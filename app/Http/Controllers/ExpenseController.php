@@ -56,13 +56,14 @@ class ExpenseController extends Controller
         $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period']));
 
         // 2. Cash in Hand by staff (Accountant & Super Admin see all petty cash holders; others see only themselves)
-        $engineersQuery = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+        $pettyCashRoles = User::pettyCashRoleNames();
+        $engineersQuery = User::whereIn('role_name', $pettyCashRoles)
             ->when(! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('id', $user->id))
             ->with('branch');
         $engineers = (clone $engineersQuery)->get();
 
         // Active staff with petty cash access who can receive a cash transfer
-        $transferRecipients = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+        $transferRecipients = User::whereIn('role_name', $pettyCashRoles)
             ->where('is_active', true)
             ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
             ->orderBy('name')

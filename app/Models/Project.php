@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -87,25 +88,11 @@ class Project extends Model
     }
 
     /**
-     * Generate next Project number sequence: PRJ-YYYY-XXXX
+     * Generate next Project number sequence (e.g. RMC-PRJ-1001-27).
      */
-    public static function nextProjectNumber(): string
+    public static function nextProjectNumber(?int $branchId = null): string
     {
-        $year = date('Y');
-        $prefix = "PRJ-{$year}-";
-
-        $latest = static::withTrashed()
-            ->where('project_number', 'like', "{$prefix}%")
-            ->orderByDesc('id')
-            ->value('project_number');
-
-        if ($latest && preg_match('/-(\d+)$/', $latest, $matches)) {
-            $seq = intval($matches[1]) + 1;
-        } else {
-            $seq = 1;
-        }
-
-        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return DocumentNumber::next(static::class, 'project_number', 'PRJ', $branchId);
     }
 
     public function hasClientPo(): bool

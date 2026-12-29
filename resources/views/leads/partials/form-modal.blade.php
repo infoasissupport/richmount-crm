@@ -26,7 +26,7 @@
                     {{-- Row 1: Lead Number & Lead Date --}}
                     <label class="field">
                         <span class="field-label">Lead Number</span>
-                        <input name="lead_number_preview" id="leadNumberInput" value="{{ $nextLeadNumber ?? 'LD-' . date('Y') . '-1001' }}" readonly style="background: #F8F9FA;">
+                        <input name="lead_number_preview" id="leadNumberInput" value="{{ $nextLeadNumber ?? \App\Models\Lead::nextLeadNumber() }}" readonly style="background: #F8F9FA;">
                         <small class="field-hint" id="leadNumberHint" style="font-size: 11.5px; color: var(--muted); margin-top: 3px;">Assigned automatically</small>
                     </label>
 
@@ -187,10 +187,19 @@
 
 @push('scripts')
 <script>
+    const nextLeadNumbersByBranch = @json($nextLeadNumbersByBranch ?? []);
+    const defaultNextLeadNumber = @json($nextLeadNumber ?? \App\Models\Lead::nextLeadNumber());
+
     function showLeadModal() {
         var m = document.getElementById('leadModal');
         m.style.display = 'flex';
         m.classList.add('open');
+    }
+
+    function updateLeadNumberPreview(branchId) {
+        if (document.getElementById('leadMethod').value !== 'POST') return;
+        var preview = (branchId && nextLeadNumbersByBranch[branchId]) ? nextLeadNumbersByBranch[branchId] : defaultNextLeadNumber;
+        document.getElementById('leadNumberInput').value = preview;
     }
 
     function openNewLeadModal() {
@@ -198,7 +207,8 @@
         document.getElementById('leadMethod').value = 'POST';
         document.getElementById('leadForm').action = "{{ route('leads.store') }}";
 
-        document.getElementById('leadNumberInput').value = "{{ $nextLeadNumber ?? 'LD-' . date('Y') . '-1001' }}";
+        var branchSelect = document.getElementById('leadBranchSelect');
+        updateLeadNumberPreview(branchSelect ? branchSelect.value : '');
         document.getElementById('leadNumberHint').hidden = false;
         document.getElementById('leadDateInput').value = "{{ date('Y-m-d') }}";
         document.getElementById('leadCompanyInput').value = '';
@@ -211,7 +221,7 @@
         document.getElementById('leadNotesInput').value = '';
         document.getElementById('leadRecordedByInput').value = @json(auth()->user()?->name ?? '');
         document.getElementById('leadBranchField').hidden = false;
-        filterEngineersByBranch('');
+        filterEngineersByBranch(branchSelect ? branchSelect.value : '');
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg> Create Lead';
         showLeadModal();
     }
@@ -300,6 +310,7 @@
 
     // shows only the chosen branch's engineers; a picked engineer from another branch is cleared
     function filterEngineersByBranch(branchId) {
+        updateLeadNumberPreview(branchId);
         var select = document.getElementById('leadEngineerSelect');
         select.querySelectorAll('option').forEach(function (opt) {
             if (!opt.value) return;

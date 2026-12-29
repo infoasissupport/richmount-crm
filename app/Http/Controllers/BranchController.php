@@ -67,6 +67,7 @@ class BranchController extends Controller
     public function store(StoreBranchRequest $request): RedirectResponse|JsonResponse
     {
         $validated = $request->validated();
+        $validated['number_prefix'] = strtoupper(trim((string) ($validated['number_prefix'] ?? ''))) ?: strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $validated['code']));
         $validated['is_active'] = $request->boolean('is_active', true);
 
         $branch = Branch::create($validated);
@@ -91,6 +92,7 @@ class BranchController extends Controller
     {
         $old = $branch->toArray();
         $validated = $request->validated();
+        $validated['number_prefix'] = strtoupper(trim((string) ($validated['number_prefix'] ?? ''))) ?: strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $validated['code']));
         $validated['is_active'] = $request->boolean('is_active', true);
 
         $branch->update($validated);

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -196,6 +197,12 @@ class Quotation extends Model
             });
         }
 
+        if ($user->can('quotes.view')) {
+            return $user->all_branches
+                ? $query
+                : $query->where('branch_id', $user->branch_id);
+        }
+
         return $query->whereRaw('1 = 0');
     }
 
@@ -227,33 +234,11 @@ class Quotation extends Model
     }
 
     /**
-     * Generate sequential quotation number (collision-safe even if drafts are sent out of order).
+     * Generate sequential quotation number (e.g. RMC-QTN-1001-27), collision-safe across drafts/revisions.
      */
-    public static function nextQuoteNumber(): string
+    public static function nextQuoteNumber(?int $branchId = null): string
     {
-        $year = date('Y');
-        $prefix = "RM-QT-{$year}-";
-
-        $existingNumbers = static::withTrashed()
-            ->whereNotNull('quote_number')
-            ->where(function ($q) use ($prefix) {
-                $q->where('quote_number', 'like', "{$prefix}%")
-                    ->orWhere('quote_number', 'like', "%{$prefix}%");
-            })
-            ->pluck('quote_number');
-
-        $seq = 1;
-        foreach ($existingNumbers as $num) {
-            if (preg_match('/RM-QT-\d{4}-(\d+)/', (string) $num, $matches)) {
-                $seq = max($seq, ((int) $matches[1]) + 1);
-            }
-        }
-
-        while (static::withTrashed()->where('quote_number', $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT))->exists()) {
-            $seq++;
-        }
-
-        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return DocumentNumber::next(static::class, 'quote_number', 'QTN', $branchId);
     }
 
     /**

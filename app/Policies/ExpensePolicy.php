@@ -26,7 +26,9 @@ class ExpensePolicy
             return $expense->user_id === $user->id;
         }
 
-        return $user->all_branches || $expense->user_id === $user->id;
+        return $user->all_branches
+            || $expense->user_id === $user->id
+            || ($user->can('expenses.approve') && $user->canAccessBranch($expense->branch_id));
     }
 
     public function create(User $user): bool

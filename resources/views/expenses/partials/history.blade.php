@@ -133,7 +133,7 @@
                                     </button>
                                 @endif
                                 @if($receiptUrl)
-                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" @if($attachmentPreview = \App\Support\FilePreview::type($exp->receipt_file)) data-preview="{{ $attachmentPreview }}" data-preview-title="Attachment · {{ $exp->expense_number }}" @endif class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
+                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                                     </a>
                                 @endif
@@ -298,16 +298,6 @@
         attach.hidden = !data.receipt_url;
         if (data.receipt_url) {
             attach.href = data.receipt_url;
-            // images and PDFs open in the preview popup (public/js/file-preview.js) instead of a new tab
-            const ext = (data.receipt_url.split(/[?#]/)[0].split('.').pop() || '').toLowerCase();
-            const previewType = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext) ? 'image' : (ext === 'pdf' ? 'pdf' : '');
-            if (previewType) {
-                attach.dataset.preview = previewType;
-                attach.dataset.previewTitle = 'Attachment · ' + data.expense_number;
-            } else {
-                delete attach.dataset.preview;
-                delete attach.dataset.previewTitle;
-            }
         }
 
         document.getElementById('expenseViewModal').style.display = 'grid';

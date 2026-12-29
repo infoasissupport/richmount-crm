@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 {{--
-    Reports page for project engineers: only their own work, cash book and recorded spend.
+    Reports page for project engineers: only their own work flow, petty cash and recorded spend.
     No project profit, VAT or other users' figures. Needs $reportType (work|cashbook|spend) and, per tab,
     $counts + $pendingToQuote + $pendingTransfers + $rejectedExpenses (work), $ledger (cashbook) or $spend + $expenses (spend),
     from ReportController::engineerReport.
@@ -16,13 +16,19 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head rep-head-lined" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Reports</h1>
     </div>
+    {{-- exports every row of the open tab, with the same search and filters --}}
+    @include('reports.partials.export-buttons', ['exportQuery' => array_merge(array_filter(request()->only(match ($reportType) {
+        'work' => ['quote_search', 'quote_status', 'transfer_search', 'transfer_status', 'rejected_search', 'rejected_category'],
+        'spend' => ['project_search', 'project_paid_by', 'bill_search', 'bill_status'],
+        default => [],
+    })), ['type' => $reportType])])
     <nav class="rep-tabs" aria-label="Report type">
-        @foreach(['work' => 'My Work', 'cashbook' => 'Cash Book Ledger', 'spend' => 'Spend by Project'] as $tabKey => $tabLabel)
+        @foreach(['work' => 'Work Flow', 'cashbook' => 'My Petty Cash', 'spend' => 'Spend by Project'] as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
                 {{ $tabLabel }}
             </a>
@@ -33,7 +39,7 @@
 <div class="dash-scroll">
 
     @if($reportType === 'work')
-        <section class="kpi-grid five value-colored rep-kpis" aria-label="My work figures">
+        <section class="kpi-grid five value-colored rep-kpis" aria-label="Work flow figures">
             <a class="kpi" href="{{ route('leads.index') }}">
                 <span class="kpi-value">{{ number_format($counts['leads']) }}</span>
                 <span class="kpi-label">Leads Assigned</span>
@@ -276,11 +282,11 @@
         </section>
 
     @elseif($reportType === 'cashbook')
-        {{-- cash book: Dr = cash coming in, Cr = cash going out; balance runs oldest-first; the card fills the page height --}}
+        {{-- petty cash book: Dr = cash coming in, Cr = cash going out; balance runs oldest-first; the card fills the page height --}}
         <section class="card fill">
             <header class="card-head ledger-head">
                 <div class="ledger-name">
-                    <h2>Cash Book Ledger</h2>
+                    <h2>My Petty Cash</h2>
                 </div>
                 <div class="ledger-stats">
                     <div class="ledger-stat">

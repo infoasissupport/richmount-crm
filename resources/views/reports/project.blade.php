@@ -202,7 +202,7 @@
                             </td>
                             <td data-label="Receipt">
                                 @if($row['receipt'])
-                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" @if($receiptPreview = \App\Support\FilePreview::type($row['receipt'])) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $row['expense_number'] }}" @endif class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
+                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                                     </a>
                                 @else

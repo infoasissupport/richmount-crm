@@ -45,7 +45,7 @@
             <h2>Connect to Zoho Books</h2>
         </header>
         <p style="font-size: 13px; color: var(--muted); margin-bottom: 14px;">
-            Authorize Rich Mount ERP with your Zoho Books organization to sync Engineer Petty Cash accounts, Vendors, Projects, Fund Transfers, Expenses, and Tax Invoices.
+            Authorize Rich Mount Business Suite with your Zoho Books organization to sync Engineer Petty Cash accounts, Vendors, Projects, Fund Transfers, Expenses, and Tax Invoices.
         </p>
 
         <div class="info-box" style="margin-bottom: 14px;">

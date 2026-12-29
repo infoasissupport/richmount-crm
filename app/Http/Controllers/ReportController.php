@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Branch;
 use App\Models\Expense;
+use App\Models\Lead;
 use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Services\PdfService;
 use App\Services\ReportService;
 use App\Support\ExpenseCategory;
+use App\Support\ReportWorkbookExport;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,11 +20,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ReportController extends Controller
 {
-    public function __construct(protected ReportService $reportService) {}
+    public function __construct(protected ReportService $reportService, protected PdfService $pdfService) {}
 
     /**
      * Display Report Library and Interactive Reports.
@@ -129,7 +135,7 @@ class ReportController extends Controller
     }
 
     /**
-     * Project engineers' report: their own work figures, cash book and recorded spend only.
+     * Project engineers' report: their own work flow, petty cash and recorded spend only.
      * Project profit, VAT and other users' figures are not part of it.
      */
     private function engineerReport(Request $request, User $user): View|JsonResponse
@@ -152,15 +158,7 @@ class ReportController extends Controller
 
         if ($reportType === 'spend') {
             $spend = $this->reportService->engineerSpendByProject($user);
-            $billSearch = trim((string) $request->query('bill_search'));
-            $billStatus = (string) $request->query('bill_status');
-            $expenses = Expense::where('user_id', $user->id)
-                ->where('status', '!=', 'rejected')
-                ->when($billSearch !== '', fn (Builder $query) => $this->searchExpenses($query, $billSearch))
-                ->when(in_array($billStatus, ['pending', 'approved'], true), fn (Builder $query) => $query->where('status', $billStatus))
-                ->with(['project', 'companyCard'])
-                ->latest('date')
-                ->latest('id')
+            $expenses = $this->recordedBillsQuery($request, $user)
                 ->paginate(15, ['*'], 'spend_page')
                 ->withQueryString()
                 ->fragment('recordedBills');
@@ -169,54 +167,22 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'spend', 'data' => $spend, 'expenses' => $expenses]);
             }
 
-            $spendProjects = $this->paginateSpendProjects($request, $spend['projects']);
+            $spendProjects = $this->paginateSpendProjects($request, $this->filterSpendProjects($request, $spend['projects']));
 
             return view('reports.engineer', compact('reportType', 'spend', 'expenses', 'spendProjects'));
         }
 
         $counts = $this->reportService->engineerWorkCounts($user);
-        $quoteSearch = trim((string) $request->query('quote_search'));
-        $quoteStatus = (string) $request->query('quote_status');
-        $quoteStatuses = $this->reportService->engineerLeadsPendingToQuoteQuery($user)
-            ->distinct()
-            ->orderBy('status')
-            ->pluck('status')
-            ->filter()
-            ->values();
-        $pendingToQuote = $this->reportService->engineerLeadsPendingToQuoteQuery($user)
-            ->when($quoteSearch !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
-                ->where('lead_number', 'like', "%{$quoteSearch}%")
-                ->orWhere('customer_name', 'like', "%{$quoteSearch}%")
-                ->orWhere('company_name', 'like', "%{$quoteSearch}%")
-                ->orWhere('subject', 'like', "%{$quoteSearch}%")))
-            ->when($quoteStatus !== '' && $quoteStatuses->contains($quoteStatus), fn (Builder $query) => $query->where('status', $quoteStatus))
-            ->orderByDesc('lead_date')
+        $quoteStatuses = $this->engineerQuoteStatuses($user);
+        $pendingToQuote = $this->pendingToQuoteQuery($request, $user)
             ->paginate(10, ['*'], 'quote_page')
             ->withQueryString()
             ->fragment('pendingQuote');
-        $transferSearch = trim((string) $request->query('transfer_search'));
-        $transferStatus = (string) $request->query('transfer_status');
-        $pendingTransfers = Transfer::pendingInvolving($user)
-            ->when($transferSearch !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
-                ->where('transfer_number', 'like', "%{$transferSearch}%")
-                ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$transferSearch}%"))
-                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$transferSearch}%"))))
-            ->when(in_array($transferStatus, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $transferStatus))
-            ->with(['fromUser', 'toUser'])
-            ->latest('date')
-            ->latest('id')
+        $pendingTransfers = $this->pendingTransfersQuery($request, $user)
             ->paginate(10, ['*'], 'transfer_page')
             ->withQueryString()
             ->fragment('pendingTransfers');
-        $rejectedSearch = trim((string) $request->query('rejected_search'));
-        $rejectedCategory = (string) $request->query('rejected_category');
-        $rejectedExpenses = Expense::where('user_id', $user->id)
-            ->where('status', 'rejected')
-            ->when($rejectedSearch !== '', fn (Builder $query) => $this->searchExpenses($query, $rejectedSearch))
-            ->when(array_key_exists($rejectedCategory, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $rejectedCategory))
-            ->with('project')
-            ->latest('date')
-            ->latest('id')
+        $rejectedExpenses = $this->rejectedExpensesQuery($request, $user)
             ->paginate(10, ['*'], 'rejected_page')
             ->withQueryString()
             ->fragment('rejectedExpenses');
@@ -229,23 +195,126 @@ class ReportController extends Controller
     }
 
     /**
-     * Spend by Project table: search by project number / name / client, filter to rows with cash or card spend, 10 rows a page.
+     * Statuses of the engineer's leads that are still to be quoted, for the status filter.
+     *
+     * @return Collection<int, string>
+     */
+    private function engineerQuoteStatuses(User $user): Collection
+    {
+        return $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+            ->distinct()
+            ->orderBy('status')
+            ->pluck('status')
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * Leads Pending to Quote table with its search and status filter.
+     *
+     * @return Builder<Lead>
+     */
+    private function pendingToQuoteQuery(Request $request, User $user): Builder
+    {
+        $search = trim((string) $request->query('quote_search'));
+        $status = (string) $request->query('quote_status');
+
+        return $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                ->where('lead_number', 'like', "%{$search}%")
+                ->orWhere('customer_name', 'like', "%{$search}%")
+                ->orWhere('company_name', 'like', "%{$search}%")
+                ->orWhere('subject', 'like', "%{$search}%")))
+            ->when($status !== '' && $this->engineerQuoteStatuses($user)->contains($status), fn (Builder $query) => $query->where('status', $status))
+            ->orderByDesc('lead_date');
+    }
+
+    /**
+     * Transfers Pending table with its search and status filter.
+     *
+     * @return Builder<Transfer>
+     */
+    private function pendingTransfersQuery(Request $request, User $user): Builder
+    {
+        $search = trim((string) $request->query('transfer_search'));
+        $status = (string) $request->query('transfer_status');
+
+        return Transfer::pendingInvolving($user)
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                ->where('transfer_number', 'like', "%{$search}%")
+                ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
+                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
+            ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
+            ->with(['fromUser', 'toUser'])
+            ->latest('date')
+            ->latest('id');
+    }
+
+    /**
+     * Rejected Expenses table with its search and category filter.
+     *
+     * @return Builder<Expense>
+     */
+    private function rejectedExpensesQuery(Request $request, User $user): Builder
+    {
+        $search = trim((string) $request->query('rejected_search'));
+        $category = (string) $request->query('rejected_category');
+
+        return Expense::where('user_id', $user->id)
+            ->where('status', 'rejected')
+            ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
+            ->when(array_key_exists($category, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $category))
+            ->with('project')
+            ->latest('date')
+            ->latest('id');
+    }
+
+    /**
+     * Recorded Bills table (rejected bills left out) with its search and status filter.
+     *
+     * @return Builder<Expense>
+     */
+    private function recordedBillsQuery(Request $request, User $user): Builder
+    {
+        $search = trim((string) $request->query('bill_search'));
+        $status = (string) $request->query('bill_status');
+
+        return Expense::where('user_id', $user->id)
+            ->where('status', '!=', 'rejected')
+            ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
+            ->when(in_array($status, ['pending', 'approved'], true), fn (Builder $query) => $query->where('status', $status))
+            ->with(['project', 'companyCard'])
+            ->latest('date')
+            ->latest('id');
+    }
+
+    /**
+     * Spend by Project rows matching the table's search (project number / name / client) and cash or card filter.
      *
      * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $projects
+     * @return Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>
      */
-    private function paginateSpendProjects(Request $request, Collection $projects): LengthAwarePaginator
+    private function filterSpendProjects(Request $request, Collection $projects): Collection
     {
         $search = mb_strtolower(trim((string) $request->query('project_search')));
         $paidBy = (string) $request->query('project_paid_by');
 
-        $rows = $projects
+        return $projects
             ->when($search !== '', fn (Collection $rows) => $rows->filter(
                 fn (array $row) => str_contains(mb_strtolower($row['project_number'].' '.$row['name'].' '.$row['client']), $search)
             ))
             ->when($paidBy === 'cash', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['cash'] > 0))
             ->when($paidBy === 'card', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['card'] > 0))
             ->values();
+    }
 
+    /**
+     * Spend by Project table, 10 rows a page.
+     *
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $rows
+     */
+    private function paginateSpendProjects(Request $request, Collection $rows): LengthAwarePaginator
+    {
         $perPage = 10;
         $page = max(1, $request->integer('project_page', 1));
 
@@ -328,16 +397,18 @@ class ReportController extends Controller
     }
 
     /**
-     * Export Report to CSV.
+     * Export Report to CSV (estimation users and project engineers: their own report to Excel).
      */
-    public function export(Request $request): Response
+    public function export(Request $request): Response|BinaryFileResponse
     {
         $user = $request->user();
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // these exports are project financials, which estimation and project engineers do not see
-        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized to export reports.');
+        // the exports below are project financials; estimation users and project engineers export their own report instead
+        if ($user->isEstimation() || $user->isEngineer()) {
+            return $this->ownReportExcel($request, $user);
+        }
 
         $reportType = $request->get('type', 'profitability');
         $filters = [
@@ -372,8 +443,10 @@ class ReportController extends Controller
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // these exports are project financials, which estimation and project engineers do not see
-        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized to export reports.');
+        // the exports below are project financials; estimation users and project engineers export their own report instead
+        if ($user->isEstimation() || $user->isEngineer()) {
+            return $this->ownReportPdf($request, $user);
+        }
 
         $reportType = $request->get('type', 'profitability');
         $filters = [
@@ -405,5 +478,88 @@ class ReportController extends Controller
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="Project_Financial_Report.pdf"',
         ]);
+    }
+
+    private function ownReportExcel(Request $request, User $user): BinaryFileResponse
+    {
+        $report = $this->ownReport($request, $user);
+
+        return Excel::download(new ReportWorkbookExport($report['tables']), $this->exportFilename($report['title'], 'xlsx'));
+    }
+
+    private function ownReportPdf(Request $request, User $user): Response
+    {
+        $report = $this->ownReport($request, $user);
+
+        return $this->pdfService->generateReportPdf($report, $user, $this->exportFilename($report['title'], 'pdf'));
+    }
+
+    /**
+     * The report tab being exported, with the same search and filters as the page. Any other report type is refused.
+     *
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function ownReport(Request $request, User $user): array
+    {
+        return match (($user->isEstimation() ? 'estimation' : 'engineer').':'.$request->query('type')) {
+            'estimation:leads' => $this->reportService->estimationLeadReport(
+                $user,
+                $request->only(['search', 'date_from', 'date_to']),
+                in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all'
+            ),
+            'estimation:cash', 'engineer:cashbook' => $this->reportService->pettyCashReport($user),
+            'engineer:work' => $this->reportService->engineerWorkReport(
+                $user,
+                $this->pendingToQuoteQuery($request, $user)->get(),
+                $this->pendingTransfersQuery($request, $user)->get(),
+                $this->rejectedExpensesQuery($request, $user)->get(),
+                $this->filterLabels([
+                    'Leads search' => $request->query('quote_search'),
+                    'Lead status' => $request->query('quote_status'),
+                    'Transfers search' => $request->query('transfer_search'),
+                    'Transfer status' => $request->query('transfer_status') ? Transfer::labelForStatus((string) $request->query('transfer_status')) : null,
+                    'Rejected expenses search' => $request->query('rejected_search'),
+                    'Rejected expenses category' => ExpenseCategory::options()[(string) $request->query('rejected_category')] ?? null,
+                ])
+            ),
+            'engineer:spend' => $this->engineerSpendReport($request, $user),
+            default => abort(403, 'Unauthorized to export reports.'),
+        };
+    }
+
+    /**
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function engineerSpendReport(Request $request, User $user): array
+    {
+        $spend = $this->reportService->engineerSpendByProject($user);
+
+        return $this->reportService->engineerSpendReport(
+            $spend,
+            $this->filterSpendProjects($request, $spend['projects']),
+            $this->recordedBillsQuery($request, $user)->get(),
+            $this->filterLabels([
+                'Projects search' => $request->query('project_search'),
+                'Projects paid by' => $request->query('project_paid_by') ? ucfirst((string) $request->query('project_paid_by')) : null,
+                'Bills search' => $request->query('bill_search'),
+                'Bill status' => $request->query('bill_status') ? ucfirst((string) $request->query('bill_status')) : null,
+            ])
+        );
+    }
+
+    /**
+     * "Name: value" for each filter in use, printed under the PDF title.
+     *
+     * @param  array<string, ?string>  $filters
+     * @return list<string>
+     */
+    private function filterLabels(array $filters): array
+    {
+        return collect($filters)->filter()->map(fn (string $value, string $name) => "{$name}: {$value}")->values()->all();
+    }
+
+    private function exportFilename(string $title, string $extension): string
+    {
+        return Str::slug($title, '_').'_'.now()->format('Y-m-d').'.'.$extension;
     }
 }

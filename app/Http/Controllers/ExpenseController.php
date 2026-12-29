@@ -140,9 +140,10 @@ class ExpenseController extends Controller
             ->fragment('transfersTable');
 
         $engineerBalances = $engineersQuery
-            ->when($request->filled('cash_search'), function ($q) use ($request) {
+            ->when($request->filled('cash_search'), function ($q) use ($request, $user) {
                 $term = '%'.trim((string) $request->query('cash_search')).'%';
-                $q->where(fn ($sq) => $sq->where('name', 'like', $term)->orWhere('zoho_petty_cash_account_id', 'like', $term));
+                $q->where(fn ($sq) => $sq->where('name', 'like', $term)
+                    ->when(! $user->isEngineer(), fn ($zq) => $zq->orWhere('zoho_petty_cash_account_id', 'like', $term)));
             })
             ->when($request->filled('cash_branch'), fn ($q) => $q->where('branch_id', $request->query('cash_branch')))
             ->orderBy('name')

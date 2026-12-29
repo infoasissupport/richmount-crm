@@ -155,11 +155,11 @@
                     @forelse($lead->attachments as $att)
                         @php
                             $attExt = strtolower(pathinfo($att->file_name ?: $att->file_path, PATHINFO_EXTENSION));
-                            $attPreview = in_array($attExt, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : ($attExt === 'pdf' ? 'pdf' : null);
+                            $attIcon = in_array($attExt, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : 'file-text';
                         @endphp
                         <li>
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $attPreview === 'image' ? 'image' : 'file-text' }}"/></svg>
-                            <a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" @if($attPreview) data-preview="{{ $attPreview }}" data-preview-title="{{ $att->file_name }}" @endif>{{ $att->file_name }}</a>
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $attIcon }}"/></svg>
+                            <a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener">{{ $att->file_name }}</a>
                             <small style="color: #888;">({{ round($att->file_size / 1024) }} KB)</small>
                         </li>
                     @empty

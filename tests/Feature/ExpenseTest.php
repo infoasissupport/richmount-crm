@@ -899,6 +899,19 @@ TXT;
             ->assertJsonPath('expense.lpo_number', 'LPO-900');
     }
 
+    public function test_project_engineers_do_not_see_the_zoho_petty_cash_account(): void
+    {
+        foreach (['engineer' => false, 'accountant' => true] as $role => $seesAccount) {
+            $user = User::where('role_name', $role)->firstOrFail();
+            $user->update(['zoho_petty_cash_account_id' => "ZOHO-ACC-{$role}"]);
+            $page = $this->actingAs($user)->get(route('expenses.index'))->assertOk()->assertSee('id="cashList"', false);
+
+            foreach (['Zoho Petty Cash', 'Zoho account', "ZOHO-ACC-{$role}"] as $text) {
+                $seesAccount ? $page->assertSee($text) : $page->assertDontSee($text);
+            }
+        }
+    }
+
     public function test_estimation_user_has_petty_cash_expenses_and_internal_transfers(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();

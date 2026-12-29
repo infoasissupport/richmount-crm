@@ -44,6 +44,8 @@ class ProjectController extends Controller
         // 1. Projects Query
         $projectsQuery = Project::accessibleBy($user)
             ->with(['branch', 'assignedEngineer', 'quotation', 'lead'])
+            // the engineer's row menu checks who may download each project's quotation
+            ->when($user->isEngineer() && ! $request->wantsJson(), fn ($q) => $q->with(['quotation.lead', 'quotation.project']))
             ->when($tab !== 'all', fn ($q) => $q->where('status', $tab))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('search'), function ($q) use ($request) {

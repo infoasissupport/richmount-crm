@@ -195,11 +195,12 @@
         <span class="q-banner-tag"><i></i>{{ $bannerTag }}</span>
     </div>
 
-    {{-- Project Stats KPIs --}}
+    {{-- Project Stats KPIs (hidden from estimation users) --}}
     @php
         $totalInvoiced = $projectTotals['total_invoiced'];
         $totalExpenses = $projectTotals['total_expenses'];
     @endphp
+    @unless(auth()->user()->isEstimation())
     <section class="kpi-grid four value-colored" id="projStats">
         <div class="kpi static">
             <span class="kpi-value">AED {{ number_format($project->contract_value, 2) }}</span>
@@ -225,6 +226,7 @@
             <span class="kpi-note">Awaiting client payment</span>
         </div>
     </section>
+    @endunless
 
     {{-- Detail Grid: Left (KV), Right (Description & Docs) --}}
     <div class="detail-grid" >
@@ -379,7 +381,7 @@
                     @if($project->client_po_file)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" @if($poPreview = \App\Support\FilePreview::type($project->client_po_file)) data-preview="{{ $poPreview }}" data-preview-title="Client PO · {{ $project->client_po_number }}" @endif style="color: var(--primary); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: none;">
                                 Client PO Attachment ({{ $project->client_po_number }})
                             </a>
                         </li>
@@ -388,7 +390,7 @@
                     @forelse($project->documents as $doc)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" @if($docPreview = \App\Support\FilePreview::type($doc->file_path)) data-preview="{{ $docPreview }}" data-preview-title="{{ $doc->file_name }}" @endif style="color: var(--text); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" rel="noopener" style="color: var(--text); text-decoration: none;">
                                 {{ $doc->file_name }}
                             </a>
                             <small style="color: var(--muted);">({{ $doc->kind }})</small>
@@ -456,6 +458,8 @@
         {{ $vendorPurchaseOrders->withQueryString()->links() }}
     </section>
 
+    {{-- Expenses, invoices and timeline are hidden from estimation users --}}
+    @unless(auth()->user()->isEstimation())
     {{-- Project Expenses Section --}}
     <section class="card" id="projExpenses" >
         <header class="card-head recent-head">
@@ -543,12 +547,7 @@
                             <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
                             <td class="ta-c px-act">
                                 @if($exp->receipt_file)
-                                    {{-- images and PDFs open in the preview popup (public/js/file-preview.js); other files in a new tab --}}
-                                    @php
-                                        $receiptExt = strtolower(pathinfo((string) $exp->receipt_file, PATHINFO_EXTENSION));
-                                        $receiptPreview = in_array($receiptExt, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : ($receiptExt === 'pdf' ? 'pdf' : null);
-                                    @endphp
-                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" title="View receipt" @if($receiptPreview) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $exp->expense_number ?? 'Expense #' . $exp->id }}" @endif>
+                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" title="View receipt">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
                                     </a>
                                 @else
@@ -665,6 +664,7 @@
             </ul>
         </section>
     </div>
+    @endunless
 </div>
 
 @include('expenses.partials.form-modal', [

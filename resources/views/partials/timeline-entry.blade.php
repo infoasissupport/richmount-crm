@@ -7,7 +7,7 @@
 --}}
 <li class="lev">
     @if($user)
-        <span class="tb-avatar lev-avatar" data-role="{{ $user->role_name }}" aria-hidden="true">{{ $user->initials }}</span>
+        <span class="tb-avatar lev-avatar" data-role="{{ $user->role_name }}" aria-hidden="true">@include('partials.avatar-face', ['faceUser' => $user])</span>
     @else
         <span class="lev-avatar lev-system" aria-hidden="true">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-settings"/></svg>

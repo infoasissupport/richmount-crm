@@ -33,6 +33,46 @@ class DashboardTest extends TestCase
         $response->assertSee('Recent Leads');
     }
 
+    public function test_dashboard_heading_welcomes_the_signed_in_user_by_name(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+
+        $this->actingAs($estimator)->get('/')
+            ->assertOk()
+            ->assertSee("<h1>Welcome {$estimator->name}</h1>", false);
+    }
+
+    public function test_engineer_dashboard_counts_only_awarded_quotations(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::firstOrFail();
+        $lead->update(['assigned_engineer_id' => $engineer->id]);
+        $this->actingAs($engineer);
+        $card = fn (): array => collect($this->get('/')->assertOk()->viewData('kpis'))->firstWhere('key', 'my_quotes');
+        $before = (int) $card()['value'];
+
+        foreach (['awarded', 'draft'] as $status) {
+            Quotation::create([
+                'quote_number' => "RM-QT-DASH-{$status}",
+                'lead_id' => $lead->id,
+                'branch_id' => $lead->branch_id,
+                'prepared_by_id' => $engineer->id,
+                'status' => $status,
+                'quote_date' => now()->toDateString(),
+                'validity_days' => 30,
+                'subtotal' => 1000,
+                'vat_amount' => 50,
+                'grand_total' => 1050,
+            ]);
+        }
+
+        $this->assertSame('Awarded Quotations', $card()['label']);
+        $this->assertSame($before + 1, (int) $card()['value']);
+        $this->get($card()['href'])->assertOk()
+            ->assertSee('RM-QT-DASH-awarded')
+            ->assertDontSee('RM-QT-DASH-draft');
+    }
+
     public function test_engineer_dashboard_shows_role_tailored_kpis(): void
     {
         $engineer = User::where('role_name', 'engineer')->first();

@@ -7,7 +7,7 @@
 @section('content')
 <section class="page-head" id="pageHead">
     <div>
-        <h1>Dashboard</h1>
+        <h1>Welcome {{ $user->name }}</h1>
     </div>
     <div class="page-actions">
         @can('leads.create')

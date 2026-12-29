@@ -25,8 +25,8 @@
         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu"/></svg>
     </button>
 
-    <a class="tb-logo" href="{{ route('dashboard') }}" aria-label="Rich Mount ERP - Dashboard" data-tip="Dashboard">
-        <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount ERP" width="64" height="49">
+    <a class="tb-logo" href="{{ route('dashboard') }}" aria-label="Rich Mount Business Suite - Dashboard" data-tip="Dashboard">
+        <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount Business Suite" width="64" height="49">
     </a>
 
     <div class="gsearch" id="gsearch">
@@ -168,7 +168,7 @@
         @if($authUser)
         <div class="dropdown-wrap" style="position: relative;">
             <button class="tb-user" id="userBtn" type="button" data-tip="My account" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(event)">
-                <span class="tb-avatar" id="userAvatar" aria-hidden="true" data-role="{{ $authUser->role_name }}">{{ $authUser->initials }}</span>
+                <span class="tb-avatar" id="userAvatar" aria-hidden="true" data-role="{{ $authUser->role_name }}">@include('partials.avatar-face', ['faceUser' => $authUser])</span>
                 <span class="tb-user-text">
                     <strong id="userName">{{ $authUser->name }}</strong>
                     <small id="userRole">{{ $authUser->role_label }}</small>
@@ -178,7 +178,7 @@
 
             <div class="popover tb-pop user-pop" id="userMenuPop" style="display: none;">
                 <div class="pop-user" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line, #e2e8f0);">
-                    <span class="tb-avatar lg" data-role="{{ $authUser->role_name }}" style="width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex-shrink: 0;">{{ $authUser->initials }}</span>
+                    <span class="tb-avatar lg" data-role="{{ $authUser->role_name }}" style="width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex-shrink: 0;">@include('partials.avatar-face', ['faceUser' => $authUser])</span>
                     <div style="overflow: hidden; flex: 1;">
                         <strong style="display: block; font-size: 13.5px; color: var(--text, #1e293b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $authUser->name }}</strong>
                         <small style="display: block; font-size: 11.5px; color: var(--muted, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $authUser->email }}</small>

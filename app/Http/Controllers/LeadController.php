@@ -107,7 +107,8 @@ class LeadController extends Controller
         }
 
         // KPI tiles follow the table's period filter, with a trend vs the same period last year
-        $kpiCards = app(DashboardService::class)->getLeadKpis($user, (string) $request->get('period', 'all'));
+        $dashboard = app(DashboardService::class);
+        $kpiCards = $dashboard->kpisForWebPage($user, $dashboard->getLeadKpis($user, (string) $request->get('period', 'all')));
 
         $estimators = $user->filterableEstimators();
 

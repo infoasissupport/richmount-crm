@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Sign Up (Super Admin) · Rich Mount ERP</title>
-    <link rel="icon" href="{{ asset('images/rich-mount-logo.png') }}" type="image/png">
+    <title>Rich Mount Business Suite</title>
+    <link rel="icon" href="{{ asset('images/rich-mount-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,15 +15,15 @@
     <form class="login-card" id="registerForm" method="POST" action="{{ route('register') }}">
         @csrf
         <div class="login-brand">
-            <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount Logo" width="58" height="44">
+            <img src="{{ asset('images/rich-mount-mark.png') }}" alt="Rich Mount Logo" width="54" height="44">
             <div>
                 <strong>RICH MOUNT</strong>
-                <small>ERP SYSTEM</small>
+                <small>BUSINESS SUITE</small>
             </div>
         </div>
 
         <h2>Sign up</h2>
-        <p>Register a Super Admin account for company operations. Staff accounts (Engineers, Estimation, Accountants) are created inside the ERP from Users & Roles.</p>
+        <p>Register a Super Admin account for company operations. Staff accounts (Engineers, Estimation, Accountants) are created inside the Business Suite from Users & Roles.</p>
 
         @if($errors->any())
             <div class="toast error show" style="position: static; margin-bottom: 12px;">

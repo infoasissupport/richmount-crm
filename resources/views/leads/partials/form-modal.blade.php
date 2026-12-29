@@ -4,6 +4,19 @@
     Optional: $returnTo — URL to come back to after saving (defaults to the controller's redirect).
     Open with openNewLeadModal() or openEditLeadModal(lead).
 --}}
+@php
+    $accessibleLeadBranches = $branches->filter(fn ($b) => auth()->user()?->canAccessBranch($b->id));
+    $sessionLeadBranch = session('active_branch_id');
+    $defaultLeadBranchId = is_numeric($sessionLeadBranch) && $accessibleLeadBranches->contains('id', (int) $sessionLeadBranch)
+        ? (int) $sessionLeadBranch
+        : (auth()->user()?->branch_id && $accessibleLeadBranches->contains('id', (int) auth()->user()->branch_id)
+            ? (int) auth()->user()->branch_id
+            : $accessibleLeadBranches->first()?->id);
+    $defaultLeadNumberPreview = ($defaultLeadBranchId && isset($nextLeadNumbersByBranch[$defaultLeadBranchId]))
+        ? $nextLeadNumbersByBranch[$defaultLeadBranchId]
+        : ($nextLeadNumber ?? \App\Models\Lead::nextLeadNumber($defaultLeadBranchId));
+@endphp
+
 <div class="modal-wrap" id="leadModal" style="display: none;" onclick="if(event.target === this) closeLeadModal()">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
         <div class="modal-head">
@@ -26,7 +39,7 @@
                     {{-- Row 1: Lead Number & Lead Date --}}
                     <label class="field">
                         <span class="field-label">Lead Number</span>
-                        <input name="lead_number_preview" id="leadNumberInput" value="{{ $nextLeadNumber ?? \App\Models\Lead::nextLeadNumber() }}" readonly style="background: #F8F9FA;">
+                        <input name="lead_number_preview" id="leadNumberInput" value="{{ $defaultLeadNumberPreview }}" readonly style="background: #F8F9FA;">
                         <small class="field-hint" id="leadNumberHint" style="font-size: 11.5px; color: var(--muted); margin-top: 3px;">Assigned automatically</small>
                     </label>
 
@@ -106,8 +119,8 @@
                         <span class="select-wrap">
                             <select name="branch_id" id="leadBranchSelect" required onchange="filterEngineersByBranch(this.value)">
                                 {{-- only branches the user works in; the server enforces the same (canAccessBranch) --}}
-                                @foreach($branches->filter(fn ($b) => auth()->user()?->canAccessBranch($b->id)) as $b)
-                                    <option value="{{ $b->id }}">{{ $b->name }} ({{ $b->code }})</option>
+                                @foreach($accessibleLeadBranches as $b)
+                                    <option value="{{ $b->id }}" @selected($b->id === $defaultLeadBranchId)>{{ $b->name }} ({{ $b->code }})</option>
                                 @endforeach
                             </select>
                         </span>
@@ -188,7 +201,8 @@
 @push('scripts')
 <script>
     const nextLeadNumbersByBranch = @json($nextLeadNumbersByBranch ?? []);
-    const defaultNextLeadNumber = @json($nextLeadNumber ?? \App\Models\Lead::nextLeadNumber());
+    const defaultNextLeadNumber = @json($defaultLeadNumberPreview);
+    const defaultLeadBranchId = @json($defaultLeadBranchId ? (string) $defaultLeadBranchId : '');
 
     function showLeadModal() {
         var m = document.getElementById('leadModal');
@@ -208,6 +222,9 @@
         document.getElementById('leadForm').action = "{{ route('leads.store') }}";
 
         var branchSelect = document.getElementById('leadBranchSelect');
+        if (branchSelect && defaultLeadBranchId) {
+            branchSelect.value = defaultLeadBranchId;
+        }
         updateLeadNumberPreview(branchSelect ? branchSelect.value : '');
         document.getElementById('leadNumberHint').hidden = false;
         document.getElementById('leadDateInput').value = "{{ date('Y-m-d') }}";

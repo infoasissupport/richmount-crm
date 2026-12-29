@@ -292,6 +292,23 @@ class LeadTest extends TestCase
         $this->assertCount(1, $newLead->activities);
     }
 
+    public function test_new_lead_modal_defaults_branch_and_number_preview_to_selected_branch(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch1 = Branch::where('code', 'RMW')->firstOrFail();
+        $estimator->update(['branch_id' => $branch1->id, 'all_branches' => true]);
+
+        $expectedNumber = Lead::nextLeadNumber($branch1->id);
+        $this->assertStringStartsWith('RMW-LD-', $expectedNumber);
+
+        $this->actingAs($estimator)
+            ->withSession(['active_branch_id' => $branch1->id])
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('value="'.$branch1->id.'" selected', false)
+            ->assertSee('id="leadNumberInput" value="'.$expectedNumber.'"', false);
+    }
+
     public function test_search_matches_customer_name_source_and_engineer_on_leads_and_dashboard(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();

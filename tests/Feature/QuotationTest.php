@@ -1086,7 +1086,7 @@ class QuotationTest extends TestCase
         $response->assertSee('RM-QT-TEST-002');
     }
 
-    public function test_project_engineer_receives_notification_when_estimation_user_approves_quotation(): void
+    public function test_project_engineer_is_not_notified_on_approval_but_is_notified_on_reopen_or_rejection(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
@@ -1096,7 +1096,7 @@ class QuotationTest extends TestCase
         $engineer->update(['branch_id' => $branch->id, 'all_branches' => false]);
 
         $lead = Lead::create([
-            'lead_number' => Lead::nextLeadNumber(),
+            'lead_number' => Lead::nextLeadNumber($branch->id),
             'branch_id' => $branch->id,
             'company_name' => 'Assetbuilders',
             'customer_name' => 'Assetbuilders',
@@ -1109,7 +1109,7 @@ class QuotationTest extends TestCase
         ]);
 
         $quote = Quotation::create([
-            'quote_number' => Quotation::nextQuoteNumber(),
+            'quote_number' => Quotation::nextQuoteNumber($branch->id),
             'lead_id' => $lead->id,
             'branch_id' => $branch->id,
             'prepared_by_id' => $engineer->id,
@@ -1122,17 +1122,27 @@ class QuotationTest extends TestCase
             'grand_total' => 135.45,
         ]);
 
+        $engineer->notifications()->delete();
         $this->actingAs($estimator);
 
+        // Approval should NOT notify the engineer
         $this->post(route('quotations.approve', $quote))->assertRedirect();
-
         $this->assertEquals('approved', $quote->fresh()->status);
+        $this->assertSame(0, $engineer->fresh()->notifications()->count());
 
-        $notification = $engineer->fresh()->notifications()->latest()->first();
-        $this->assertNotNull($notification);
-        $this->assertEquals(QuotationApprovedNotification::class, $notification->type);
-        $this->assertEquals("Quotation Approved: {$quote->quote_number}", $notification->data['title']);
-        $this->assertStringContainsString($estimator->name, $notification->data['text']);
+        // Reopening / sending back for revision SHOULD notify the engineer
+        $this->post(route('quotations.reopen', $quote), ['reason' => 'Client requested revised scope'])
+            ->assertRedirect();
+        $this->assertSame(1, $engineer->fresh()->notifications()->count());
+
+        // Rejection SHOULD notify the engineer
+        $engineer->notifications()->delete();
+        $quote->fresh()->update(['status' => 'pending']);
+        $this->post(route('quotations.reject', $quote), ['reason' => 'Update unit rates'])
+            ->assertRedirect();
+        $this->assertSame(1, $engineer->fresh()->notifications()->count());
+        $rejectNotif = $engineer->fresh()->notifications()->latest()->first();
+        $this->assertEquals(\App\Notifications\QuotationRejectedNotification::class, $rejectNotif->type);
     }
 
     public function test_project_engineers_get_every_output_mode_only_on_the_quotation_page(): void

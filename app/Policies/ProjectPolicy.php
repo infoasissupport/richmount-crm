@@ -30,7 +30,7 @@ class ProjectPolicy
             return $project->engineer_id === $user->id || $project->branch_id === $user->branch_id;
         }
 
-        return $project->branch_id === $user->branch_id;
+        return $user->canAccessBranch($project->branch_id);
     }
 
     public function create(User $user): bool
@@ -57,7 +57,7 @@ class ProjectPolicy
             return $project->engineer_id === $user->id;
         }
 
-        return false;
+        return $user->isCustomRole() && $user->canAccessBranch($project->branch_id);
     }
 
     public function delete(User $user, Project $project): bool

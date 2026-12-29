@@ -22,6 +22,7 @@ class UpdateBranchRequest extends FormRequest
             'name' => ['required', 'string', 'max:100'],
             'short_name' => ['required', 'string', 'max:50'],
             'code' => ['required', 'string', 'max:20', Rule::unique('branches', 'code')->ignore($branchId)],
+            'number_prefix' => ['nullable', 'string', 'max:16', 'regex:/^[A-Za-z0-9]+$/'],
             'country' => ['required', 'string', 'max:50'],
             'quote_format' => ['required', 'in:format_1,format_2,format_3'],
             'trn_number' => ['nullable', 'string', 'max:50'],

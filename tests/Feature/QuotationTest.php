@@ -1570,14 +1570,14 @@ class QuotationTest extends TestCase
         $this->actingAs($estimator)->post(route('quotations.approve', $quoteA))->assertRedirect();
         $this->assertNull($quoteA->fresh()->quote_number);
 
-        // Only when sent to client is RM-QT-YYYY-NNNN generated
+        // Only when sent to client is {PREFIX}-QTN-NNNN-YY generated
         $this->actingAs($estimator)->post(route('quotations.send', $quoteA), [
             'share_mode' => 'WhatsApp',
         ])->assertRedirect();
 
         $quoteA->refresh();
         $this->assertSame('sent', $quoteA->status);
-        $this->assertMatchesRegularExpression('/^RM-QT-\d{4}-\d{4}$/', $quoteA->quote_number);
+        $this->assertMatchesRegularExpression('/^(RMC|RMW|RMA)-QTN-\d{4,}-\d{2}$/', $quoteA->quote_number);
 
         // Cloning a sent quote creates a fresh draft with quote_number = null again
         $this->actingAs($estimator)->post(route('quotations.clone', $quoteA))->assertRedirect();

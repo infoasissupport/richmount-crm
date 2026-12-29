@@ -51,10 +51,12 @@ class DashboardController extends Controller
         $engineers = collect();
         $clientNames = collect();
         $nextLeadNumber = null;
+        $nextLeadNumbersByBranch = collect();
         if ($user->can('leads.create') || $user->can('leads.edit')) {
             $engineers = User::where('role_name', 'engineer')->with('branch')->get();
             $clientNames = Lead::accessibleBy($user)->distinct()->pluck('company_name')->filter()->values();
-            $nextLeadNumber = Lead::nextLeadNumber();
+            $nextLeadNumber = Lead::nextLeadNumber($user->branch_id);
+            $nextLeadNumbersByBranch = $branches->mapWithKeys(fn (Branch $b) => [$b->id => Lead::nextLeadNumber($b->id)]);
         }
 
         // leads for the "Create quotation" popup (New Lead ▾ menu)
@@ -72,6 +74,7 @@ class DashboardController extends Controller
             'engineers',
             'clientNames',
             'nextLeadNumber',
+            'nextLeadNumbersByBranch',
             'availableLeads'
         ));
     }

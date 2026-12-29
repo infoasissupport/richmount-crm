@@ -9,12 +9,43 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, HasRoles, Notifiable, SoftDeletes;
+
+    /**
+     * Built-in role keys used across domain workflows.
+     *
+     * @var array<int, string>
+     */
+    public const SYSTEM_ROLES = ['super_admin', 'estimation', 'engineer', 'accountant'];
+
+    /**
+     * Default labels for built-in roles.
+     *
+     * @var array<string, string>
+     */
+    public const SYSTEM_ROLE_LABELS = [
+        'super_admin' => 'Super Admin',
+        'estimation' => 'Estimation User',
+        'engineer' => 'Project Engineer',
+        'accountant' => 'Accountant',
+    ];
+
+    /**
+     * @var array<string, string>|null
+     */
+    protected static ?array $roleLabelsCache = null;
+
+    /**
+     * @var array<int, string>|null
+     */
+    protected static ?array $pettyCashRolesCache = null;
 
     protected $fillable = [
         'name',
@@ -95,6 +126,42 @@ class User extends Authenticatable
     public const PETTY_CASH_ROLES = ['engineer', 'estimation', 'accountant'];
 
     /**
+     * All role keys eligible to hold petty cash (built-in + custom roles granted expense/transfer permissions).
+     *
+     * @return array<int, string>
+     */
+    public static function pettyCashRoleNames(): array
+    {
+        if (static::$pettyCashRolesCache !== null) {
+            return static::$pettyCashRolesCache;
+        }
+
+        $roles = self::PETTY_CASH_ROLES;
+
+        try {
+            $customRoles = Role::query()
+                ->where('guard_name', 'web')
+                ->whereNotIn('name', self::SYSTEM_ROLES)
+                ->whereHas('permissions', fn ($q) => $q->whereIn('name', ['expenses.create', 'transfers.create', 'transfers.view']))
+                ->pluck('name')
+                ->all();
+            $roles = array_values(array_unique(array_merge($roles, $customRoles)));
+        } catch (\Throwable) {
+            // Keep default petty cash roles if roles table is unavailable during early migrations.
+        }
+
+        return static::$pettyCashRolesCache = $roles;
+    }
+
+    /**
+     * Check if user has a manually added custom user type rather than a built-in role.
+     */
+    public function isCustomRole(): bool
+    {
+        return ! in_array($this->role_name, self::SYSTEM_ROLES, true);
+    }
+
+    /**
      * Check if user is Accountant.
      */
     public function isAccountant(): bool
@@ -136,7 +203,10 @@ class User extends Authenticatable
      */
     public function canHoldPettyCash(): bool
     {
-        return $this->isEngineer() || $this->isEstimation() || $this->isAccountant();
+        return $this->isEngineer()
+            || $this->isEstimation()
+            || $this->isAccountant()
+            || ($this->isCustomRole() && $this->canAny(['expenses.create', 'transfers.create', 'transfers.view']));
     }
 
     /**
@@ -198,16 +268,67 @@ class User extends Authenticatable
     }
 
     /**
+     * Clear cached role display names & petty-cash role lookups after role edits.
+     */
+    public static function clearRoleLabelCache(): void
+    {
+        static::$roleLabelsCache = null;
+        static::$pettyCashRolesCache = null;
+    }
+
+    /**
+     * Cached map of role slug => human display label.
+     *
+     * @return array<string, string>
+     */
+    public static function roleLabelsMap(): array
+    {
+        if (static::$roleLabelsCache !== null) {
+            return static::$roleLabelsCache;
+        }
+
+        $map = self::SYSTEM_ROLE_LABELS;
+
+        try {
+            $rolesTable = config('permission.table_names.roles', 'roles');
+            $hasDisplayColumn = Schema::hasColumn($rolesTable, 'display_name');
+            $rows = Role::query()
+                ->where('guard_name', 'web')
+                ->get($hasDisplayColumn ? ['name', 'display_name'] : ['name']);
+
+            foreach ($rows as $role) {
+                $map[$role->name] = static::labelForRole($role);
+            }
+        } catch (\Throwable) {
+            // Fall back to system labels when database tables are not migrated yet.
+        }
+
+        return static::$roleLabelsCache = $map;
+    }
+
+    /**
+     * Human readable label for a given Spatie Role model.
+     */
+    public static function labelForRole(Role $role): string
+    {
+        $displayName = $role->getAttribute('display_name');
+        if (filled($displayName)) {
+            return (string) $displayName;
+        }
+
+        return self::SYSTEM_ROLE_LABELS[$role->name]
+            ?? ucfirst(str_replace('_', ' ', (string) $role->name));
+    }
+
+    /**
      * Human readable role label
      */
     public function getRoleLabelAttribute(): string
     {
-        return match ($this->role_name) {
-            'super_admin' => 'Super Admin',
-            'estimation' => 'Estimation User',
-            'engineer' => 'Project Engineer',
-            'accountant' => 'Accountant',
-            default => ucfirst(str_replace('_', ' ', $this->role_name)),
-        };
+        $key = (string) $this->role_name;
+
+        return static::roleLabelsMap()[$key]
+            ?? self::SYSTEM_ROLE_LABELS[$key]
+            ?? ucfirst(str_replace('_', ' ', $key));
     }
 }

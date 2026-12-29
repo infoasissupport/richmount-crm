@@ -23,7 +23,7 @@ class AuthState extends ChangeNotifier {
   String get role => (_user?['role'] ?? 'engineer').toString();
   String get roleLabel => (_user?['role_label'] ?? 'Project Engineer').toString();
   String get engineerCode => (_user?['engineer_code'] ?? '').toString();
-  String get branchName => (_user?['branch']?['name'] ?? 'Dubai Branch').toString();
+  String get branchName => (_user?['branch']?['name'] ?? 'Head Office').toString();
   double get cashBalance => double.tryParse((_user?['cash_balance'] ?? 0).toString()) ?? 0.0;
   int get userId => int.tryParse((_user?['id'] ?? 0).toString()) ?? 0;
 
@@ -52,6 +52,8 @@ class AuthState extends ChangeNotifier {
     return const [];
   }
 
+  bool get isSuperAdmin => role == 'super_admin';
+  bool get isAccountant => role == 'accountant';
   bool can(String permission) => permissions.contains(permission) || role == 'super_admin';
 
   Future<void> bootstrap() async {

@@ -26,7 +26,10 @@ class TransferPolicy
             return $transfer->to_user_id === $user->id || $transfer->from_user_id === $user->id;
         }
 
-        return $user->all_branches || $transfer->to_user_id === $user->id || $transfer->from_user_id === $user->id;
+        return $user->all_branches
+            || $transfer->to_user_id === $user->id
+            || $transfer->from_user_id === $user->id
+            || ($user->can('transfers.approve') && $user->canAccessBranch($transfer->branch_id));
     }
 
     public function create(User $user): bool

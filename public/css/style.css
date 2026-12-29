@@ -2221,12 +2221,29 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 
   /* permissions matrix fits the card: no Key column, equal role columns, permission names wrap */
   .table.matrix { table-layout: fixed; white-space: normal; }
+  .table.matrix.has-custom-roles { table-layout: auto; min-width: 720px; }
   .table.matrix .mx-key, .table.matrix .mx-no { display: none; }
   .table.matrix th:nth-child(2) { width: 34%; }
   .table.matrix th, .table.matrix td { padding-left: 10px; padding-right: 10px; }
   .table.matrix td:nth-child(2) { line-height: 1.3; }
   .table.matrix .mx-role { line-height: 1.25; }
 }
+.ut-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); background: #FAFAFC; }
+.ut-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.ut-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ut-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 12px; font-weight: 600; color: var(--text-1); }
+.ut-chip.is-custom { border-color: #C7D7FE; background: #F5F8FF; }
+.ut-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--line-soft); font-size: 11px; font-weight: 700; color: var(--text-2); }
+.ut-act { border: 0; background: transparent; padding: 2px; border-radius: 4px; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; }
+.ut-act:hover { background: var(--line-soft); color: var(--primary); }
+.ut-act.del:hover { background: var(--red-soft, #fdecec); color: var(--red); }
+.role-perm-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-height: 320px; overflow-y: auto; padding-right: 2px; }
+.role-perm-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FAFAFC; }
+.role-perm-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 8px; }
+.role-perm-items { display: grid; gap: 6px; }
+.role-perm-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-1); cursor: pointer; }
+.role-perm-item input { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
+@media (max-width: 640px) { .role-perm-groups { grid-template-columns: minmax(0, 1fr); } }
 .matrix .role-short { display: none; }
 @media (max-width: 768px) {
   /* phones: short role headings (Admin, Estimation, Engineer, Accounts) and tighter rows */

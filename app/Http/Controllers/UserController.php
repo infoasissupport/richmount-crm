@@ -36,8 +36,20 @@ class UserController extends Controller
             ->paginate(15);
 
         $branches = Branch::active()->get();
-        $roles = Role::with('permissions')->get();
+        $systemOrder = array_flip(User::SYSTEM_ROLES);
+        $roles = Role::with('permissions')
+            ->where('guard_name', 'web')
+            ->get()
+            ->sortBy(fn (Role $r) => [$systemOrder[$r->name] ?? 999, $r->id])
+            ->values();
         $permissions = Permission::all();
+        $roleUserCounts = User::query()
+            ->selectRaw('role_name, count(*) as total')
+            ->groupBy('role_name')
+            ->pluck('total', 'role_name');
+        $rolePermissionsMap = $roles->mapWithKeys(fn (Role $r) => [
+            $r->name => $r->permissions->pluck('name')->values()->all(),
+        ]);
         // own page parameter so paging the audit log doesn't move the users list (and vice versa)
         $auditLogs = AuditLog::with('user:id,name,role_name')
             ->when($request->filled('audit_search'), function ($query) use ($request) {
@@ -65,10 +77,21 @@ class UserController extends Controller
             return response()->json([
                 'users' => $users,
                 'branches' => $branches,
+                'roles' => $roles,
             ]);
         }
 
-        return view('users.index', compact('users', 'branches', 'roles', 'permissions', 'auditLogs', 'auditActions', 'hasSuperAdmin'));
+        return view('users.index', compact(
+            'users',
+            'branches',
+            'roles',
+            'permissions',
+            'roleUserCounts',
+            'rolePermissionsMap',
+            'auditLogs',
+            'auditActions',
+            'hasSuperAdmin'
+        ));
     }
 
     /**

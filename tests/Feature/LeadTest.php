@@ -288,7 +288,7 @@ class LeadTest extends TestCase
         ]);
 
         $newLead = Lead::where('company_name', 'Nakheel PJSC')->first();
-        $this->assertMatchesRegularExpression('/^(RM-)?LD-\d{4}-\d+$/', $newLead->lead_number);
+        $this->assertMatchesRegularExpression('/^(RMC|RMW|RMA)-LD-\d{4,}-\d{2}$/', $newLead->lead_number);
         $this->assertCount(1, $newLead->activities);
     }
 

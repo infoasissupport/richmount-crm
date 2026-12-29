@@ -791,12 +791,14 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             onChanged: (v) => setState(() => _vehicleId = v),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.add_circle_outline, color: RmColors.crimson),
-                          tooltip: 'Add Vehicle',
-                          onPressed: _addQuickVehicle,
-                        ),
+                        if (widget.auth.isSuperAdmin || widget.auth.isAccountant) ...[
+                          const SizedBox(width: 8),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline, color: RmColors.crimson),
+                            tooltip: 'Add Vehicle',
+                            onPressed: _addQuickVehicle,
+                          ),
+                        ],
                       ],
                     ),
                   ],
@@ -819,12 +821,14 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             onChanged: (v) => setState(() => _cardId = v),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.add_card_outlined, color: RmColors.crimson),
-                          tooltip: 'Add Card',
-                          onPressed: _addQuickCard,
-                        ),
+                        if (widget.auth.isSuperAdmin || widget.auth.isAccountant) ...[
+                          const SizedBox(width: 8),
+                          IconButton(
+                            icon: const Icon(Icons.add_card_outlined, color: RmColors.crimson),
+                            tooltip: 'Add Card',
+                            onPressed: _addQuickCard,
+                          ),
+                        ],
                       ],
                     ),
                   ],

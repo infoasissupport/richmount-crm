@@ -26,7 +26,7 @@ class UpdateUserRequest extends FormRequest
             'role_name' => [
                 'required',
                 'string',
-                'in:super_admin,estimation,engineer,accountant',
+                Rule::exists('roles', 'name')->where('guard_name', 'web'),
                 function (string $attribute, mixed $value, \Closure $fail) use ($userId) {
                     if ($value === 'super_admin' && User::where('role_name', 'super_admin')->where('id', '!=', $userId)->exists()) {
                         $fail('A Super Admin account already exists. Cannot assign another Super Admin.');

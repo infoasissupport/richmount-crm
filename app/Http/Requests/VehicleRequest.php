@@ -15,7 +15,7 @@ class VehicleRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && ($user->can('expenses.create') || $user->can('expenses.approve'));
+        return $user !== null && ($user->isSuperAdmin() || $user->isAccountant());
     }
 
     /**

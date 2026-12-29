@@ -175,55 +175,99 @@ class DashboardService
             ];
         }
 
-        // Estimation KPIs: active leads, quotations in draft / review, lead and quotation totals, and one empty
-        // slot kept for a future figure (rendered as a blank card)
-        $activeLeads = (clone $leadQuery)->whereNotIn('status', ['won', 'lost'])->count();
-        $draftQuotes = (clone $quoteQuery)->whereIn('status', ['draft', 'submitted'])->count();
+        if ($user->isEstimation()) {
+            // Estimation KPIs: active leads, quotations in draft / review, lead and quotation totals, and one empty
+            // slot kept for a future figure (rendered as a blank card)
+            $activeLeads = (clone $leadQuery)->whereNotIn('status', ['won', 'lost'])->count();
+            $draftQuotes = (clone $quoteQuery)->whereIn('status', ['draft', 'submitted'])->count();
 
-        return [
-            [
-                'key' => 'active_leads',
-                'label' => 'Active Leads',
-                'value' => number_format($activeLeads),
-                'icon' => 'users',
-                'note' => 'Leads in sales pipeline',
+            return [
+                [
+                    'key' => 'active_leads',
+                    'label' => 'Active Leads',
+                    'value' => number_format($activeLeads),
+                    'icon' => 'users',
+                    'note' => 'Leads in sales pipeline',
+                    'trend' => null,
+                    'href' => route('leads.index'),
+                ],
+                [
+                    'key' => 'draft_quotes',
+                    'label' => 'Draft & Review',
+                    'value' => number_format($draftQuotes),
+                    'icon' => 'file-text',
+                    'note' => 'Quotations being prepared',
+                    'trend' => null,
+                    'href' => route('quotations.index'),
+                ],
+                [
+                    'key' => 'total_leads',
+                    'label' => 'Total Leads',
+                    'value' => number_format((clone $leadQuery)->count()),
+                    'icon' => 'users',
+                    'note' => 'All leads',
+                    'trend' => null,
+                    'href' => route('leads.index'),
+                ],
+                [
+                    'key' => 'total_quotes',
+                    'label' => 'Total Quotations',
+                    'value' => number_format((clone $quoteQuery)->count()),
+                    'icon' => 'file-text',
+                    'note' => 'All quotations',
+                    'trend' => null,
+                    'href' => route('quotations.index'),
+                ],
+                [
+                    'key' => 'placeholder',
+                    'label' => 'Empty Slot for Future',
+                    'value' => '—',
+                    'placeholder' => true,
+                ],
+            ];
+        }
+
+        // Custom user types: show KPI cards matching the permissions granted to that user type
+        $kpi = fn (...$args) => $this->periodKpi($period, ...$args);
+        $cards = [];
+
+        if ($user->can('leads.view')) {
+            $cards[] = $kpi('leads', 'Total Leads', 'users',
+                fn ($a, $b) => (clone $leadQuery)->whereBetween('created_at', [$a, $b])->count(),
+                false, route('leads.index'), 'Leads accessible to you');
+        }
+        if ($user->can('quotes.view')) {
+            $cards[] = $kpi('quotes', 'Quotations', 'file-text',
+                fn ($a, $b) => (clone $quoteQuery)->whereBetween('quote_date', $this->dateBounds($a, $b))->count(),
+                false, route('quotations.index'), 'Quotes issued this period');
+        }
+        if ($user->can('projects.view')) {
+            $cards[] = $kpi('active_projects', 'Active Projects', 'briefcase',
+                fn ($a, $b) => (clone $projectQuery)
+                    ->where('status', '!=', 'closed')
+                    ->where('created_at', '<=', $b)
+                    ->where(fn ($q) => $q->whereNull('actual_end_date')->orWhere('actual_end_date', '>=', $a->toDateString()))
+                    ->count(),
+                false, route('projects.index'), 'Open and in progress');
+        }
+        if ($user->can('expenses.view')) {
+            $cards[] = $kpi('expenses', 'Total Expenses', 'wallet',
+                fn ($a, $b) => (float) (clone $expenseQuery)->where('status', '!=', 'rejected')->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
+                true, route('expenses.index'), 'Excluding rejected claims');
+        }
+        if ($user->can('transfers.view')) {
+            $cards[] = [
+                'key' => 'transfers_pending',
+                'label' => 'Transfers Pending',
+                'value' => number_format(Transfer::pendingInvolving($user)->count()),
+                'icon' => 'refresh',
+                'note' => 'Awaiting receiver or Accounts',
                 'trend' => null,
-                'href' => route('leads.index'),
-            ],
-            [
-                'key' => 'draft_quotes',
-                'label' => 'Draft & Review',
-                'value' => number_format($draftQuotes),
-                'icon' => 'file-text',
-                'note' => 'Quotations being prepared',
-                'trend' => null,
-                'href' => route('quotations.index'),
-            ],
-            [
-                'key' => 'total_leads',
-                'label' => 'Total Leads',
-                'value' => number_format((clone $leadQuery)->count()),
-                'icon' => 'users',
-                'note' => 'All leads',
-                'trend' => null,
-                'href' => route('leads.index'),
-            ],
-            [
-                'key' => 'total_quotes',
-                'label' => 'Total Quotations',
-                'value' => number_format((clone $quoteQuery)->count()),
-                'icon' => 'file-text',
-                'note' => 'All quotations',
-                'trend' => null,
-                'href' => route('quotations.index'),
-            ],
-            [
-                'key' => 'placeholder',
-                'label' => 'Empty Slot for Future',
-                'value' => '—',
-                'placeholder' => true,
-            ],
-        ];
+                'href' => route('expenses.index').'#transfersTable',
+            ];
+        }
+
+        return array_slice($cards, 0, 5);
     }
 
     /**

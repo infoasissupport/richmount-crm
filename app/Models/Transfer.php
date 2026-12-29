@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -68,7 +69,12 @@ class Transfer extends Model
             return $query;
         }
 
-        return $query->where('branch_id', $user->branch_id);
+        return $user->can('transfers.approve')
+            ? $query->where('branch_id', $user->branch_id)
+            : $query->where(function ($q) use ($user) {
+                $q->where('to_user_id', $user->id)
+                    ->orWhere('from_user_id', $user->id);
+            });
     }
 
     /**
@@ -97,10 +103,12 @@ class Transfer extends Model
      */
     public function scopeEngineerToEngineer(Builder $query): Builder
     {
+        $pettyCashRoles = User::pettyCashRoleNames();
+
         return $query->whereNotNull('from_user_id')
             ->whereColumn('from_user_id', '!=', 'to_user_id')
-            ->whereHas('fromUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES))
-            ->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES));
+            ->whereHas('fromUser', fn (Builder $q) => $q->whereIn('role_name', $pettyCashRoles))
+            ->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', $pettyCashRoles));
     }
 
     /**
@@ -109,9 +117,11 @@ class Transfer extends Model
      */
     public function scopeCashAllocation(Builder $query): Builder
     {
-        return $query->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', User::PETTY_CASH_ROLES))
+        $pettyCashRoles = User::pettyCashRoleNames();
+
+        return $query->whereHas('toUser', fn (Builder $q) => $q->whereIn('role_name', $pettyCashRoles))
             ->where(fn (Builder $q) => $q->whereNull('from_user_id')
-                ->orWhereHas('fromUser', fn (Builder $q) => $q->whereNotIn('role_name', User::PETTY_CASH_ROLES)));
+                ->orWhereHas('fromUser', fn (Builder $q) => $q->whereNotIn('role_name', $pettyCashRoles)));
     }
 
     /**
@@ -141,23 +151,9 @@ class Transfer extends Model
             && ($this->from_user_id === null || ! $this->fromUser?->canHoldPettyCash());
     }
 
-    public static function nextTransferNumber(): string
+    public static function nextTransferNumber(?int $branchId = null): string
     {
-        $year = date('Y');
-        $prefix = "TRF-{$year}-";
-
-        $latest = static::withTrashed()
-            ->where('transfer_number', 'like', "{$prefix}%")
-            ->orderByDesc('id')
-            ->value('transfer_number');
-
-        if ($latest && preg_match('/-(\d+)$/', $latest, $matches)) {
-            $seq = intval($matches[1]) + 1;
-        } else {
-            $seq = 1;
-        }
-
-        return $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        return DocumentNumber::next(static::class, 'transfer_number', 'TRF', $branchId);
     }
 
     public function fromUser(): BelongsTo

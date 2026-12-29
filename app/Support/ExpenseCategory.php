@@ -70,6 +70,14 @@ enum ExpenseCategory: string
     }
 
     /**
+     * Purchase and Asset Purchase expenses sync to Zoho Books Bills instead of Zoho Expenses.
+     */
+    public function syncsAsZohoBill(): bool
+    {
+        return $this === self::Purchase || $this === self::AssetPurchase;
+    }
+
+    /**
      * Label for a stored value, including keys from the previous list.
      */
     public static function labelFor(?string $value): string

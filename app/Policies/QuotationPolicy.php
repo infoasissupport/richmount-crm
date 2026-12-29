@@ -31,7 +31,17 @@ class QuotationPolicy
 
             return $user->canAccessBranch($quote->branch_id);
         }
+
         return false;
+    }
+
+    /**
+     * The PDF and its preview page are also open to the engineer of the quotation's project, who may differ from the lead's engineer.
+     */
+    public function downloadPdf(User $user, Quotation $quote): bool
+    {
+        return $this->view($user, $quote)
+            || ($user->isEngineer() && $user->can('quotes.view') && $quote->project?->engineer_id === $user->id);
     }
 
     public function create(User $user): bool
@@ -41,7 +51,7 @@ class QuotationPolicy
 
     public function update(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.edit')) {
+        if (! $user->can('quotes.edit')) {
             return false;
         }
 
@@ -65,7 +75,7 @@ class QuotationPolicy
 
     public function submit(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.submit') || !in_array($quote->status, ['draft', 'rejected'])) {
+        if (! $user->can('quotes.submit') || ! in_array($quote->status, ['draft', 'rejected'])) {
             return false;
         }
 
@@ -78,7 +88,7 @@ class QuotationPolicy
 
     public function approve(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.approve') || $quote->status !== 'pending') {
+        if (! $user->can('quotes.approve') || $quote->status !== 'pending') {
             return false;
         }
 
@@ -87,7 +97,7 @@ class QuotationPolicy
 
     public function reject(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.approve') || $quote->status !== 'pending') {
+        if (! $user->can('quotes.approve') || $quote->status !== 'pending') {
             return false;
         }
 
@@ -96,7 +106,7 @@ class QuotationPolicy
 
     public function send(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.send') || !in_array($quote->status, ['approved', 'draft'])) {
+        if (! $user->can('quotes.send') || ! in_array($quote->status, ['approved', 'draft'])) {
             return false;
         }
 
@@ -105,7 +115,7 @@ class QuotationPolicy
 
     public function award(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.award') || !in_array($quote->status, ['sent', 'approved'])) {
+        if (! $user->can('quotes.award') || ! in_array($quote->status, ['sent', 'approved'])) {
             return false;
         }
 
@@ -114,7 +124,7 @@ class QuotationPolicy
 
     public function reopen(User $user, Quotation $quote): bool
     {
-        if (!$user->can('quotes.edit') || !in_array($quote->status, ['approved', 'sent'])) {
+        if (! $user->can('quotes.edit') || ! in_array($quote->status, ['approved', 'sent'])) {
             return false;
         }
 

@@ -53,6 +53,10 @@
                                         'awarded' => 'Awarded',
                                         'awaiting_project' => 'Awaiting Project',
                                     ];
+                                // project engineers choose between draft and awarded; another status is listed only while it is open
+                                if (auth()->user()->isEngineer()) {
+                                    $tabOptions = array_intersect_key($tabOptions, array_flip(['all', 'draft', 'awarded', $tab]));
+                                }
                             @endphp
                             @foreach($tabOptions as $tKey => $tLabel)
                                 <option value="{{ $tKey }}" {{ $tab === $tKey ? 'selected' : '' }}>{{ $tLabel }} ({{ $tabCounts[$tKey] ?? 0 }})</option>
@@ -183,6 +187,16 @@
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                                     </a>
                                     @endif
+                                    @if(auth()->user()->isEngineer())
+                                    @if($q->status === 'draft')
+                                    <a class="act builder" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Open in builder" aria-label="Open {{ $quoteDisplay }} in builder">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
+                                    </a>
+                                    @endif
+                                    <a class="act download" href="{{ route('quotations.pdf', $q) }}" title="Download PDF" aria-label="Download PDF of {{ $quoteDisplay }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+                                    </a>
+                                    @else
                                     <button type="button" class="act more" data-row-menu title="More" aria-label="More actions for {{ $quoteDisplay }}" aria-haspopup="menu" aria-expanded="false">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
                                     </button>
@@ -243,6 +257,7 @@
                                             @endif
                                         @endif
                                     </div>
+                                    @endif
                                 </span>
                             </td>
                         </tr>
@@ -321,7 +336,7 @@
         }
 
         // Ignore clicks on other action elements (View, More menu button, menu items, or forms)
-        if (e.target.closest('.act.view, [data-row-menu], .popover, .row-menu, form')) {
+        if (e.target.closest('.act.view, .act.builder, .act.download, [data-row-menu], .popover, .row-menu, form')) {
             return;
         }
 

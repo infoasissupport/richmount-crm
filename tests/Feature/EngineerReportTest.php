@@ -9,6 +9,9 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use Tests\TestCase;
 
 class EngineerReportTest extends TestCase
@@ -250,5 +253,77 @@ class EngineerReportTest extends TestCase
 
         $this->get(route('reports.index', ['type' => 'spend', 'project_search' => 'PRJ-SBP', 'project_paid_by' => 'card']))
             ->assertViewHas('spendProjects', fn ($rows) => $rows->pluck('project_number')->all() === ['PRJ-SBP-02']);
+    }
+
+    private function workbook(TestResponse $response): Spreadsheet
+    {
+        return IOFactory::load($response->baseResponse->getFile()->getPathname());
+    }
+
+    public function test_work_flow_excel_has_a_sheet_per_table_with_the_page_filters_and_only_own_records(): void
+    {
+        foreach (range(1, 12) as $index) {
+            $this->expense($this->engineer, sprintf('EXP-XL-%02d', $index), 'rejected');
+        }
+        $this->expense($this->engineer, 'EXP-SKIP-ME', 'rejected');
+        $this->expense($this->otherEngineer, 'EXP-XL-OTHER', 'rejected');
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-XL-MINE', 321);
+
+        $workbook = $this->workbook($this->actingAs($this->engineer)
+            ->get(route('reports.export', ['type' => 'work', 'rejected_search' => 'EXP-XL']))
+            ->assertOk()
+            ->assertDownload('work_flow_'.now()->format('Y-m-d').'.xlsx'));
+
+        $this->assertSame(['Leads Pending to Quote', 'Transfers Pending', 'Rejected Expenses'], $workbook->getSheetNames());
+        $rejected = array_column(array_slice($workbook->getSheetByName('Rejected Expenses')->toArray(), 1), 1);
+        $this->assertCount(12, $rejected); // more than one 10-row page
+        $this->assertNotContains('EXP-SKIP-ME', $rejected);
+        $this->assertNotContains('EXP-XL-OTHER', $rejected);
+        $this->assertContains('TRF-XL-MINE', array_column($workbook->getSheetByName('Transfers Pending')->toArray(), 1));
+    }
+
+    public function test_petty_cash_and_spend_excel_have_only_the_engineers_own_money(): void
+    {
+        $this->expense($this->engineer, 'EXP-OWN-CASH', 'approved', 'cash', null, 250);
+        $this->expense($this->engineer, 'EXP-OWN-CARD', 'pending', 'card', null, 300);
+        $this->expense($this->otherEngineer, 'EXP-NOT-OWN', 'approved', 'cash', null, 444);
+        $this->actingAs($this->engineer);
+
+        $cash = array_column($this->workbook($this->get(route('reports.export', ['type' => 'cashbook']))->assertOk())->getActiveSheet()->toArray(), 2);
+        $this->assertContains('EXP-OWN-CASH', $cash);
+        $this->assertNotContains('EXP-NOT-OWN', $cash);
+
+        $spend = $this->workbook($this->get(route('reports.export', ['type' => 'spend', 'bill_status' => 'pending']))->assertOk());
+        $this->assertSame(['Spend by Project', 'Recorded Bills'], $spend->getSheetNames());
+        $bills = array_column($spend->getSheetByName('Recorded Bills')->toArray(), 1);
+        $this->assertContains('EXP-OWN-CARD', $bills);
+        $this->assertNotContains('EXP-OWN-CASH', $bills);
+        $this->assertNotContains('EXP-NOT-OWN', $bills);
+    }
+
+    public function test_every_tab_downloads_as_pdf_and_uses_the_new_names(): void
+    {
+        $this->actingAs($this->engineer);
+
+        foreach (['work', 'cashbook', 'spend'] as $type) {
+            $response = $this->get(route('reports.pdf', ['type' => $type]))
+                ->assertOk()
+                ->assertHeader('Content-Type', 'application/pdf');
+            $this->assertStringStartsWith('%PDF', $response->getContent());
+
+            $this->get(route('reports.index', ['type' => $type]))->assertOk()
+                ->assertSeeInOrder(['Work Flow', 'My Petty Cash', 'Spend by Project'])
+                ->assertDontSee('Cash Book')
+                ->assertDontSee('My Work');
+        }
+    }
+
+    public function test_page_export_links_keep_the_filters(): void
+    {
+        $query = ['bill_status' => 'pending', 'type' => 'spend'];
+
+        $this->actingAs($this->engineer)->get(route('reports.index', $query))->assertOk()
+            ->assertSee(route('reports.export', $query))
+            ->assertSee(route('reports.pdf', $query));
     }
 }

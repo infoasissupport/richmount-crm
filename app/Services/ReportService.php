@@ -12,6 +12,7 @@ use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class ReportService
@@ -27,14 +28,38 @@ class ReportService
     public const ESTIMATION_LEAD_VIEWS = ['all', 'open', 'sent', 'awarded', 'pending'];
 
     /**
-     * Leads the estimation user can see, within the report's date range and search.
+     * Figure names on the estimation report, keyed by the ?view= value.
+     */
+    public const ESTIMATION_LEAD_VIEW_LABELS = [
+        'all' => 'Number of Leads',
+        'open' => 'Not Assigned / Not Quoted',
+        'sent' => 'Quotes Sent',
+        'awarded' => 'Quotes Awarded',
+        'pending' => 'Quotes Pending to Send',
+    ];
+
+    /**
+     * Search box name for screen readers on the estimation report, keyed by the ?view= value.
+     */
+    public const ESTIMATION_LEAD_SEARCH_LABELS = [
+        'all' => 'Search leads',
+        'open' => 'Search not assigned / not quoted',
+        'sent' => 'Search quotes sent',
+        'awarded' => 'Search quotes awarded',
+        'pending' => 'Search quotes pending to send',
+    ];
+
+    /**
+     * Leads the estimation user can see, within the report's date range and search (lead fields or current quote number).
      *
      * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
      */
     public function estimationLeadsQuery(User $user, array $filters = []): Builder
     {
         return Lead::accessibleBy($user)
-            ->search($filters['search'] ?? null)
+            ->when(trim((string) ($filters['search'] ?? '')), fn (Builder $q, string $term) => $q->where(fn (Builder $match) => $match
+                ->search($term)
+                ->orWhereHas('latestQuotation', fn (Builder $quote) => $quote->where('quote_number', 'like', '%'.addcslashes($term, '%_\\').'%'))))
             ->when($filters['date_from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('lead_date', '>=', $from))
             ->when($filters['date_to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('lead_date', '<=', $to));
     }
@@ -68,6 +93,285 @@ class ReportService
         }
 
         return $counts;
+    }
+
+    /**
+     * Every row of the estimation Leads & Quotations report, for the Excel and PDF exports.
+     *
+     * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function estimationLeadReport(User $user, array $filters, string $view): array
+    {
+        $rows = $this->applyEstimationLeadView($this->estimationLeadsQuery($user, $filters), $view)
+            ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
+            ->orderByDesc('lead_date')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (Lead $lead, int $index) => [
+                $index + 1,
+                $lead->lead_number,
+                $lead->lead_date,
+                $lead->customer_name ?: $lead->company_name,
+                $lead->subject,
+                $lead->departmentLabel(),
+                $lead->assignedEngineer?->name ?? 'Not Assigned',
+                $lead->createdBy?->name,
+                $lead->latestQuotation?->quote_number,
+                $lead->latestQuotation?->statusLabel() ?? 'Not Quoted',
+                $lead->latestQuotation ? (float) $lead->latestQuotation->grand_total : null,
+            ])
+            ->all();
+
+        $summary = [];
+        foreach ($this->estimationLeadCounts($user, $filters) as $key => $count) {
+            $summary[self::ESTIMATION_LEAD_VIEW_LABELS[$key]] = number_format($count);
+        }
+
+        $title = $view === 'all' ? 'Leads and Quotations' : str_replace('/', '-', self::ESTIMATION_LEAD_VIEW_LABELS[$view]);
+
+        return [
+            'title' => $title,
+            'filters' => array_values(array_filter([
+                ($filters['date_from'] ?? null) ? "From: {$filters['date_from']}" : null,
+                ($filters['date_to'] ?? null) ? "To: {$filters['date_to']}" : null,
+                ($filters['search'] ?? null) ? "Search: {$filters['search']}" : null,
+            ])),
+            'summary' => $summary,
+            'tables' => [
+                [
+                    'title' => $title,
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Lead No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Client Name', 'type' => 'text'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Department', 'type' => 'text'],
+                        ['label' => 'Assigned Engineer', 'type' => 'text'],
+                        ['label' => 'Estimation User', 'type' => 'text'],
+                        ['label' => 'Quotation', 'type' => 'code'],
+                        ['label' => 'Quote Status', 'type' => 'text'],
+                        ['label' => 'Quote Value (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => $rows,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Every row of the user's own petty cash ledger, newest first, for the Excel and PDF exports.
+     *
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function pettyCashReport(User $user): array
+    {
+        $ledger = $this->engineerCashLedger($user);
+
+        return [
+            'title' => 'My Petty Cash',
+            'filters' => [],
+            'summary' => [
+                'Cash Received' => 'AED '.number_format($ledger['total_credited'], 2),
+                'Cash Spent' => 'AED '.number_format($ledger['total_spent'], 2),
+                'Cash in Hand' => 'AED '.number_format($ledger['current_cash_balance'], 2),
+            ],
+            'tables' => [
+                [
+                    'title' => 'My Petty Cash',
+                    'columns' => [
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Entry', 'type' => 'text'],
+                        ['label' => 'Reference No', 'type' => 'code'],
+                        ['label' => 'From / Where Spent', 'type' => 'text'],
+                        ['label' => 'Notes', 'type' => 'text'],
+                        ['label' => 'In (AED)', 'type' => 'money'],
+                        ['label' => 'Out (AED)', 'type' => 'money'],
+                        ['label' => 'Balance (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => array_map(fn (array $entry): array => [
+                        Carbon::parse($entry['date']),
+                        $entry['type_label'],
+                        $entry['reference'],
+                        $entry['description'],
+                        // notes that only repeat the description are left out, as on the page
+                        trim((string) $entry['notes']) !== trim((string) $entry['description']) ? $entry['notes'] : null,
+                        $entry['in'] > 0 ? $entry['in'] : null,
+                        $entry['out'] > 0 ? $entry['out'] : null,
+                        $entry['balance'],
+                    ], array_reverse($ledger['history'])),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * The project engineer's Work Flow report for the Excel and PDF exports, one table per list on the page.
+     *
+     * @param  Collection<int, Lead>  $leads
+     * @param  Collection<int, Transfer>  $transfers
+     * @param  Collection<int, Expense>  $rejectedExpenses
+     * @param  list<string>  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function engineerWorkReport(User $engineer, Collection $leads, Collection $transfers, Collection $rejectedExpenses, array $filters): array
+    {
+        $counts = $this->engineerWorkCounts($engineer);
+
+        return [
+            'title' => 'Work Flow',
+            'filters' => $filters,
+            'summary' => [
+                'Leads Assigned' => number_format($counts['leads']),
+                'Quotes Prepared' => number_format($counts['quotes']),
+                'Pending to Quote' => number_format($counts['pending_quote']),
+                'Transfers Pending' => number_format($counts['transfers_pending']),
+                'Rejected Expenses' => number_format($counts['expenses_rejected']),
+            ],
+            'tables' => [
+                [
+                    'title' => 'Leads Pending to Quote',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Lead No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Client Name', 'type' => 'text'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Department', 'type' => 'text'],
+                        ['label' => 'Status', 'type' => 'text'],
+                    ],
+                    'rows' => $leads->values()->map(fn (Lead $lead, int $index) => [
+                        $index + 1,
+                        $lead->lead_number,
+                        $lead->lead_date,
+                        $lead->customer_name ?: $lead->company_name,
+                        $lead->subject,
+                        $lead->departmentLabel(),
+                        $lead->statusLabel(),
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Transfers Pending',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Transfer No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'From', 'type' => 'text'],
+                        ['label' => 'To', 'type' => 'text'],
+                        ['label' => 'Status', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => $transfers->values()->map(fn (Transfer $transfer, int $index) => [
+                        $index + 1,
+                        $transfer->transfer_number,
+                        $transfer->date,
+                        $transfer->fromUser?->name ?? 'Main Float / Company',
+                        $transfer->toUser?->name,
+                        $transfer->statusLabel(),
+                        (float) $transfer->amount,
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Rejected Expenses',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Expense No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Project No', 'type' => 'code'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Category', 'type' => 'text'],
+                        ['label' => 'Rejection Reason', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => $rejectedExpenses->values()->map(fn (Expense $expense, int $index) => [
+                        $index + 1,
+                        $expense->expense_number,
+                        $expense->date,
+                        $expense->project?->project_number,
+                        $expense->project?->name ?? 'General / Overhead',
+                        $expense->categoryLabel(),
+                        $expense->rejection_reason,
+                        (float) $expense->grand_total,
+                    ])->all(),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * The project engineer's Spend by Project report for the Excel and PDF exports: totals per project, then the bills.
+     *
+     * @param  array{cash: float, card: float, total: float, count: int}  $spend
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $projects
+     * @param  Collection<int, Expense>  $bills
+     * @param  list<string>  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function engineerSpendReport(array $spend, Collection $projects, Collection $bills, array $filters): array
+    {
+        return [
+            'title' => 'Spend by Project',
+            'filters' => $filters,
+            'summary' => [
+                'Total Spend Recorded' => 'AED '.number_format($spend['total'], 2),
+                'Cash Spend' => 'AED '.number_format($spend['cash'], 2),
+                'Card Spend' => 'AED '.number_format($spend['card'], 2),
+                'Bills Recorded' => number_format($spend['count']),
+            ],
+            'tables' => [
+                [
+                    'title' => 'Spend by Project',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Project No', 'type' => 'code'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Client', 'type' => 'text'],
+                        ['label' => 'Bills', 'type' => 'count'],
+                        ['label' => 'Cash (AED)', 'type' => 'money'],
+                        ['label' => 'Card (AED)', 'type' => 'money'],
+                        ['label' => 'Total (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => $projects->values()->map(fn (array $row, int $index) => [
+                        $index + 1,
+                        $row['project_number'],
+                        $row['name'],
+                        $row['client'],
+                        $row['count'],
+                        $row['cash'],
+                        $row['card'],
+                        $row['total'],
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Recorded Bills',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Expense No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Project No', 'type' => 'code'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Category', 'type' => 'text'],
+                        ['label' => 'Vendor', 'type' => 'text'],
+                        ['label' => 'Paid By', 'type' => 'text'],
+                        ['label' => 'Status', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => $bills->values()->map(fn (Expense $expense, int $index) => [
+                        $index + 1,
+                        $expense->expense_number,
+                        $expense->date,
+                        $expense->project?->project_number,
+                        $expense->project?->name ?? 'General / Overhead',
+                        $expense->categoryLabel(),
+                        $expense->vendor_name,
+                        $expense->type === 'card' ? 'Card' : 'Cash',
+                        ucfirst($expense->status),
+                        (float) $expense->grand_total,
+                    ])->all(),
+                ],
+            ],
+        ];
     }
 
     /**

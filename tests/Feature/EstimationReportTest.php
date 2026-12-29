@@ -9,6 +9,9 @@ use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Tests\TestCase;
 
 class EstimationReportTest extends TestCase
@@ -94,6 +97,22 @@ class EstimationReportTest extends TestCase
                 && $counts['open'] >= 1 && $counts['sent'] >= 1 && $counts['awarded'] >= 1 && $counts['pending'] >= 1);
     }
 
+    public function test_search_box_names_the_table_columns_and_finds_a_lead_by_its_quote_number(): void
+    {
+        $quote = $this->quote($this->makeLead('Zeta Wanted Co'), 'sent');
+        $this->quote($this->makeLead('Zeta Other Co'), 'sent');
+        $this->actingAs($this->estimator);
+
+        foreach (['all' => 'lead no', 'open' => 'lead no', 'sent' => 'quote no', 'awarded' => 'quote no', 'pending' => 'quote no'] as $view => $number) {
+            $this->get(route('reports.index', ['view' => $view]))->assertOk()
+                ->assertSee('placeholder="Search by '.$number.', client, project..."', false);
+        }
+
+        $this->get(route('reports.index', ['view' => 'sent', 'search' => $quote->quote_number]))->assertOk()
+            ->assertSee('Zeta Wanted Co')
+            ->assertDontSee('Zeta Other Co');
+    }
+
     public function test_estimation_report_shows_no_project_financials_or_vat(): void
     {
         $this->actingAs($this->estimator);
@@ -151,6 +170,97 @@ class EstimationReportTest extends TestCase
             ->assertSee("Cash transferred from {$superAdmin->name}")
             ->assertDontSee('TRF-EST-OTHER')
             ->assertDontSee($engineer->email);
+    }
+
+    private function sheet(TestResponse $response): Worksheet
+    {
+        return IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet();
+    }
+
+    public function test_leads_excel_has_every_matching_row_and_respects_the_open_figure_and_search(): void
+    {
+        for ($i = 1; $i <= 17; $i++) {
+            $this->quote($this->makeLead("Zeta Sent {$i}"), 'sent');
+        }
+        $this->makeLead('Zeta Not Quoted');
+        $this->quote($this->makeLead('Other Sent'), 'sent');
+
+        $response = $this->actingAs($this->estimator)
+            ->get(route('reports.export', ['type' => 'leads', 'view' => 'sent', 'search' => 'Zeta']))
+            ->assertOk()
+            ->assertDownload('quotes_sent_'.now()->format('Y-m-d').'.xlsx');
+
+        $sheet = $this->sheet($response);
+        $clients = array_column(array_slice($sheet->toArray(), 1), 3);
+        $this->assertCount(17, $clients); // more than one 15-row page
+        $this->assertNotContains('Zeta Not Quoted', $clients);
+        $this->assertNotContains('Other Sent', $clients);
+        $this->assertSame('Quote Value (AED)', $sheet->getCell('K1')->getValue());
+        $this->assertEquals(1050, $sheet->getCell('K2')->getValue());
+        $this->assertSame(now()->format('d M Y'), $sheet->getCell('C2')->getFormattedValue());
+    }
+
+    public function test_leads_excel_writes_formula_like_names_as_text(): void
+    {
+        $this->makeLead('=1+1');
+
+        $sheet = $this->sheet($this->actingAs($this->estimator)
+            ->get(route('reports.export', ['type' => 'leads', 'search' => '=1+1']))->assertOk());
+
+        $this->assertSame('=1+1', $sheet->getCell('D2')->getValue());
+        $this->assertSame('s', $sheet->getCell('D2')->getDataType());
+    }
+
+    public function test_petty_cash_excel_has_only_the_estimators_own_cash(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        foreach (['TRF-XL-OWN' => $this->estimator, 'TRF-XL-OTHER' => $engineer] as $number => $receiver) {
+            Transfer::create([
+                'transfer_number' => $number,
+                'from_user_id' => $superAdmin->id,
+                'to_user_id' => $receiver->id,
+                'branch_id' => $this->branch->id,
+                'amount' => 750,
+                'payment_method' => 'cash',
+                'date' => now()->toDateString(),
+                'status' => 'approved',
+            ]);
+        }
+
+        $sheet = $this->sheet($this->actingAs($this->estimator)
+            ->get(route('reports.export', ['type' => 'cash']))->assertOk());
+
+        $references = array_column($sheet->toArray(), 2);
+        $this->assertContains('TRF-XL-OWN', $references);
+        $this->assertNotContains('TRF-XL-OTHER', $references);
+        $this->assertEquals(750, $sheet->getCell('F'.(array_search('TRF-XL-OWN', $references, true) + 1))->getValue());
+    }
+
+    public function test_both_reports_download_as_pdf_and_the_page_links_keep_the_filters(): void
+    {
+        $this->quote($this->makeLead('Zeta Pdf Co'), 'sent');
+        $this->actingAs($this->estimator);
+
+        foreach (['leads', 'cash'] as $type) {
+            $response = $this->get(route('reports.pdf', ['type' => $type]))
+                ->assertOk()
+                ->assertHeader('Content-Type', 'application/pdf');
+            $this->assertStringStartsWith('%PDF', $response->getContent());
+        }
+
+        $query = ['search' => 'Zeta', 'type' => 'leads', 'view' => 'sent'];
+        $this->get(route('reports.index', $query))->assertOk()
+            ->assertSee(route('reports.export', $query))
+            ->assertSee(route('reports.pdf', $query));
+    }
+
+    public function test_project_engineers_cannot_export_the_estimation_reports(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->firstOrFail());
+
+        $this->get(route('reports.export', ['type' => 'leads']))->assertForbidden();
+        $this->get(route('reports.pdf', ['type' => 'cash']))->assertForbidden();
     }
 
     public function test_other_roles_still_get_the_financial_reports(): void

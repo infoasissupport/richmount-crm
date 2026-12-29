@@ -165,7 +165,7 @@
                     </div>
                     <div class="field">
                         <span class="label">Sender Balance</span>
-                        <div class="input" id="trvBalance" style="display: flex; align-items: center; background: #FAFAFB;"></div>
+                        <div class="input" id="trvBalance"></div>
                     </div>
                     <div class="field span-2" id="trvReasonRow" hidden>
                         <label class="label req" for="trvReason">Correction Reason</label>
@@ -224,7 +224,7 @@
                     </div>
                     <div class="field">
                         <span class="label">Difference</span>
-                        <div class="input" id="trjDiff" style="display: flex; align-items: center; background: #FAFAFB; font-weight: 700;"></div>
+                        <div class="input" id="trjDiff" style="font-weight: 700;"></div>
                     </div>
                     <div class="field span-2">
                         <label class="label req" for="trjReason">Adjustment Reason</label>

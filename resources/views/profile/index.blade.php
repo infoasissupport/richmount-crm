@@ -23,10 +23,28 @@
             {{-- Profile summary --}}
             <section class="card pf-hero" id="profileCard">
                 <div class="pf-id">
-                    <span class="tb-avatar xl pf-avatar" data-role="{{ $user->role_name }}">{{ $user->initials }}</span>
+                    <span class="tb-avatar xl pf-avatar" data-role="{{ $user->role_name }}">@include('partials.avatar-face', ['faceUser' => $user])</span>
                     <div class="pf-who">
                         <h2>{{ $user->name }}</h2>
                         <p>{{ $user->email }}</p>
+                        <div class="pf-photo-actions">
+                            <form action="{{ route('profile.photo.update') }}" method="POST" enctype="multipart/form-data">
+                                @csrf
+                                @method('PUT')
+                                <label class="btn btn-primary btn-sm">
+                                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-upload"/></svg>
+                                    {{ $user->photo_path ? 'Change Photo' : 'Add Photo' }}
+                                    <input type="file" name="photo" id="profilePhoto" class="pf-photo-input" accept="image/jpeg,image/png,image/webp" data-plain>
+                                </label>
+                            </form>
+                            @if($user->photo_path)
+                                <form action="{{ route('profile.photo.destroy') }}" method="POST" data-confirm="Your profile picture will be removed and your initials shown instead." data-confirm-title="Remove photo?" data-confirm-ok="Remove" data-confirm-tone="danger">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button class="btn btn-ghost btn-sm" type="submit">Remove</button>
+                                </form>
+                            @endif
+                        </div>
                     </div>
                     <span class="role-chip pf-role">{{ $user->role_label }}</span>
                 </div>
@@ -120,7 +138,7 @@
             <div class="user-switch" id="userSwitch">
                 @foreach($demoUsers as $du)
                     <div class="us-item {{ auth()->id() === $du->id ? 'is-current' : '' }}">
-                        <span class="tb-avatar sm" data-role="{{ $du->role_name }}">{{ $du->initials }}</span>
+                        <span class="tb-avatar sm" data-role="{{ $du->role_name }}">@include('partials.avatar-face', ['faceUser' => $du])</span>
                         <div>
                             <strong>{{ $du->name }}</strong>
                             <small><span class="us-role">{{ $du->role_label }}</span><span class="us-email">{{ $du->email }}</span></small>
@@ -174,3 +192,39 @@
     </section>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Profile picture: cropped to a centred square and shrunk here, so large phone photos stay under the upload limit
+    document.getElementById('profilePhoto').addEventListener('change', function () {
+        var input = this;
+        var file = input.files[0];
+        if (!file) return;
+
+        var url = URL.createObjectURL(file);
+        var send = function () { URL.revokeObjectURL(url); input.form.submit(); };
+        var image = new Image();
+        // not readable as a picture: send it as it is and let the server explain
+        image.onerror = send;
+        image.onload = function () {
+            var side = Math.min(image.naturalWidth, image.naturalHeight);
+            var size = Math.min(side, 512);
+            var canvas = document.createElement('canvas');
+            canvas.width = canvas.height = size;
+            var context = canvas.getContext('2d');
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, size, size);
+            context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+            canvas.toBlob(function (blob) {
+                if (blob) {
+                    var picked = new DataTransfer();
+                    picked.items.add(new File([blob], 'profile.jpg', { type: 'image/jpeg' }));
+                    input.files = picked.files;
+                }
+                send();
+            }, 'image/jpeg', 0.88);
+        };
+        image.src = url;
+    });
+</script>
+@endpush

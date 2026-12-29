@@ -234,7 +234,8 @@
 
     {{-- Cash in Hand by Staff (full width) --}}
     <div>
-        {{-- Cash in Hand --}}
+        {{-- Cash in Hand (project engineers do not see the Zoho petty cash account) --}}
+        @php $showZohoAccount = ! auth()->user()->isEngineer(); @endphp
         <section class="card" id="cashTable">
             <header class="card-head recent-head">
                 <h2>{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand by Staff' : 'My Cash in Hand' }}</h2>
@@ -242,7 +243,7 @@
                         <form method="GET" action="{{ route('expenses.index') }}#cashTable" class="recent-filters">
                             <label class="search-input recent-search">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                                <input type="search" name="cash_search" placeholder="Search by staff or Zoho account..." aria-label="Search cash holders" value="{{ request('cash_search') }}" onchange="this.form.submit()">
+                                <input type="search" name="cash_search" placeholder="{{ $showZohoAccount ? 'Search by staff or Zoho account...' : 'Search by staff name...' }}" aria-label="Search cash holders" value="{{ request('cash_search') }}" onchange="this.form.submit()">
                             </label>
 
                             {{-- staff who only see their own row get the search, but no branch filter --}}
@@ -268,7 +269,7 @@
                             <th class="dt-no">Sl No</th>
                             <th>Staff</th>
                             <th>Branch</th>
-                            <th>Zoho Petty Cash</th>
+                            @if($showZohoAccount)<th>Zoho Petty Cash</th>@endif
                             <th class="num">Balance (AED)</th>
                             <th class="ta-c">Ledger</th>
                         </tr>
@@ -287,12 +288,14 @@
                                     </span>
                                 </td>
                                 <td class="c-branch"><span class="pill pill-gray">{{ $eng->branch?->short_name ?? '—' }}</span></td>
+                                @if($showZohoAccount)
                                 <td class="c-zoho" data-label="Zoho">
                                     <span class="pill pill-gray src-pill">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-book"/></svg>
                                         <small>{{ $eng->zoho_petty_cash_account_id ?: 'Default' }}</small>
                                     </span>
                                 </td>
+                                @endif
                                 <td @class(['num c-bal', 'is-neg' => $eng->cash_balance < 0])><b>{{ number_format($eng->cash_balance, 2) }}</b></td>
                                 <td class="ta-c cell-act c-act">
                                     <span class="row-actions">
@@ -304,7 +307,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="empty">
+                                <td colspan="{{ $showZohoAccount ? 6 : 5 }}" class="empty">
                                     {{ request('cash_search') || request('cash_branch') ? 'No staff match your search.' : 'No cash holders found.' }}
                                 </td>
                             </tr>

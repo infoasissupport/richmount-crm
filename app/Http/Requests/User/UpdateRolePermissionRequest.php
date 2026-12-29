@@ -8,7 +8,7 @@ use Illuminate\Validation\Rule;
 class UpdateRolePermissionRequest extends FormRequest
 {
     /**
-     * Roles whose permissions can be changed from the matrix. Super Admin always keeps every permission.
+     * Built-in editable roles kept for backwards compatibility; all non-super_admin roles are editable.
      *
      * @var list<string>
      */
@@ -25,7 +25,7 @@ class UpdateRolePermissionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'role' => ['required', 'string', Rule::in(self::EDITABLE_ROLES), Rule::exists('roles', 'name')->where('guard_name', 'web')],
+            'role' => ['required', 'string', Rule::notIn(['super_admin']), Rule::exists('roles', 'name')->where('guard_name', 'web')],
             'permission' => ['required', 'string', Rule::exists('permissions', 'name')->where('guard_name', 'web')],
             'granted' => ['required', 'boolean'],
         ];

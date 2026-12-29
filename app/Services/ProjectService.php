@@ -20,7 +20,8 @@ class ProjectService
     public function createProject(array $data, User $author): Project
     {
         $project = DB::transaction(function () use ($data, $author) {
-            $data['project_number'] = Project::nextProjectNumber();
+            $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
+            $data['project_number'] = Project::nextProjectNumber($branchId);
             $data['created_by_id'] = $author->id;
             $data['status'] = ! empty($data['client_po_number']) ? 'open' : 'popending';
 
@@ -60,7 +61,7 @@ class ProjectService
             $lead = $quotation->lead;
 
             $project = Project::create([
-                'project_number' => Project::nextProjectNumber(),
+                'project_number' => Project::nextProjectNumber($quotation->branch_id),
                 'name' => $lead ? $lead->subject : "Project for {$quotation->quote_number}",
                 'lead_id' => $lead?->id,
                 'quotation_id' => $quotation->id,

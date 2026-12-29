@@ -28,6 +28,8 @@ class QuotationPolicy
                 return $quote->prepared_by_id === $user->id
                     || ($quote->lead && $quote->lead->assigned_engineer_id === $user->id);
             }
+
+            return $user->canAccessBranch($quote->branch_id);
         }
         return false;
     }
@@ -54,7 +56,11 @@ class QuotationPolicy
         }
 
         // Engineer can only edit draft or rejected quotes prepared by them
-        return in_array($quote->status, ['draft', 'rejected']) && $quote->prepared_by_id === $user->id;
+        if ($user->isEngineer()) {
+            return in_array($quote->status, ['draft', 'rejected']) && $quote->prepared_by_id === $user->id;
+        }
+
+        return $user->canAccessBranch($quote->branch_id) && $quote->status !== 'awarded';
     }
 
     public function submit(User $user, Quotation $quote): bool
@@ -63,15 +69,11 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
-        }
-
         if ($user->isEngineer()) {
             return $quote->prepared_by_id === $user->id;
         }
 
-        return true;
+        return $user->canAccessBranch($quote->branch_id);
     }
 
     public function approve(User $user, Quotation $quote): bool
@@ -80,11 +82,7 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
-        }
-
-        return true;
+        return $user->canAccessBranch($quote->branch_id);
     }
 
     public function reject(User $user, Quotation $quote): bool
@@ -93,11 +91,7 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
-        }
-
-        return true;
+        return $user->canAccessBranch($quote->branch_id);
     }
 
     public function send(User $user, Quotation $quote): bool
@@ -106,11 +100,7 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
-        }
-
-        return true;
+        return $user->canAccessBranch($quote->branch_id);
     }
 
     public function award(User $user, Quotation $quote): bool
@@ -119,11 +109,7 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
-        }
-
-        return true;
+        return $user->canAccessBranch($quote->branch_id);
     }
 
     public function reopen(User $user, Quotation $quote): bool
@@ -132,10 +118,10 @@ class QuotationPolicy
             return false;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($quote->branch_id);
+        if ($user->isSuperAdmin()) {
+            return true;
         }
 
-        return $user->isSuperAdmin();
+        return ($user->isEstimation() || $user->isCustomRole()) && $user->canAccessBranch($quote->branch_id);
     }
 }

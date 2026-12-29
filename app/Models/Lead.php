@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\AuditService;
+use App\Support\DocumentNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -116,31 +117,21 @@ class Lead extends Model
                 ->whereNotIn('stage', ['sent', 'awarded']);
         }
 
+        if ($user->can('leads.view')) {
+            return $user->all_branches
+                ? $query
+                : $query->where('branch_id', $user->branch_id);
+        }
+
         return $query->whereRaw('1 = 0');
     }
 
     /**
-     * Generate the next sequential lead number.
+     * Generate the next sequential lead number (e.g. RMC-LD-1001-27).
      */
-    public static function nextLeadNumber(): string
+    public static function nextLeadNumber(?int $branchId = null): string
     {
-        $year = date('Y');
-        $prefix = "LD-{$year}-";
-
-        $latest = static::withTrashed()
-            ->where(function ($q) use ($year) {
-                $q->where('lead_number', 'like', "LD-{$year}-%")
-                    ->orWhere('lead_number', 'like', "RM-LD-{$year}-%");
-            })
-            ->orderByDesc('id')
-            ->first();
-
-        $seq = 1001;
-        if ($latest && preg_match('/-(\d+)$/', $latest->lead_number, $matches)) {
-            $seq = max(1001, ((int) $matches[1]) + 1);
-        }
-
-        return $prefix.$seq;
+        return DocumentNumber::next(static::class, 'lead_number', 'LD', $branchId);
     }
 
     public function branch(): BelongsTo

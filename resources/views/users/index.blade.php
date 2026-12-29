@@ -15,6 +15,12 @@
         <h1>Users &amp; Roles</h1>
     </div>
     <div class="page-actions">
+        @can('roles.edit')
+        <button class="btn btn-ghost" type="button" onclick="openCreateRoleModal()">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>
+            New User Type
+        </button>
+        @endcan
         @can('users.edit')
         <button class="btn btn-primary" type="button" onclick="openCreateUserModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
@@ -40,10 +46,9 @@
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
                         <select name="role" aria-label="Filter by role" onchange="this.form.submit()">
                             <option value="">All Roles</option>
-                            <option value="super_admin" {{ request('role') == 'super_admin' ? 'selected' : '' }}>Super Admin</option>
-                            <option value="estimation" {{ request('role') == 'estimation' ? 'selected' : '' }}>Estimation User</option>
-                            <option value="engineer" {{ request('role') == 'engineer' ? 'selected' : '' }}>Project Engineer</option>
-                            <option value="accountant" {{ request('role') == 'accountant' ? 'selected' : '' }}>Accountant</option>
+                            @foreach($roles as $r)
+                                <option value="{{ $r->name }}" {{ request('role') == $r->name ? 'selected' : '' }}>{{ \App\Models\User::labelForRole($r) }}</option>
+                            @endforeach
                         </select>
                     </span>
                 </form>
@@ -85,7 +90,7 @@
                                         'accountant' => 'purple',
                                         'estimation' => 'amber',
                                         'engineer' => 'blue',
-                                        default => 'gray'
+                                        default => 'green'
                                     };
                                 @endphp
                                 <span class="pill pill-{{ $tone }}"><i></i>{{ $u->role_label }}</span>
@@ -157,14 +162,14 @@
             'Administration' => ['users.view', 'users.edit', 'roles.view', 'roles.edit', 'branches.view', 'branches.edit', 'settings.view', 'settings.edit', 'audit.view'],
         ];
 
-        $roleList = [
-            'super_admin' => 'Super Admin',
-            'estimation' => 'Estimation User',
-            'engineer' => 'Project Engineer',
-            'accountant' => 'Accountant',
+        $roleShort = [
+            'super_admin' => 'Admin',
+            'estimation' => 'Estimation',
+            'engineer' => 'Engineer',
+            'accountant' => 'Accounts',
         ];
-        // short column headings used on phones
-        $roleShort = ['super_admin' => 'Admin', 'estimation' => 'Estimation', 'engineer' => 'Engineer', 'accountant' => 'Accounts'];
+        $roleList = $roles->mapWithKeys(fn ($r) => [$r->name => \App\Models\User::labelForRole($r)])->all();
+        $totalMatrixCols = 3 + count($roleList);
 
         // users with roles.edit tick/untick permissions here (saved at once); Super Admin's column stays read-only
         $canEditMatrix = auth()->user()->can('roles.edit');
@@ -191,6 +196,10 @@
                     </span>
                 </form>
             @if($canEditMatrix)
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="openCreateRoleModal()">
+                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>
+                        Add User Type
+                    </button>
                     <button type="button" class="btn btn-sm mx-edit" id="matrixEditBtn" aria-label="Edit permissions">
                         <span class="mx-edit-ic"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg></span>
                         <span class="mx-edit-label">Edit Permissions</span>
@@ -206,22 +215,61 @@
             @endif
             </div>
         </header>
+
+        {{-- User Types Strip --}}
+        <div class="ut-strip" id="userTypesBar">
+            <span class="ut-label">User Types</span>
+            <div class="ut-chips">
+                @foreach($roles as $r)
+                    @php
+                        $rLabel = \App\Models\User::labelForRole($r);
+                        $rCount = (int) ($roleUserCounts[$r->name] ?? 0);
+                        $isCustom = ! in_array($r->name, \App\Models\User::SYSTEM_ROLES, true);
+                        $rPayload = [
+                            'id' => $r->id,
+                            'name' => $r->name,
+                            'display_name' => $rLabel,
+                            'permissions' => $r->permissions->pluck('name')->values()->all(),
+                        ];
+                    @endphp
+                    <span class="ut-chip {{ $isCustom ? 'is-custom' : '' }}">
+                        <span class="ut-name">{{ $rLabel }}</span>
+                        <span class="ut-count" title="{{ $rCount }} {{ $rCount === 1 ? 'user' : 'users' }}">{{ $rCount }}</span>
+                        @if($canEditMatrix && $isCustom)
+                            <button type="button" class="ut-act" title="Edit {{ $rLabel }}" aria-label="Edit {{ $rLabel }}" onclick="openEditRoleModal({{ json_encode($rPayload) }})">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                            </button>
+                            @if($rCount === 0)
+                                <form method="POST" action="{{ route('roles.destroy', $r) }}" style="display:inline;" data-confirm="User type {{ $rLabel }} will be deleted." data-confirm-title="Delete user type?" data-confirm-ok="Delete" data-confirm-tone="danger">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="ut-act del" title="Delete {{ $rLabel }}" aria-label="Delete {{ $rLabel }}">
+                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                                    </button>
+                                </form>
+                            @endif
+                        @endif
+                    </span>
+                @endforeach
+            </div>
+        </div>
+
         <div class="table-wrap recent-wrap mx-scroll">
-            <table class="table matrix" id="permMatrix">
+            <table class="table matrix {{ $roles->count() > 4 ? 'has-custom-roles' : '' }}" id="permMatrix">
                 <thead>
                     <tr>
                         <th class="rl-no mx-no">Sl No</th>
                         <th>Permission</th>
                         <th class="mx-key">Key</th>
                         @foreach($roleList as $roleKey => $roleLabel)
-                            <th class="ta-c mx-role"><span class="role-full">{{ $roleLabel }}</span><span class="role-short">{{ $roleShort[$roleKey] }}</span></th>
+                            <th class="ta-c mx-role"><span class="role-full">{{ $roleLabel }}</span><span class="role-short">{{ $roleShort[$roleKey] ?? \Illuminate\Support\Str::limit($roleLabel, 14) }}</span></th>
                         @endforeach
                     </tr>
                 </thead>
                 <tbody>
                     @php $permRowNo = 0; @endphp
                     @foreach($groups as $groupTitle => $permKeys)
-                        <tr class="group" data-mx-group="{{ $groupTitle }}"><td colspan="7"><strong>{{ $groupTitle }}</strong></td></tr>
+                        <tr class="group" data-mx-group="{{ $groupTitle }}"><td colspan="{{ $totalMatrixCols }}"><strong>{{ $groupTitle }}</strong></td></tr>
                         @foreach($permKeys as $pKey)
                             @php $permLabel = ucwords(str_replace(['.', '_'], ' ', $pKey)); @endphp
                             <tr data-mx-row data-mx-group="{{ $groupTitle }}" data-mx-search="{{ strtolower($permLabel.' '.$pKey.' '.$groupTitle) }}">
@@ -234,7 +282,7 @@
                                         $has = $roleModel && $roleModel->hasPermissionTo($pKey);
                                     @endphp
                                     <td class="ta-c">
-                                        @if($canEditMatrix && in_array($roleKey, \App\Http\Requests\User\UpdateRolePermissionRequest::EDITABLE_ROLES, true))
+                                        @if($canEditMatrix && $roleKey !== 'super_admin')
                                             <label class="perm-toggle">
                                                 <input type="checkbox" data-perm-role="{{ $roleKey }}" data-perm-key="{{ $pKey }}" @checked($has) disabled
                                                        aria-label="{{ $roleLabel }}: {{ ucwords(str_replace(['.', '_'], ' ', $pKey)) }}">
@@ -250,7 +298,7 @@
                             </tr>
                         @endforeach
                     @endforeach
-                    <tr class="mx-empty" hidden><td colspan="7" class="empty">No permissions match your search.</td></tr>
+                    <tr class="mx-empty" hidden><td colspan="{{ $totalMatrixCols }}" class="empty">No permissions match your search.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -405,13 +453,16 @@
                     </label>
 
                     <label class="field">
-                        <span class="field-label req">Role</span>
+                        <span class="field-label req">Role / User Type</span>
                         <span class="select-wrap">
                             <select name="role_name" id="userRoleSelect" required onchange="syncRoleFields(this.value)">
-                                <option value="super_admin" id="superAdminRoleOption">Super Admin (All access)</option>
-                                <option value="estimation">Estimation User</option>
-                                <option value="engineer" selected>Project Engineer</option>
-                                <option value="accountant">Accountant</option>
+                                @foreach($roles as $r)
+                                    <option value="{{ $r->name }}"
+                                            @if($r->name === 'super_admin') id="superAdminRoleOption" @endif
+                                            @selected($r->name === 'engineer')>
+                                        {{ \App\Models\User::labelForRole($r) }}{{ $r->name === 'super_admin' ? ' (All access)' : '' }}
+                                    </option>
+                                @endforeach
                             </select>
                         </span>
                     </label>
@@ -473,8 +524,84 @@
     </div>
 </div>
 
+{{-- Create / Edit User Type Modal --}}
+@can('roles.edit')
+<div class="modal-wrap" id="roleModal" style="display: none;" onclick="if (event.target === this) closeRoleModal()">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="roleModalTitle">
+        <div class="modal-head">
+            <div>
+                <h3 id="roleModalTitle">New User Type</h3>
+                <p id="roleModalSub" style="margin: 2px 0 0; font-size: 12px; color: var(--muted);">Add a custom user type and choose what users with this type can access.</p>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeRoleModal()" aria-label="Close">
+                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <form id="roleForm" method="POST" action="{{ route('roles.store') }}">
+            @csrf
+            <input type="hidden" name="_method" id="roleFormMethod" value="POST">
+            <div class="modal-body" style="display: grid; gap: 16px;">
+                <div class="form-grid">
+                    <label class="field">
+                        <span class="field-label req">User Type Name</span>
+                        <input name="display_name" id="roleDisplayNameInput" required maxlength="80" placeholder="e.g. Site Supervisor, Operations Manager">
+                    </label>
+
+                    <label class="field" id="roleCopyFromWrap">
+                        <span class="field-label">Copy Permissions From (Optional)</span>
+                        <span class="select-wrap">
+                            <select name="copy_from" id="roleCopyFromSelect" onchange="applyRoleTemplatePermissions(this.value)">
+                                <option value="">Start empty (select manually below)</option>
+                                @foreach($roles as $r)
+                                    @if($r->name !== 'super_admin')
+                                        <option value="{{ $r->name }}">{{ \App\Models\User::labelForRole($r) }}</option>
+                                    @endif
+                                @endforeach
+                            </select>
+                        </span>
+                    </label>
+                </div>
+
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                        <span class="field-label" style="margin: 0;">Roles &amp; Permissions</span>
+                        <div style="display: flex; gap: 8px;">
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAllRoleModalPermissions(true)">Select All</button>
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAllRoleModalPermissions(false)">Clear All</button>
+                        </div>
+                    </div>
+                    <div class="role-perm-groups">
+                        @foreach($groups as $groupTitle => $permKeys)
+                            <div class="role-perm-card">
+                                <div class="role-perm-head">{{ $groupTitle }}</div>
+                                <div class="role-perm-items">
+                                    @foreach($permKeys as $pKey)
+                                        <label class="role-perm-item">
+                                            <input type="checkbox" name="permissions[]" value="{{ $pKey }}" class="role-modal-perm">
+                                            <span>{{ ucwords(str_replace(['.', '_'], ' ', $pKey)) }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" type="button" onclick="closeRoleModal()">Cancel</button>
+                <button class="btn btn-primary" type="submit" id="roleModalSubmitBtn">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                    Save User Type
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+@endcan
+
 <script>
     const hasSuperAdmin = @json($hasSuperAdmin ?? false);
+    const rolePermissionsMap = @json($rolePermissionsMap ?? []);
 
     function toggleSuperAdminOption(allow) {
         const opt = document.getElementById('superAdminRoleOption');
@@ -500,6 +627,7 @@
         document.getElementById('userZohoAccountInput').value = '';
         document.getElementById('userAllBranches').checked = false;
         document.getElementById('userIsActive').checked = true;
+        syncRoleFields('engineer');
 
         document.getElementById('userModal').style.display = 'grid';
     }
@@ -522,12 +650,67 @@
         document.getElementById('userZohoAccountInput').value = user.zoho_petty_cash_account_id || '';
         document.getElementById('userAllBranches').checked = !!user.all_branches;
         document.getElementById('userIsActive').checked = !!user.is_active;
+        syncRoleFields(user.role_name || 'engineer');
 
         document.getElementById('userModal').style.display = 'grid';
     }
 
     function closeUserModal() {
         document.getElementById('userModal').style.display = 'none';
+    }
+
+    function setRoleModalPermissions(permList) {
+        const set = new Set(Array.isArray(permList) ? permList : []);
+        document.querySelectorAll('.role-modal-perm').forEach(function (cb) {
+            cb.checked = set.has(cb.value);
+        });
+    }
+
+    function toggleAllRoleModalPermissions(checked) {
+        document.querySelectorAll('.role-modal-perm').forEach(function (cb) {
+            cb.checked = !!checked;
+        });
+    }
+
+    function applyRoleTemplatePermissions(roleName) {
+        if (!roleName) {
+            setRoleModalPermissions([]);
+            return;
+        }
+        setRoleModalPermissions(rolePermissionsMap[roleName] || []);
+    }
+
+    function openCreateRoleModal() {
+        const modal = document.getElementById('roleModal');
+        if (!modal) return;
+        document.getElementById('roleModalTitle').textContent = 'New User Type';
+        document.getElementById('roleModalSub').textContent = 'Add a custom user type and choose what users with this type can access.';
+        document.getElementById('roleForm').action = "{{ route('roles.store') }}";
+        document.getElementById('roleFormMethod').value = 'POST';
+        document.getElementById('roleDisplayNameInput').value = '';
+        document.getElementById('roleCopyFromWrap').style.display = '';
+        document.getElementById('roleCopyFromSelect').value = '';
+        setRoleModalPermissions(['dashboard.view']);
+        modal.style.display = 'grid';
+    }
+
+    function openEditRoleModal(role) {
+        const modal = document.getElementById('roleModal');
+        if (!modal) return;
+        document.getElementById('roleModalTitle').textContent = 'Edit User Type: ' + (role.display_name || role.name);
+        document.getElementById('roleModalSub').textContent = 'Update the user type name or permissions.';
+        document.getElementById('roleForm').action = "/roles/" + role.id;
+        document.getElementById('roleFormMethod').value = 'PUT';
+        document.getElementById('roleDisplayNameInput').value = role.display_name || '';
+        document.getElementById('roleCopyFromWrap').style.display = 'none';
+        document.getElementById('roleCopyFromSelect').value = '';
+        setRoleModalPermissions(role.permissions || []);
+        modal.style.display = 'grid';
+    }
+
+    function closeRoleModal() {
+        const modal = document.getElementById('roleModal');
+        if (modal) modal.style.display = 'none';
     }
 
     function syncRoleFields(role) {

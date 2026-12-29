@@ -263,6 +263,10 @@ class ZohoSyncTest extends TestCase
                 'code' => 0,
                 'expense' => ['expense_id' => 'zh_live_exp_505'],
             ], 201),
+            'https://www.zohoapis.com/books/v3/bills*' => Http::response([
+                'code' => 0,
+                'bill' => ['bill_id' => 'zh_live_bill_707'],
+            ], 201),
             'https://www.zohoapis.com/books/v3/invoices*' => Http::response([
                 'code' => 0,
                 'invoice' => ['invoice_id' => 'zh_live_inv_606'],
@@ -288,7 +292,7 @@ class ZohoSyncTest extends TestCase
         $this->assertEquals('zh_live_trf_404', $transfer->fresh()->zoho_transfer_id);
 
         $expense = Expense::where('status', 'approved')->firstOrFail();
-        $expense->update(['zoho_expense_id' => null, 'user_id' => $engineer->id, 'type' => 'cash']);
+        $expense->update(['zoho_expense_id' => null, 'user_id' => $engineer->id, 'type' => 'cash', 'category' => 'fuel']);
         $expLog = $zohoService->syncExpense($expense->fresh());
         $this->assertEquals('synced', $expLog->status);
         $this->assertEquals('zh_live_exp_505', $expense->fresh()->zoho_expense_id);
@@ -365,6 +369,154 @@ class ZohoSyncTest extends TestCase
             ->first();
         $this->assertNotNull($editLog);
         $this->assertEquals('synced', $editLog->status);
+    }
+
+    public function test_purchase_and_asset_purchase_sync_to_zoho_bills_instead_of_expenses(): void
+    {
+        config(['zoho.mock_driver' => false]);
+
+        ZohoConnection::create([
+            'client_id' => '1000.TESTCLIENT',
+            'client_secret' => 'test-secret',
+            'organization_id' => '99887766',
+            'organization_name' => 'Rich Mount Test',
+            'access_token' => 'live-access-token',
+            'refresh_token' => 'live-refresh-token',
+            'token_expires_at' => now()->addHour(),
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'is_connected' => true,
+        ]);
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $engineer->update(['zoho_petty_cash_account_id' => 'acc_petty_eng_9']);
+
+        Http::fake([
+            'https://www.zohoapis.com/books/v3/chartofaccounts*' => Http::response([
+                'code' => 0,
+                'chartofaccounts' => [
+                    ['account_id' => 'acc_petty_parent', 'account_name' => 'Petty Cash', 'account_type' => 'cash', 'is_active' => true],
+                    ['account_id' => 'acc_petty_eng_9', 'account_name' => "Petty Cash - {$engineer->name}", 'account_type' => 'cash', 'is_active' => true],
+                    ['account_id' => 'acc_exp_mat', 'account_name' => 'Cost of Goods Sold - Materials', 'account_type' => 'cost_of_goods_sold', 'is_active' => true],
+                    ['account_id' => 'acc_asset_eq', 'account_name' => 'Tools & Equipment Asset', 'account_type' => 'fixed_asset', 'is_active' => true],
+                    ['account_id' => 'acc_exp_fuel', 'account_name' => 'Automobile & Fuel Expense', 'account_type' => 'expense', 'is_active' => true],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/contacts*' => function (Request $request) {
+                if ($request->method() === 'GET') {
+                    return Http::response(['code' => 0, 'contacts' => []], 200);
+                }
+
+                return Http::response([
+                    'code' => 0,
+                    'contact' => ['contact_id' => 'zh_ven_901', 'contact_name' => $request['contact_name']],
+                ], 201);
+            },
+            'https://www.zohoapis.com/books/v3/settings/taxes*' => Http::response([
+                'code' => 0,
+                'taxes' => [['tax_id' => 'tax_vat_5', 'tax_name' => 'VAT 5%', 'tax_percentage' => 5]],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/bills*' => Http::response([
+                'code' => 0,
+                'bill' => ['bill_id' => 'zh_bill_999'],
+            ], 201),
+            'https://www.zohoapis.com/books/v3/expenses*' => Http::response([
+                'code' => 0,
+                'expense' => ['expense_id' => 'zh_exp_888'],
+            ], 201),
+        ]);
+
+        $zohoService = app(ZohoService::class);
+
+        $purchaseExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-1001-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'Danube Building Materials',
+            'bill_number' => 'INV-PUR-01',
+            'lpo_number' => 'LPO-44',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'subtotal' => 200.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 10.00,
+            'grand_total' => 210.00,
+            'description' => 'Cement bags',
+            'status' => 'approved',
+        ]);
+        $purchaseExpense->items()->create([
+            'description' => 'Portland Cement',
+            'quantity' => 10,
+            'rate' => 20,
+            'gross' => 200,
+            'vat_amount' => 10,
+            'amount' => 210,
+            'sort_order' => 0,
+        ]);
+
+        $assetExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-1002-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'Bosch Tools UAE',
+            'bill_number' => 'INV-AST-02',
+            'date' => now()->toDateString(),
+            'type' => 'card',
+            'category' => 'asset_purchase',
+            'subtotal' => 500.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 25.00,
+            'grand_total' => 525.00,
+            'description' => 'Hammer drill',
+            'status' => 'approved',
+        ]);
+
+        $fuelExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-1003-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'ENOC',
+            'bill_number' => 'RCPT-03',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'fuel',
+            'subtotal' => 100.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5.00,
+            'grand_total' => 105.00,
+            'description' => 'Diesel refill',
+            'status' => 'approved',
+        ]);
+
+        $purchaseLog = $zohoService->syncExpense($purchaseExpense);
+        $assetLog = $zohoService->syncExpense($assetExpense);
+        $fuelLog = $zohoService->syncExpense($fuelExpense);
+
+        $this->assertSame('create_bill', $purchaseLog->action);
+        $this->assertSame('zh_bill_999', $purchaseLog->zoho_id);
+        $this->assertSame('zh_bill_999', $purchaseExpense->fresh()->zoho_expense_id);
+
+        $this->assertSame('create_bill', $assetLog->action);
+        $this->assertSame('zh_bill_999', $assetLog->zoho_id);
+
+        $this->assertSame('record_expense', $fuelLog->action);
+        $this->assertSame('zh_exp_888', $fuelLog->zoho_id);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/bills')
+            && $r['bill_number'] === 'INV-PUR-01'
+            && ($r['line_items'][0]['account_id'] ?? null) === 'acc_exp_mat'
+            && (float) ($r['line_items'][0]['quantity'] ?? 0) === 10.0);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/bills')
+            && $r['bill_number'] === 'INV-AST-02'
+            && ($r['line_items'][0]['account_id'] ?? null) === 'acc_asset_eq');
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses')
+            && $r['reference_number'] === 'RCPT-03');
     }
 
     public function test_zoho_connect_uses_selected_regional_accounts_server_and_trims_client_id(): void

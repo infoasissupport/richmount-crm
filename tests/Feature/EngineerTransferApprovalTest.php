@@ -237,16 +237,19 @@ class EngineerTransferApprovalTest extends TestCase
         $this->assertEquals($before, $this->balances());
     }
 
-    public function test_final_approval_is_blocked_when_sender_lacks_cash(): void
+    public function test_receiver_can_approve_transfer_even_when_sender_has_zero_or_low_cash(): void
     {
-        $this->sender->update(['cash_balance' => 300]);
-        $transfer = $this->sendTransfer(600);
+        $this->sender->update(['cash_balance' => 0]);
+        $receiverBefore = (float) $this->receiver->fresh()->cash_balance;
+        $transfer = $this->sendTransfer(3000);
 
         $this->actingAs($this->receiver)->post(route('finance.transfers.approve', $transfer))
-            ->assertSessionHasErrors('amount');
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
-        $this->assertEquals('pending', $transfer->fresh()->status);
-        $this->assertEquals(300, (float) $this->sender->fresh()->cash_balance);
+        $this->assertEquals('approved', $transfer->fresh()->status);
+        $this->assertEquals(-3000.0, (float) $this->sender->fresh()->cash_balance);
+        $this->assertEquals($receiverBefore + 3000.0, (float) $this->receiver->fresh()->cash_balance);
     }
 
     public function test_receiver_rejection_keeps_both_balances(): void
@@ -416,16 +419,19 @@ class EngineerTransferApprovalTest extends TestCase
         $this->assertEquals([$senderBefore - 600, $receiverBefore + 600], $this->balances());
     }
 
-    public function test_accountant_approval_before_the_receiver_needs_sender_cash(): void
+    public function test_accountant_approval_before_the_receiver_works_when_sender_has_low_cash(): void
     {
         $transfer = $this->sendTransfer(600);
         $this->sender->update(['cash_balance' => 100]);
+        $receiverBefore = (float) $this->receiver->fresh()->cash_balance;
 
         $this->actingAs($this->accountant)->post(route('finance.transfers.approve', $transfer))
-            ->assertSessionHasErrors('amount');
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
-        $this->assertEquals('pending', $transfer->fresh()->status);
-        $this->assertEquals(100, (float) $this->sender->fresh()->cash_balance);
+        $this->assertEquals('approved', $transfer->fresh()->status);
+        $this->assertEquals(-500.0, (float) $this->sender->fresh()->cash_balance);
+        $this->assertEquals($receiverBefore + 600.0, (float) $this->receiver->fresh()->cash_balance);
     }
 
     public function test_accountant_can_reject_before_the_receiver_accepts(): void

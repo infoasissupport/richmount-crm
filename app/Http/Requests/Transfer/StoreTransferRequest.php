@@ -16,12 +16,13 @@ class StoreTransferRequest extends FormRequest
     public function rules(): array
     {
         $user = $this->user();
-        $isPersonalSender = $user && ($user->isEngineer() || $user->isEstimation());
+        $isPersonalSender = $user && ($user->isEngineer() || $user->isEstimation() || ($user->isCustomRole() && ! $user->can('transfers.approve')));
+        $pettyCashRoles = User::pettyCashRoleNames();
 
         return [
             'from_user_id' => [
                 'nullable',
-                Rule::exists('users', 'id')->whereIn('role_name', User::PETTY_CASH_ROLES),
+                Rule::exists('users', 'id')->whereIn('role_name', $pettyCashRoles),
                 'different:to_user_id',
                 // Engineers and estimation users may only send their own cash, never another user's.
                 Rule::when($isPersonalSender, [Rule::in([$user?->id])]),
@@ -30,7 +31,7 @@ class StoreTransferRequest extends FormRequest
             ],
             'to_user_id' => [
                 'required',
-                Rule::exists('users', 'id')->whereIn('role_name', User::PETTY_CASH_ROLES)->where('is_active', true),
+                Rule::exists('users', 'id')->whereIn('role_name', $pettyCashRoles)->where('is_active', true),
                 // Disbursing from Main Float / Company (no sender) cannot go to yourself (no maker-checker).
                 Rule::when(! $this->filled('from_user_id') && ($user?->isAccountant() || $user?->isSuperAdmin()), [
                     Rule::notIn([$user?->id]),

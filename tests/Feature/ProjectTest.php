@@ -437,8 +437,8 @@ class ProjectTest extends TestCase
 
     public function test_mobile_api_vehicle_without_ownership_is_saved_as_company_vehicle(): void
     {
-        $engineer = User::where('role_name', 'engineer')->firstOrFail();
-        $token = $engineer->createToken('flutter-test')->plainTextToken;
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $token = $accountant->createToken('flutter-test')->plainTextToken;
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/v1/vehicles', ['registration_number' => 'DXB M 22222'])
@@ -446,6 +446,11 @@ class ProjectTest extends TestCase
             ->assertJsonPath('vehicle.display_label', 'DXB M 22222 (Company Vehicle)');
 
         $this->assertDatabaseHas('vehicles', ['registration_number' => 'DXB M 22222', 'ownership' => 'company']);
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        \Laravel\Sanctum\Sanctum::actingAs($engineer);
+        $this->postJson('/api/v1/vehicles', ['registration_number' => 'DXB M 33333'])
+            ->assertForbidden();
     }
 
     public function test_projects_status_tabs_filtering(): void
@@ -1019,18 +1024,46 @@ class ProjectTest extends TestCase
         ])->assertForbidden();
     }
 
-    public function test_engineer_can_add_vehicle_from_expense_modal_and_submit_fuel_expense(): void
+    public function test_only_super_admin_and_accountant_can_add_vehicles_and_company_cards_from_expense_modal(): void
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
         $project = Project::where('engineer_id', $engineer->id)
             ->whereIn('status', ['open', 'inprogress', 'completed', 'invoicepending'])
             ->firstOrFail();
 
-        $this->actingAs($engineer);
+        // Engineer & Estimation do not see "+ Add New Vehicle..." or "+ Add New Card..." and cannot create them
+        foreach ([$engineer, $estimator] as $nonFinanceUser) {
+            $this->actingAs($nonFinanceUser)
+                ->get(route('expenses.index'))
+                ->assertOk()
+                ->assertDontSee('<option value="__add_new_vehicle__">', false)
+                ->assertDontSee('<option value="__add_new_card__">', false);
 
-        $this->get(route('projects.show', $project))
+            $this->postJson(route('vehicles.store'), [
+                'registration_number' => 'DXB X 99881',
+                'ownership' => 'non_company',
+            ])->assertForbidden();
+
+            $this->postJson(route('company-cards.store'), [
+                'card_name' => 'Unauthorized Card',
+            ])->assertForbidden();
+        }
+
+        // Accountant and Super Admin see both quick-add options and can add vehicles
+        $this->actingAs($superAdmin)
+            ->get(route('expenses.index'))
             ->assertOk()
-            ->assertSee('value="__add_new_vehicle__"', false);
+            ->assertSee('<option value="__add_new_vehicle__">', false)
+            ->assertSee('<option value="__add_new_card__">', false);
+
+        $this->actingAs($accountant);
+        $this->get(route('expenses.index'))
+            ->assertOk()
+            ->assertSee('<option value="__add_new_vehicle__">', false)
+            ->assertSee('<option value="__add_new_card__">', false);
 
         $vehicleResponse = $this->postJson(route('vehicles.store'), [
             'registration_number' => 'DXB E 99881',
@@ -1050,7 +1083,7 @@ class ProjectTest extends TestCase
                 'type' => 'cash',
                 'subtotal' => 120,
                 'date' => now()->toDateString(),
-                'description' => 'Petrol fill-up by engineer',
+                'description' => 'Petrol fill-up',
             ])
             ->assertRedirect(route('projects.show', $project));
 
@@ -1059,7 +1092,7 @@ class ProjectTest extends TestCase
             'project_id' => null,
             'vehicle_id' => $vehicleId,
             'category' => 'fuel',
-            'description' => 'Petrol fill-up by engineer',
+            'description' => 'Petrol fill-up',
         ]);
     }
 
@@ -1080,14 +1113,12 @@ class ProjectTest extends TestCase
         $this->assertDatabaseMissing('expenses', ['description' => 'Card expense without a card']);
     }
 
-    public function test_user_can_add_company_card_and_submit_card_expense(): void
+    public function test_accountant_can_add_company_card_and_submit_card_expense(): void
     {
-        $engineer = User::where('role_name', 'engineer')->firstOrFail();
-        $project = Project::where('engineer_id', $engineer->id)
-            ->whereIn('status', ['open', 'inprogress', 'completed', 'invoicepending'])
-            ->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $project = Project::whereIn('status', ['open', 'inprogress', 'completed', 'invoicepending'])->firstOrFail();
 
-        $this->actingAs($engineer);
+        $this->actingAs($accountant);
 
         $cardResponse = $this->postJson(route('company-cards.store'), [
             'card_name' => 'Emirates NBD Corporate',

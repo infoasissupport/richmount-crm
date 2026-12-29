@@ -26,24 +26,27 @@ class TransferService
     {
         $transfer = DB::transaction(function () use ($data, $author) {
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
-            // Engineers & estimation users send their own cash; Accounts and Admins default to Main Float / Company (null).
-            $fromUserId = $data['from_user_id'] ?? (($author->isEngineer() || $author->isEstimation()) ? $author->id : null);
+            $pettyCashRoles = User::pettyCashRoleNames();
+            // Engineers, estimation & custom petty-cash users send their own cash; Accounts and Admins default to Main Float / Company (null).
+            $fromUserId = $data['from_user_id'] ?? (($author->isEngineer() || $author->isEstimation() || ($author->isCustomRole() && $author->canHoldPettyCash())) ? $author->id : null);
             $isEngineerToEngineer = $fromUserId !== null
                 && (int) $fromUserId !== (int) $data['to_user_id']
-                && User::whereKey([$fromUserId, $data['to_user_id']])->whereIn('role_name', User::PETTY_CASH_ROLES)->count() === 2;
+                && User::whereKey([$fromUserId, $data['to_user_id']])->whereIn('role_name', $pettyCashRoles)->count() === 2;
             $isCashAllocation = $fromUserId === null
-                && User::whereKey($data['to_user_id'])->whereIn('role_name', User::PETTY_CASH_ROLES)->exists();
+                && User::whereKey($data['to_user_id'])->whereIn('role_name', $pettyCashRoles)->exists();
 
             // Engineer-to-engineer transfers wait for the receiving engineer, and cash allocations
             // wait for the engineer to confirm receipt, so neither is ever auto-approved.
             $status = $isAccountant && ! $isEngineerToEngineer && ! $isCashAllocation && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
 
+            $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
+
             $transfer = Transfer::create([
-                'transfer_number' => Transfer::nextTransferNumber(),
+                'transfer_number' => Transfer::nextTransferNumber($branchId),
                 'date' => $data['date'] ?? now()->toDateString(),
                 'from_user_id' => $fromUserId,
                 'to_user_id' => $data['to_user_id'],
-                'branch_id' => $data['branch_id'] ?? $author->branch_id,
+                'branch_id' => $branchId,
                 'created_by_id' => $author->id,
                 'amount' => $data['amount'],
                 'original_amount' => $data['amount'],
@@ -86,7 +89,8 @@ class TransferService
 
     /**
      * Approval of a pending transfer. When the receiving user (or Accounts/Admin) approves,
-     * it moves directly to approved: the sender must hold the cash, and both balances update.
+     * it moves directly to approved and updates both balances immediately without requiring
+     * the sender to already hold cash in hand.
      */
     public function approveTransfer(Transfer $transfer, User $approver, ?string $remarks = null): Transfer
     {
@@ -96,10 +100,6 @@ class TransferService
 
         $transfer = DB::transaction(function () use ($transfer, $approver, $remarks, $isPeerTransfer, $isCashAllocation, $isReceiverApproving) {
             $previousStatus = $this->lockAndEnsureStatus($transfer, ['pending']);
-
-            if ($isPeerTransfer) {
-                $this->ensureCashAvailable($transfer->fromUser, (float) $transfer->amount, 'approve this transfer');
-            }
 
             $transfer->update(array_merge([
                 'status' => 'approved',

@@ -1,5 +1,6 @@
 @php
     $companyCards = $companyCards ?? \App\Models\CompanyCard::active()->orderBy('card_name')->get();
+    $canManageVehiclesAndCards = auth()->user()?->isSuperAdmin() || auth()->user()?->isAccountant();
 @endphp
 
 <div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-card-store-url="{{ route('company-cards.store') }}" data-receipt-scan-url="{{ route('expenses.scan') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
@@ -77,11 +78,11 @@
                             @foreach($vehicles as $vehicle)
                                 <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
                             @endforeach
-                            @if(auth()->user()->can('expenses.create') || auth()->user()->can('expenses.approve'))
+                            @if($canManageVehiclesAndCards)
                                 <option value="__add_new_vehicle__">+ Add New Vehicle...</option>
                             @endif
                         </select>
-                        @if(auth()->user()->can('expenses.create') || auth()->user()->can('expenses.approve'))
+                        @if($canManageVehiclesAndCards)
                             <div class="vehicle-quick-add" id="expNewVehicleField" hidden>
                                 <label class="label" for="expNewVehicleRegistration">New Vehicle Number</label>
                                 <div class="field-inline">
@@ -123,11 +124,11 @@
                             @foreach($companyCards as $card)
                                 <option value="{{ $card->id }}">{{ $card->displayLabel() }}</option>
                             @endforeach
-                            @if(auth()->user()->can('expenses.create') || auth()->user()->can('expenses.approve'))
+                            @if($canManageVehiclesAndCards)
                                 <option value="__add_new_card__">+ Add New Card...</option>
                             @endif
                         </select>
-                        @if(auth()->user()->can('expenses.create') || auth()->user()->can('expenses.approve'))
+                        @if($canManageVehiclesAndCards)
                             <div class="vehicle-quick-add" id="expNewCardField" hidden>
                                 <label class="label" for="expNewCardName">New Company Card</label>
                                 <div class="field-inline">

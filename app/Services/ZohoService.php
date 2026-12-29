@@ -583,26 +583,31 @@ class ZohoService
     }
 
     /**
-     * Resolve an Expense category account ID in Zoho Chart of Accounts.
+     * Resolve an Expense / Bill account ID in Zoho Chart of Accounts.
      */
-    protected function resolveExpenseAccountId(string $category): string
+    protected function resolveExpenseAccountId(string $category, bool $forBill = false): string
     {
         $accounts = $this->getChartOfAccounts();
-        $expenseAccounts = collect($accounts)->filter(function (array $a) {
+        $normalized = \App\Support\ExpenseCategory::LEGACY_KEYS[strtolower($category)] ?? strtolower($category);
+        $allowedTypes = ($forBill && $normalized === 'asset_purchase')
+            ? ['fixed_asset', 'other_current_asset', 'expense', 'cost_of_goods_sold', 'other_expense']
+            : ['expense', 'cost_of_goods_sold', 'other_expense'];
+
+        $expenseAccounts = collect($accounts)->filter(function (array $a) use ($allowedTypes) {
             $type = strtolower((string) ($a['account_type'] ?? ''));
 
-            return in_array($type, ['expense', 'cost_of_goods_sold', 'other_expense'], true)
+            return in_array($type, $allowedTypes, true)
                 && (($a['is_active'] ?? true) === true);
         });
 
-        $keywords = match (strtolower($category)) {
+        $keywords = match ($normalized) {
             'fuel' => ['fuel', 'petrol', 'automobile', 'vehicle', 'diesel', 'travel'],
-            'purchase', 'materials' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
-            'asset_purchase', 'tools' => ['asset', 'tool', 'equipment', 'machinery', 'vehicle', 'repair', 'maintenance'],
+            'purchase' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
+            'asset_purchase' => ['asset', 'tool', 'equipment', 'machinery', 'vehicle', 'repair', 'maintenance'],
             'meals' => ['food', 'refreshment', 'meal', 'entertainment', 'staff welfare'],
             'transport' => ['transport', 'travel', 'freight', 'delivery'],
             'parking' => ['parking', 'transport', 'travel'],
-            'wages', 'labor' => ['wage', 'labor', 'labour', 'subcontract', 'contract'],
+            'wages' => ['wage', 'labor', 'labour', 'subcontract', 'contract'],
             'permits' => ['permit', 'license', 'government', 'fee', 'municipality'],
             default => ['other expense', 'general', 'miscellaneous', 'office'],
         };
@@ -1116,12 +1121,14 @@ class ZohoService
     }
 
     /**
-     * Sync Approved Expense to Zoho Books (Petty Cash - Engineer or Company Card).
+     * Sync Approved Expense to Zoho Books:
+     * Purchase and Asset Purchase entries go to Bills; all other types go to Expenses.
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
-        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard']);
+        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'items']);
 
+        $isBill = $expense->isZohoBillCategory();
         $accountName = $expense->type === 'cash'
             ? "Petty Cash - {$expense->user->name}"
             : ($expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}");
@@ -1129,15 +1136,19 @@ class ZohoService
         // wages are paid to a party (labour supplier / worker): Accounts posts them to that party's ledger
         $vendorName = $expense->vendor_name ?: ($expense->wages_party ?: 'General Supplier');
         $categoryText = $expense->categoryLabel().($expense->wages_party ? " - {$expense->wages_party}" : '');
+        $description = trim("{$categoryText}: {$expense->description}", ': ');
+        $billNumber = mb_substr((string) ($expense->bill_number ?: $expense->expense_number), 0, 50);
 
         $payload = [
+            'target_module' => $isBill ? 'bills' : 'expenses',
             'account_name' => $accountName,
             'date' => $expense->date->toDateString(),
             'amount' => (float) $expense->grand_total,
             'tax_percentage' => ((float) $expense->vat_rate) > 0 ? 5 : 0,
             'vendor_name' => $vendorName,
-            'reference_number' => $expense->bill_number ?: $expense->expense_number,
-            'description' => trim("{$categoryText}: {$expense->description}", ': '),
+            'bill_number' => $isBill ? $billNumber : null,
+            'reference_number' => $expense->lpo_number ?: $expense->bill_number ?: $expense->expense_number,
+            'description' => $description,
             'customer_name' => $expense->project?->client_name,
         ];
 
@@ -1145,21 +1156,23 @@ class ZohoService
             entityType: 'expense',
             entityId: $expense->id,
             reference: $expense->expense_number,
-            action: 'record_expense',
-            payload: $payload,
-            callback: function () use ($expense, $payload, $vendorName) {
+            action: $isBill ? 'create_bill' : 'record_expense',
+            payload: array_filter($payload, fn ($v) => $v !== null),
+            callback: function () use ($expense, $payload, $vendorName, $categoryText, $description, $billNumber, $isBill) {
                 if ($this->isMock) {
-                    $zohoId = 'zh_exp_'.time().'_'.$expense->id;
+                    $zohoId = ($isBill ? 'zh_bill_' : 'zh_exp_').time().'_'.$expense->id;
                     $expense->update([
                         'zoho_expense_id' => $zohoId,
                         'zoho_status' => 'synced',
                     ]);
 
+                    if ($isBill) {
+                        return ['code' => 0, 'message' => 'Bill created in Zoho Books', 'bill' => ['bill_id' => $zohoId]];
+                    }
+
                     return ['code' => 0, 'message' => 'Expense recorded in Zoho Books ledger', 'expense' => ['expense_id' => $zohoId]];
                 }
 
-                $paidThroughId = $this->resolvePaidThroughAccountId($expense);
-                $expenseAccountId = $this->resolveExpenseAccountId($expense->category);
                 $vendorId = $this->ensureContact($vendorName, 'vendor');
                 $taxId = $this->resolveTaxId((float) $expense->vat_rate);
 
@@ -1174,6 +1187,62 @@ class ZohoService
                     $customerId = $this->ensureContact($expense->project->client_name, 'customer');
                 }
 
+                if ($isBill) {
+                    $billAccountId = $this->resolveExpenseAccountId($expense->category, true);
+                    $lineItems = $expense->items->map(function ($item) use ($billAccountId, $categoryText, $taxId, $customerId, $projectId) {
+                        return array_filter([
+                            'account_id' => $billAccountId,
+                            'name' => mb_substr(trim((string) $item->description) ?: $categoryText, 0, 100),
+                            'description' => $item->description,
+                            'rate' => (float) $item->rate,
+                            'quantity' => (float) $item->quantity,
+                            'tax_id' => $taxId,
+                            'customer_id' => $customerId,
+                            'project_id' => $projectId,
+                        ], fn ($v) => $v !== null);
+                    })->values()->all();
+
+                    if (empty($lineItems)) {
+                        $lineItems = [
+                            array_filter([
+                                'account_id' => $billAccountId,
+                                'name' => mb_substr(trim((string) ($expense->description ?: $categoryText)), 0, 100),
+                                'description' => $description ?: $expense->expense_number,
+                                'rate' => (float) ($expense->subtotal > 0 ? $expense->subtotal : $expense->grand_total),
+                                'quantity' => 1,
+                                'tax_id' => $taxId,
+                                'customer_id' => $customerId,
+                                'project_id' => $projectId,
+                            ], fn ($v) => $v !== null),
+                        ];
+                    }
+
+                    $billNotes = trim($description.($expense->lpo_number ? " | LPO: {$expense->lpo_number}" : ''), ' |:');
+
+                    $apiPayload = array_filter([
+                        'vendor_id' => $vendorId,
+                        'bill_number' => $billNumber,
+                        'reference_number' => $expense->lpo_number ?: $expense->expense_number,
+                        'date' => $payload['date'],
+                        'due_date' => $payload['date'],
+                        'is_inclusive_tax' => false,
+                        'line_items' => $lineItems,
+                        'notes' => $billNotes ?: $expense->expense_number,
+                    ], fn ($v) => $v !== null);
+
+                    $res = $this->zohoPost('bills', $apiPayload);
+                    $zohoId = (string) ($res['bill']['bill_id'] ?? '');
+                    $expense->update([
+                        'zoho_expense_id' => $zohoId,
+                        'zoho_status' => 'synced',
+                    ]);
+
+                    return $res;
+                }
+
+                $paidThroughId = $this->resolvePaidThroughAccountId($expense);
+                $expenseAccountId = $this->resolveExpenseAccountId($expense->category);
+
                 $apiPayload = array_filter([
                     'account_id' => $expenseAccountId,
                     'paid_through_account_id' => $paidThroughId,
@@ -1184,8 +1253,8 @@ class ZohoService
                     'vendor_id' => $vendorId,
                     'customer_id' => $customerId,
                     'project_id' => $projectId,
-                    'reference_number' => $payload['reference_number'],
-                    'description' => $payload['description'] ?: $expense->expense_number,
+                    'reference_number' => $expense->bill_number ?: $expense->expense_number,
+                    'description' => $description ?: $expense->expense_number,
                 ], fn ($v) => $v !== null);
 
                 $res = $this->zohoPost('expenses', $apiPayload);
@@ -1288,6 +1357,7 @@ class ZohoService
             $response = $callback();
             $zohoId = $response['project']['project_id']
                 ?? $response['invoice']['invoice_id']
+                ?? $response['bill']['bill_id']
                 ?? $response['expense']['expense_id']
                 ?? $response['banktransaction']['transaction_id']
                 ?? $response['chart_of_account']['account_id']
@@ -1432,13 +1502,14 @@ class ZohoService
             $count++;
         }
 
-        // 5. Sync Approved Expenses (Petty Cash & Company Card)
+        // 5. Sync Approved Expenses (Bills for Purchase/Asset Purchase, Expenses otherwise)
         $unsyncedExpenses = Expense::where('status', 'approved')
             ->where(function ($q) {
                 $q->whereNull('zoho_expense_id')
                     ->orWhere('zoho_expense_id', '');
                 if (! $this->isMock) {
-                    $q->orWhere('zoho_expense_id', 'like', 'zh_exp_%');
+                    $q->orWhere('zoho_expense_id', 'like', 'zh_exp_%')
+                        ->orWhere('zoho_expense_id', 'like', 'zh_bill_%');
                 }
             })
             ->get();

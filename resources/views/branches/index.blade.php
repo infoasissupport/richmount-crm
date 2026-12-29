@@ -235,17 +235,22 @@
                 <div class="form-grid">
                     <label class="field">
                         <span class="field-label req">Branch Name</span>
-                        <input name="name" id="branchNameInput" required maxlength="100" placeholder="e.g. Dubai Branch">
+                        <input name="name" id="branchNameInput" required maxlength="100" placeholder="e.g. Head Office">
                     </label>
 
                     <label class="field">
                         <span class="field-label req">Short Name</span>
-                        <input name="short_name" id="branchShortInput" required maxlength="50" placeholder="e.g. Dubai">
+                        <input name="short_name" id="branchShortInput" required maxlength="50" placeholder="e.g. Head Office">
                     </label>
 
                     <label class="field">
                         <span class="field-label req">Branch Code</span>
-                        <input name="code" id="branchCodeInput" required maxlength="20" placeholder="e.g. Branch 1">
+                        <input name="code" id="branchCodeInput" required maxlength="20" placeholder="e.g. RMC">
+                    </label>
+
+                    <label class="field">
+                        <span class="field-label">Document Number Prefix</span>
+                        <input name="number_prefix" id="branchNumberPrefixInput" maxlength="16" placeholder="e.g. RMC, RMW, RMA" style="text-transform: uppercase;">
                     </label>
 
                     <label class="field">
@@ -317,6 +322,7 @@
         document.getElementById('branchNameInput').value = '';
         document.getElementById('branchShortInput').value = '';
         document.getElementById('branchCodeInput').value = '';
+        document.getElementById('branchNumberPrefixInput').value = '';
         document.getElementById('branchCountryInput').value = 'UAE';
         document.getElementById('branchFormatSelect').value = 'format_1';
         document.getElementById('branchTrnInput').value = '';
@@ -336,6 +342,7 @@
         document.getElementById('branchNameInput').value = branch.name || '';
         document.getElementById('branchShortInput').value = branch.short_name || '';
         document.getElementById('branchCodeInput').value = branch.code || '';
+        document.getElementById('branchNumberPrefixInput').value = branch.number_prefix || branch.code || '';
         document.getElementById('branchCountryInput').value = branch.country || 'UAE';
         document.getElementById('branchFormatSelect').value = branch.quote_format || 'format_1';
         document.getElementById('branchTrnInput').value = branch.trn_number || '';

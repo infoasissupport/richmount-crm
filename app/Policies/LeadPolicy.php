@@ -35,6 +35,8 @@ class LeadPolicy
                     && $lead->status !== 'Closed'
                     && ! in_array($lead->stage, ['sent', 'awarded']);
             }
+
+            return $user->canAccessBranch($lead->branch_id);
         }
 
         return false;
@@ -63,12 +65,12 @@ class LeadPolicy
             return $user->canAccessBranch($lead->branch_id);
         }
 
-        return false;
+        return ! $lead->isClosed() && $user->canAccessBranch($lead->branch_id);
     }
 
     /**
-     * Close a lead that can't be taken on (with a reason): estimation users in the lead's branch, and super
-     * admins, while it is still open (not already closed, won or awarded).
+     * Close a lead that can't be taken on (with a reason): estimation users (or custom roles with leads.edit)
+     * in the lead's branch, and super admins, while it is still open (not already closed, won or awarded).
      */
     public function close(User $user, Lead $lead): bool
     {
@@ -83,7 +85,11 @@ class LeadPolicy
             return true;
         }
 
-        return $user->isEstimation() && $user->canAccessBranch($lead->branch_id);
+        if ($user->isEstimation()) {
+            return $user->canAccessBranch($lead->branch_id);
+        }
+
+        return $user->isCustomRole() && $user->can('leads.edit') && $user->canAccessBranch($lead->branch_id);
     }
 
     public function assign(User $user, Lead $lead): bool
@@ -96,11 +102,7 @@ class LeadPolicy
             return true;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($lead->branch_id);
-        }
-
-        return false;
+        return $user->canAccessBranch($lead->branch_id);
     }
 
     public function delete(User $user, Lead $lead): bool
@@ -113,11 +115,7 @@ class LeadPolicy
             return true;
         }
 
-        if ($user->isEstimation()) {
-            return $user->canAccessBranch($lead->branch_id);
-        }
-
-        return false;
+        return $user->canAccessBranch($lead->branch_id);
     }
 
     /**

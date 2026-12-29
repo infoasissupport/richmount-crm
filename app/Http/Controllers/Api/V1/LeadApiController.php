@@ -86,7 +86,7 @@ class LeadApiController extends Controller
     public function store(StoreLeadRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $validated['lead_number'] = Lead::nextLeadNumber();
+        $validated['lead_number'] = Lead::nextLeadNumber((int) $validated['branch_id']);
         $validated['lead_date'] = $validated['lead_date'] ?? now()->toDateString();
         $validated['created_by_id'] = $request->user()->id;
         $validated['stage'] = 'new';

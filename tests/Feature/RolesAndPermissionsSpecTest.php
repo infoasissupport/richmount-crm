@@ -36,10 +36,11 @@ class RolesAndPermissionsSpecTest extends TestCase
 
         $this->branch1 = Branch::first();
         $this->branch2 = Branch::skip(1)->first() ?? Branch::create([
-            'name' => 'Abu Dhabi Branch',
-            'code' => 'AUH',
+            'name' => 'Branch 1 (R & A)',
+            'short_name' => 'Branch 1 (R & A)',
+            'code' => 'RMW',
+            'number_prefix' => 'RMW',
             'country' => 'UAE',
-            'currency' => 'AED',
             'is_active' => true,
         ]);
 

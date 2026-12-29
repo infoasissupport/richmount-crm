@@ -492,7 +492,7 @@ class QuotationService
         ])
             ->filter()
             ->unique('id')
-            ->reject(fn (User $u) => $u->id === $approver->id);
+            ->reject(fn (User $u) => $u->id === $approver->id || $u->isEngineer());
 
         foreach ($recipients as $recipient) {
             $recipient->notify(new QuotationApprovedNotification($quotation, $approver));
@@ -655,7 +655,7 @@ class QuotationService
         ?int $engineerId = null,
         array $revisedScopeDocuments = []
     ): Quotation {
-        return DB::transaction(function () use ($quotation, $user, $reason, $engineerId, $revisedScopeDocuments) {
+        $target = DB::transaction(function () use ($quotation, $user, $reason, $engineerId, $revisedScopeDocuments) {
             if (! in_array($quotation->status, ['approved', 'sent'])) {
                 throw new \InvalidArgumentException('Only approved or sent quotations can be reopened for editing.');
             }
@@ -770,6 +770,21 @@ class QuotationService
 
             return $target;
         });
+
+        $target->loadMissing(['lead.assignedEngineer', 'preparedBy']);
+        $recipients = collect([
+            $target->lead?->assignedEngineer,
+            $target->preparedBy,
+        ])
+            ->filter()
+            ->unique('id')
+            ->filter(fn (User $u) => $u->isEngineer() && $u->id !== $user->id);
+
+        foreach ($recipients as $recipient) {
+            $recipient->notify(new QuotationRejectedNotification($target, $user, $reason));
+        }
+
+        return $target;
     }
 
     protected function quoteLabel(Quotation $quotation): string

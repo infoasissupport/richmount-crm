@@ -95,7 +95,11 @@ class LeadController extends Controller
         $leads = $query->paginate(15);
         $branches = Branch::active()->get();
         $engineers = User::where('role_name', 'engineer')->get();
-        $nextLeadNumber = Lead::nextLeadNumber($user->branch_id);
+        $sessionBranch = session('active_branch_id');
+        $defaultBranchId = is_numeric($sessionBranch) && $user->canAccessBranch((int) $sessionBranch)
+            ? (int) $sessionBranch
+            : $user->branch_id;
+        $nextLeadNumber = Lead::nextLeadNumber($defaultBranchId);
         $nextLeadNumbersByBranch = $branches->mapWithKeys(fn (Branch $b) => [$b->id => Lead::nextLeadNumber($b->id)]);
         $clientNames = Lead::accessibleBy($user)->distinct()->pluck('company_name')->filter()->values();
 

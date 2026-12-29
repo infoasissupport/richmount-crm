@@ -39,7 +39,7 @@ class StoreTransferRequest extends FormRequest
             ],
             'amount' => ['required', 'numeric', 'min:1'],
             'date' => ['nullable', 'date'],
-            'payment_method' => ['required', 'in:cash,cheque,bank_transfer'],
+            'payment_method' => ['required', 'in:cash,bank_transfer,card,cheque'],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

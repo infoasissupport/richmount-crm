@@ -1462,7 +1462,7 @@ body.fp-lock { overflow: hidden; }
 .zoho-status .btn { margin-left: auto; }
 .zs-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); flex: none; }
 /* Zoho sync log: messages get more room than the default two-line cell, and keep their own casing */
-#zohoLogTable .zoho-log-msg { display: block; max-width: 340px; color: var(--muted); text-transform: none; }
+#zohoLogTable .zoho-log-msg { display: block; max-width: 340px; white-space: normal; overflow-wrap: anywhere; color: var(--muted); text-transform: none; }
 /* KPI cards without icons: the number carries the card's colour (Finance, Zoho) */
 .kpi-grid.value-colored .kpi-value { color: var(--kpi-c); }
 /* only the trend badge is left on top: keep it in the top-right corner without a tall gap */
@@ -1482,6 +1482,7 @@ body.fp-lock { overflow: hidden; }
 @media (max-width: 768px) {
   .zoho-conn { flex-wrap: wrap; align-items: flex-start; }
   .zoho-conn .zc-org { width: 100%; }
+  .zoho-conn .zc-meta span { height: auto; min-height: 26px; flex-wrap: wrap; }
 }
 
 /* toggles */
@@ -1776,8 +1777,11 @@ body.compact .content { gap: 12px; }
   .table.cards td.dt-no { display: none; }
   /* with the serial column hidden, the next cell is the card's title line */
   .table.cards td.dt-no + td { padding-bottom: 8px; margin-bottom: 1px; border-bottom: 1px solid var(--line-soft); font-weight: 600; color: var(--text); }
-  .table.cards .cell-who { display: inline-flex; }
-  .table.cards .cell-text { display: inline-flex; text-align: right; }
+  /* long names wrap beside their label instead of running out of the card */
+  .table.cards .cell-who, .table.cards td > .cell-text { display: inline-flex; max-width: calc(100% - 90px); }
+  .table.cards .cell-text { text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .table.cards .cell-who .cell-text { max-width: none; }
+  .table.cards .cell-who .avatar { flex: none; }
   .table.cards td small { display: inline; margin-left: 4px; }
   .table.cards td[data-label=""]::before { content: none; }
   .table.cards td:first-child { padding-bottom: 8px; margin-bottom: 1px; border-bottom: 1px solid var(--line-soft); font-weight: 600; color: var(--text); }
@@ -1808,7 +1812,7 @@ body.compact .content { gap: 12px; }
   #recentTable .cell-text { max-width: none; }
   #recentTable .rl-no { display: none; }
   #recentTable td.rl-name { grid-area: name; font-size: 14.5px; }
-  #recentTable td.rl-name .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #recentTable td.rl-name .cell-text { white-space: normal; overflow-wrap: anywhere; }
   #recentTable td.rl-status { grid-area: status; justify-self: end; }
   #recentTable td.rl-company { grid-area: company; margin-top: -4px; padding-left: 42px; }
   #recentTable td.rl-company .cell-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; }
@@ -1820,7 +1824,7 @@ body.compact .content { gap: 12px; }
   #recentTable td.rl-eng { grid-area: eng; }
   #recentTable td.rl-eng .avatar.sm { width: 26px; height: 26px; font-size: 10.5px; }
   #recentTable td.rl-eng .cell-who { gap: 8px; }
-  #recentTable td.rl-eng .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  #recentTable td.rl-eng .cell-text { white-space: normal; overflow-wrap: anywhere; font-weight: 500; }
   #recentTable td.rl-eng .cell-text small { display: none; }
   #recentTable td.rl-src { grid-area: src; justify-self: end; }
   /* recorded by sits on the line under the name, where the company used to be */
@@ -2117,7 +2121,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
   #usersList .cell-text { max-width: none; }
   #usersList td.u-idx { display: none; }
   #usersList td.u-name { grid-area: name; font-size: 14.5px; }
-  #usersList td.u-name .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #usersList td.u-name .cell-text { white-space: normal; overflow-wrap: anywhere; }
   #usersList td.u-status { grid-area: status; justify-self: end; }
   #usersList td.u-role { grid-area: role; }
   #usersList td.u-branch { grid-area: branch; justify-self: end; }
@@ -2180,6 +2184,12 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
   #branchList td.b-country::before, #branchList td.b-eng::before, #branchList td.b-users::before { margin-bottom: 0; font-size: 9.5px; }
   /* footer row: format badge, TRN, actions — one thin line under a divider */
   #branchList td.b-format, #branchList td.b-trn, #branchList td.b-act { padding-top: 9px; align-self: center; }
+  /* phones: the format badge takes its own width so it stays clear of the TRN */
+  @media (max-width: 480px) {
+    #branchList td.b-format .pill { padding: 0 6px; font-size: 10px; letter-spacing: -.1px; }
+    #branchList td.b-format .pill i { display: none; }
+    #branchList td.b-trn code { font-size: 11px; }
+  }
   /* one unbroken divider across the whole card above the footer row */
   #branchList tr::after { content: ""; grid-row: 4; grid-column: 1 / -1; align-self: start; border-top: 1px solid var(--line-soft); }
   #branchList td.b-trn { padding-right: 44px; display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2198,7 +2208,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
     grid-template-areas: "name cash" "branch code" "email email" "phone phone" "zoho zoho";
   }
   #engList td.e-name { grid-area: name; font-size: 14.5px; }
-  #engList td.e-name .cell-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #engList td.e-name .cell-text { white-space: normal; overflow-wrap: anywhere; }
   #engList td.e-cash { grid-area: cash; justify-self: end; text-align: right; font-size: 14px; color: var(--green); }
   #engList td.e-cash::before, #engList td.e-zoho::before {
     content: attr(data-label); display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--muted);
@@ -2272,9 +2282,10 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
   /* phones: short role headings (Admin, Estimation, Engineer, Accounts) and tighter rows */
   .matrix .role-full { display: none; }
   .matrix .role-short { display: inline; }
-  .table.matrix th:nth-child(2) { width: 38%; }
+  .table.matrix th:nth-child(2) { width: 30%; }
   .table.matrix th, .table.matrix td { padding: 9px 6px; font-size: 12.5px; }
   .table.matrix td:nth-child(2), .table.matrix th:nth-child(2) { padding-left: 10px; }
+  .table.matrix th.mx-role { padding-left: 1px; padding-right: 1px; font-size: 9.5px; overflow-wrap: anywhere; }
   .table.matrix tr.group td { padding: 7px 10px; font-size: 10.5px; }
 }
 .matrix tr.group td { background: var(--line-soft); font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
@@ -3219,8 +3230,12 @@ textarea:focus, textarea:focus-visible,
 .bill-note { margin-top: 10px; font-size: 11px; color: var(--muted); }
 
 @media (max-width: 768px) {
-  .bill-head { flex-direction: column; align-items: stretch; }
-  .bill-head .bill-search { max-width: none; margin-left: 0; flex-basis: auto; }
+  .bill-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .bill-head::after { content: none; }
+  .bill-head .bill-search { max-width: none; margin-left: 0; flex-basis: auto; min-width: 0; }
+  .bill-head .bill-search .recent-search { flex: 1 1 0; }
+  .bill-head .select-wrap.mini select { min-width: 0; }
+  .bill-card > .bill-actions { max-width: 100%; flex-wrap: wrap; }
 }
 /* compact bill and transfer cards (desktop and phones): amount on one line, details two per row, files and action share the last row */
 .bill-card { flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 10px 12px; }
@@ -3289,6 +3304,11 @@ textarea:focus, textarea:focus-visible,
 }
 
 /* ---------- Expenses page (expenses/index) ---------- */
+/* long names wrap inside their own column / card line */
+:is(#transferList, #cashList, #projIncomeReport, #projExpenseReport) .cell-text { white-space: normal; overflow-wrap: break-word; }
+@media (min-width: 1200px) {
+  :is(#projIncomeReport, #projExpenseReport) td > .cell-text { min-width: 160px; max-width: 240px; }
+}
 #cashList td.c-bal b { color: var(--green); font-weight: 700; }
 #cashList td.c-bal.is-neg b { color: var(--red); }
 #cashList .c-zoho .src-pill small { font-size: 11.5px; color: inherit; }
@@ -3541,9 +3561,9 @@ textarea:focus, textarea:focus-visible,
   #pexList td.px-vendor .px-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pexList td.px-amt { grid-area: amt; justify-self: end; align-self: start; text-align: right; }
   #pexList td.px-amt b { font-size: 15px; font-weight: 800; }
-  #pexList td.px-who { grid-area: who; padding-top: 6px; border-top: 1px solid var(--line-soft); display: flex; align-items: baseline; gap: 6px; }
+  #pexList td.px-who { grid-area: who; padding: 6px 90px 0 0; overflow-wrap: anywhere; border-top: 1px solid var(--line-soft); display: flex; align-items: baseline; gap: 6px; }
   #pexList td.px-who .px-sub { display: none; }
-  #pexList td.px-date { grid-area: who; justify-self: end; padding-top: 6px; color: var(--muted); font-size: 11.5px; }
+  #pexList td.px-date { grid-area: who; justify-self: end; align-self: start; padding-top: 6px; color: var(--muted); font-size: 11.5px; }
   #pexList tr { grid-template-areas: "no status" "vendor amt" "who who" "cat type" "vehicle act"; }
   #pexList td.px-type { grid-area: type; justify-self: end; }
   #pexList td.px-cat { grid-area: cat; color: var(--text-2); }
@@ -3575,6 +3595,7 @@ textarea:focus, textarea:focus-visible,
   #pageHead.project-detail-head { gap: 10px; }
   #pageHead.project-detail-head .page-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   #pageHead.project-detail-head .page-actions > * { min-width: 0; width: 100%; order: 2; }
+  #pageHead.project-detail-head .page-actions > .btn, #pageHead.project-detail-head .page-actions > form { min-width: 0; }
   #pageHead.project-detail-head .page-actions > form { display: block; }
   #pageHead.project-detail-head .page-actions > .pill { order: 0; grid-column: 1 / -1; justify-self: start; width: auto; height: 24px; padding: 0 10px; font-size: 11.5px; }
 
@@ -3796,8 +3817,22 @@ textarea:focus, textarea:focus-visible,
 .input.is-locked, .textarea.is-locked { background: #F4F5F7; color: var(--text-2); cursor: not-allowed; }
 .input.is-locked:focus, .textarea.is-locked:focus { box-shadow: none; border-color: var(--line); }
 
+/* project report overview: long titles and client names wrap */
+.project-overview-table { white-space: normal; }
+.project-overview-table td { overflow-wrap: anywhere; }
+@media (max-width: 768px) { .project-overview-table th { width: 40% !important; } }
+
 /* Dashboard quotation tables (Awarded & Won): the "AED" prefix only shows on the cards below */
 #recentQuotesTable .rq-cur { display: none; }
+/* desktop: long client, project and engineer names wrap inside their column instead of running over the next one */
+@media (min-width: 1200px) {
+  #recentQuotesTable .cell-text { white-space: normal; max-width: 160px; overflow-wrap: break-word; }
+  #recentQuotesTable .rq-project .cell-text { max-width: 280px; }
+}
+@media (min-width: 1200px) and (max-width: 1599px) {
+  #recentQuotesTable .cell-text { max-width: 130px; }
+  #recentQuotesTable .rq-project .cell-text { max-width: 200px; }
+}
 /* tablet and phone: each quotation becomes a card, like Recent Leads:
    quote no | status, client | total, project, engineer | date */
 @media (max-width: 1199px) {
@@ -3815,7 +3850,7 @@ textarea:focus, textarea:focus-visible,
   #recentQuotesTable tr:hover td { background: transparent; }
   #recentQuotesTable td { display: block; padding: 0; border: 0; max-width: none; font-size: 12.5px; min-width: 0; }
   #recentQuotesTable td::before { content: none; }
-  #recentQuotesTable .cell-text { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #recentQuotesTable .cell-text { max-width: none; white-space: normal; overflow-wrap: anywhere; }
   #recentQuotesTable .rq-no { display: none; }
   #recentQuotesTable .rq-quote { grid-area: quote; font-size: 14px; }
   #recentQuotesTable .rq-status { grid-area: status; justify-self: end; }
@@ -3825,7 +3860,7 @@ textarea:focus, textarea:focus-visible,
   #recentQuotesTable .rq-project { grid-area: project; padding: 8px 10px; border-radius: 8px; background: #FAFAFB; }
   #recentQuotesTable .rq-project .cell-text { display: block; }
   /* engineer spans the card under one unbroken divider; the date sits over its right end */
-  #recentQuotesTable .rq-eng { grid-row: 4; grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+  #recentQuotesTable .rq-eng { grid-row: 4; grid-column: 1 / -1; padding: 10px 110px 0 0; border-top: 1px solid var(--line-soft); }
   #recentQuotesTable .rq-date { padding-top: 10px; }
   #recentQuotesTable .rq-eng .avatar.sm { width: 26px; height: 26px; font-size: 10.5px; }
   #recentQuotesTable .rq-eng .cell-who { gap: 8px; }

@@ -865,6 +865,30 @@ class QuotationTest extends TestCase
         $pages = collect($streams[1])->map(fn (string $stream) => @gzuncompress($stream))->filter();
         $this->assertTrue($pages->contains(fn (string $page) => str_contains($page, 'POINT OF CONTACT') && str_contains($page, 'Office No. 05')));
         $this->assertFalse($pages->contains(fn (string $page) => str_contains($page, 'Page Continues')));
+        // the band sits at the bottom of the page (PDF y runs up from the bottom edge), not right under the content
+        $this->assertSame(1, preg_match('#BT [\d.]+ ([\d.]+) Td[^\n]*Office No\. 05#', $pages->implode("\n"), $band));
+        $this->assertLessThan(30, (float) $band[1]);
+    }
+
+    public function test_pdf_long_item_description_starts_under_the_header_and_continues_on_the_next_pages(): void
+    {
+        $quote = Quotation::with(['lead', 'branch'])->firstOrFail();
+        $quote->quote_type = 'multiple';
+        $description = "FirstLine\n".str_repeat("Supply and installation of polycarbonate sheets\n", 120).'LastLine';
+        $quote->setRelation('lineItems', collect([
+            new QuotationLineItem(['type' => 'item', 'pricing' => 'priced', 'description' => $description, 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100]),
+            new QuotationLineItem(['type' => 'item', 'pricing' => 'priced', 'description' => 'ShortItem', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 100, 'total_amount' => 100]),
+        ]));
+
+        $pdf = app(PdfService::class)->quotationPdf($quote, 'tax')->output();
+
+        preg_match_all('#stream\r?\n(.*?)\r?\nendstream#s', $pdf, $streams);
+        $pages = collect($streams[1])->map(fn (string $stream) => @gzuncompress($stream))->filter();
+        $this->assertTrue($pages->contains(fn (string $page) => str_contains($page, 'CLIENT DETAILS') && str_contains($page, 'FirstLine')));
+        // the end of the description is printed too, followed by the next item
+        $this->assertTrue($pages->contains(fn (string $page) => str_contains($page, 'LastLine') && str_contains($page, 'ShortItem')));
+        // one footer for the whole quotation
+        $this->assertSame(1, substr_count($pages->implode(''), 'Office No. 05'));
     }
 
     public function test_pdf_pulls_a_small_spill_over_back_instead_of_printing_a_nearly_empty_page(): void

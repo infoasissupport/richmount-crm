@@ -227,6 +227,18 @@ class Quotation extends Model
     }
 
     /**
+     * Status wording shown on the estimation report and its exports.
+     */
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'pending' => 'Pending Approval',
+            'rejected' => 'Revision Req.',
+            default => ucfirst($this->status),
+        };
+    }
+
+    /**
      * Generate sequential quotation number (collision-safe even if drafts are sent out of order).
      */
     public static function nextQuoteNumber(): string

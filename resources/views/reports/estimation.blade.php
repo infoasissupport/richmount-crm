@@ -15,11 +15,15 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head rep-head-lined" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Reports</h1>
     </div>
+    {{-- exports every row of the open tab, with the same figure, search and dates --}}
+    @include('reports.partials.export-buttons', ['exportQuery' => $reportType === 'leads'
+        ? array_merge(array_filter($filters), ['type' => 'leads', 'view' => $leadView])
+        : ['type' => 'cash']])
     <nav class="rep-tabs" aria-label="Report type">
         @foreach(['leads' => 'Leads & Quotations', 'cash' => 'My Petty Cash'] as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
@@ -33,18 +37,15 @@
 
     @if($reportType === 'leads')
         @php
-            $figures = [
-                'all' => ['Number of Leads'],
-                'open' => ['Not Assigned / Not Quoted'],
-                'sent' => ['Quotes Sent'],
-                'awarded' => ['Quotes Awarded'],
-                'pending' => ['Quotes Pending to Send'],
-            ];
+            $figures = \App\Services\ReportService::ESTIMATION_LEAD_VIEW_LABELS;
+            $searchLabel = \App\Services\ReportService::ESTIMATION_LEAD_SEARCH_LABELS[$leadView];
+            // names the table columns the search looks in
+            $searchHint = in_array($leadView, ['sent', 'awarded', 'pending'], true) ? 'Search by quote no, client, project...' : 'Search by lead no, client, project...';
             $keepFilters = array_filter($filters);
         @endphp
 
         <section class="kpi-grid five value-colored rep-kpis est-kpis" aria-label="Lead and quotation figures">
-            @foreach($figures as $key => [$label])
+            @foreach($figures as $key => $label)
                 <a class="kpi {{ $leadView === $key ? 'is-active' : '' }}" href="{{ route('reports.index', array_merge($keepFilters, ['type' => 'leads', 'view' => $key])) }}" @if($leadView === $key) aria-current="true" @endif>
                     <span class="kpi-value">{{ number_format($counts[$key]) }}</span>
                     <span class="kpi-label">{{ $label }}</span>
@@ -54,13 +55,13 @@
 
         <section class="card fill">
             <header class="card-head recent-head">
-                <h2>{{ $figures[$leadView][0] === 'Number of Leads' ? 'Detailed Lead Report' : $figures[$leadView][0] }} ({{ $leads->total() }})</h2>
+                <h2>{{ $leadView === 'all' ? 'Detailed Lead Report' : $figures[$leadView] }} ({{ $leads->total() }})</h2>
                 <form class="recent-filters est-filters" method="GET" action="{{ route('reports.index') }}">
                     <input type="hidden" name="type" value="leads">
                     <input type="hidden" name="view" value="{{ $leadView }}">
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
-                        <input type="search" name="search" value="{{ $filters['search'] }}" placeholder="Search leads…" aria-label="Search leads">
+                        <input type="search" name="search" value="{{ $filters['search'] }}" placeholder="{{ $searchHint }}" aria-label="{{ $searchLabel }}">
                     </label>
                     @php
                         // preset ranges fill date_from / date_to; the one matching the current dates shows as selected
@@ -130,10 +131,7 @@
                                     'draft' => 'amber', 'pending' => 'purple', 'approved' => 'blue', 'rejected' => 'red',
                                     'sent' => 'pink', 'awarded' => 'primary', default => 'gray',
                                 };
-                                $quoteLabel = match ($quote?->status) {
-                                    'pending' => 'Pending Approval', 'rejected' => 'Revision Req.', null => 'Not Quoted',
-                                    default => ucfirst($quote->status),
-                                };
+                                $quoteLabel = $quote?->statusLabel() ?? 'Not Quoted';
                             @endphp
                             <tr>
                                 <td class="rl-no">{{ $leads->firstItem() + $loop->index }}</td>

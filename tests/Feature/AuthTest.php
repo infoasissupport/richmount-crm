@@ -21,7 +21,7 @@ class AuthTest extends TestCase
         $response = $this->get('/login');
         $response->assertStatus(200);
         $response->assertSee('Sign in');
-        $response->assertSee('RICH MOUNT');
+        $response->assertSeeText('RICH MOUNT');
     }
 
     public function test_user_can_login_with_correct_credentials(): void

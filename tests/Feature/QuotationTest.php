@@ -1135,6 +1135,95 @@ class QuotationTest extends TestCase
         $this->assertStringContainsString($estimator->name, $notification->data['text']);
     }
 
+    public function test_project_engineers_get_every_output_mode_only_on_the_quotation_page(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $quote = Quotation::firstOrFail();
+        $quote->update(['prepared_by_id' => $engineer->id, 'output_type' => 'tax', 'status' => 'awarded']);
+        $quote->lead->update(['assigned_engineer_id' => $engineer->id]);
+        $asksForPrices = ['quotation' => $quote, 'output' => 'tax'];
+
+        $this->actingAs($engineer);
+        $this->get(route('quotations.index'))->assertOk()
+            ->assertSee('class="act download"', false)
+            ->assertDontSee('class="act more"', false)
+            ->assertDontSee('name="qpOutput" value="tax"', false);
+        $this->get(route('quotations.pdf', $asksForPrices))->assertOk()->assertDownload("Quotation_{$quote->quote_number}_tech.pdf");
+        $this->get(route('quotations.document', $asksForPrices))->assertOk()->assertViewHas('mode', 'tech');
+
+        $page = $this->get(route('quotations.builder', ['id' => $quote->id]))->assertOk();
+        foreach (['tax', 'notax', 'tech'] as $mode) {
+            $page->assertSee('name="previewMode" value="'.$mode.'"', false);
+            $this->post(route('quotations.preview-pdf'), ['quotation_id' => $quote->id, 'preview_output' => $mode, 'download' => 1])
+                ->assertOk()->assertDownload("Quotation_{$quote->quote_number}_{$mode}.pdf");
+        }
+
+        $this->actingAs(User::where('role_name', 'estimation')->firstOrFail());
+        $this->get(route('quotations.index'))->assertOk()->assertSee('class="act more"', false);
+        $this->get(route('quotations.pdf', $asksForPrices))->assertOk()->assertDownload("Quotation_{$quote->quote_number}_tax.pdf");
+    }
+
+    public function test_project_engineers_list_only_draft_and_awarded_quotations(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::firstOrFail();
+        $lead->update(['assigned_engineer_id' => $engineer->id]);
+        foreach (['draft', 'pending', 'approved', 'rejected', 'sent', 'awarded'] as $status) {
+            Quotation::create([
+                'quote_number' => "RM-QT-LIST-{$status}",
+                'lead_id' => $lead->id,
+                'branch_id' => $lead->branch_id,
+                'prepared_by_id' => $engineer->id,
+                'status' => $status,
+                'quote_date' => now()->toDateString(),
+                'validity_days' => 30,
+                'subtotal' => 1000,
+                'vat_amount' => 50,
+                'grand_total' => 1050,
+            ]);
+        }
+
+        $this->actingAs($engineer);
+        $list = $this->get(route('quotations.index'))->assertOk()
+            ->assertSee(['RM-QT-LIST-draft', 'RM-QT-LIST-awarded'])
+            ->assertDontSee(['RM-QT-LIST-pending', 'RM-QT-LIST-approved', 'RM-QT-LIST-rejected', 'RM-QT-LIST-sent'])
+            ->assertSee(['<option value="draft"', '<option value="awarded"'], false);
+        foreach (['pending', 'approved', 'rejected', 'sent', 'awaiting_project'] as $hidden) {
+            $list->assertDontSee('<option value="'.$hidden.'"', false);
+        }
+        $this->assertSame($list->viewData('quotations')->total(), $list->viewData('tabCounts')['all']);
+    }
+
+    public function test_project_engineers_do_not_get_the_quotations_and_sent_quotations_cards(): void
+    {
+        $cardKeys = fn (string $role, string $route): array => array_column(
+            $this->actingAs(User::where('role_name', $role)->firstOrFail())->get(route($route))->assertOk()->viewData('kpiCards'),
+            'key'
+        );
+
+        $this->assertSame(['draft_quotes', 'awarded'], $cardKeys('engineer', 'quotations.index'));
+        $this->assertSame(['leads', 'draft_quotes', 'awarded'], $cardKeys('engineer', 'leads.index'));
+        $this->assertSame(['quotes', 'draft_quotes', 'sent_quotes', 'awarded'], $cardKeys('estimation', 'quotations.index'));
+        $this->assertSame(['leads', 'draft_quotes', 'sent_quotes', 'awarded'], $cardKeys('estimation', 'leads.index'));
+    }
+
+    public function test_submitted_quotation_leaves_the_engineers_draft_card(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $quote = Quotation::firstOrFail();
+        $quote->lead->update(['assigned_engineer_id' => $engineer->id]);
+        $quote->update(['prepared_by_id' => $engineer->id, 'status' => 'draft', 'quote_date' => now()]);
+        $draftCard = fn (string $route): int => (int) collect(
+            $this->actingAs($engineer)->get(route($route, ['period' => 'all']))->assertOk()->viewData('kpiCards')
+        )->firstWhere('key', 'draft_quotes')['value'];
+        $drafts = $draftCard('quotations.index');
+
+        $quote->update(['status' => 'pending']);
+
+        $this->assertSame($drafts - 1, $draftCard('quotations.index'));
+        $this->assertSame($drafts - 1, $draftCard('leads.index'));
+    }
+
     public function test_sent_quotation_dated_today_is_counted_in_kpi_cards(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
@@ -1354,13 +1443,18 @@ class QuotationTest extends TestCase
 
         $this->actingAs($engineer);
 
-        // /quotations hides Edit icon on sent & approved quotes, keeps it on engineer's own draft
-        $this->get('/quotations')
+        // the lists hide the Edit icon on sent & approved quotes and keep it on the engineer's own draft
+        $this->get('/quotations?tab=draft')
             ->assertOk()
-            ->assertSee($draftQuote->quote_number)
             ->assertSee("aria-label=\"Edit {$draftQuote->quote_number}\"", false)
+            ->assertSee("aria-label=\"Open {$draftQuote->quote_number} in builder\"", false);
+        $this->get('/quotations?tab=sent')
+            ->assertOk()
             ->assertSee($sentQuote->quote_number)
-            ->assertDontSee("aria-label=\"Edit {$sentQuote->quote_number}\"", false)
+            ->assertDontSee("aria-label=\"Open {$sentQuote->quote_number} in builder\"", false)
+            ->assertDontSee("aria-label=\"Edit {$sentQuote->quote_number}\"", false);
+        $this->get('/quotations?tab=approved')
+            ->assertOk()
             ->assertSee($approvedQuote->quote_number)
             ->assertDontSee("aria-label=\"Edit {$approvedQuote->quote_number}\"", false);
 

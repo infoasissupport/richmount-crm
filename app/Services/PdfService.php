@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Invoice;
 use App\Models\PurchaseOrder;
 use App\Models\Quotation;
+use App\Models\User;
 use App\Models\WorkCompletionCertificate;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Dompdf\Canvas;
@@ -202,6 +203,33 @@ class PdfService
         );
 
         return $pdf;
+    }
+
+    /**
+     * Generate a user's own report PDF (estimation users and project engineers) from a report built by ReportService.
+     *
+     * @param  array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}  $report
+     */
+    public function generateReportPdf(array $report, User $user, string $fileName): Response
+    {
+        $pdf = Pdf::loadView('pdf.report', ['report' => $report, 'user' => $user]);
+
+        $pdf->setPaper('a4', 'landscape');
+
+        // "Page X of Y" bottom-right on every page, under the address band (dompdf can't count total pages from CSS).
+        $pdf->render();
+        $dompdf = $pdf->getDomPDF();
+        $canvas = $dompdf->getCanvas();
+        $canvas->page_text(
+            $canvas->get_width() - 84,
+            $canvas->get_height() - 16,
+            'Page {PAGE_NUM} of {PAGE_COUNT}',
+            $dompdf->getFontMetrics()->getFont('Helvetica'),
+            8.5,
+            [0.27, 0.27, 0.27]
+        );
+
+        return $pdf->download($fileName);
     }
 
     /**

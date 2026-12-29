@@ -1,17 +1,8 @@
 {{-- Submitter's receipt, the physical bill scanned by Accounts, and the compact upload control for the physical bill.
-     Images and PDFs open in the preview popup (public/js/file-preview.js); other files open in a new tab. --}}
-@php
-    $previewType = function (?string $path): ?string {
-        $ext = strtolower(pathinfo((string) $path, PATHINFO_EXTENSION));
-
-        return in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'], true) ? 'image' : ($ext === 'pdf' ? 'pdf' : null);
-    };
-    $receiptPreview = $previewType($exp->receipt_file);
-    $billPreview = $previewType($exp->physical_bill_file);
-@endphp
+     Both files open in a new tab. --}}
 <div class="bill-files">
     @if($exp->receipt_file)
-        <a href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" @if($receiptPreview) data-preview="{{ $receiptPreview }}" data-preview-title="Receipt · {{ $exp->expense_number ?? 'Expense #' . $exp->id }}" @endif class="btn btn-ghost btn-sm" title="View receipt uploaded by {{ $exp->user?->name ?? 'submitter' }}">
+        <a href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="View receipt uploaded by {{ $exp->user?->name ?? 'submitter' }}">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
             Receipt
         </a>
@@ -23,7 +14,7 @@
     @endif
 
     @if($exp->physical_bill_file)
-        <a href="{{ asset('storage/' . $exp->physical_bill_file) }}" target="_blank" @if($billPreview) data-preview="{{ $billPreview }}" data-preview-title="Physical bill · {{ $exp->expense_number ?? 'Expense #' . $exp->id }}" @endif class="btn btn-ghost btn-sm" title="View attached physical bill" style="color: var(--green); border-color: var(--green);">
+        <a href="{{ asset('storage/' . $exp->physical_bill_file) }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="View attached physical bill" style="color: var(--green); border-color: var(--green);">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
             View Bill
         </a>

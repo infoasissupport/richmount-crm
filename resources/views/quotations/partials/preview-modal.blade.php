@@ -15,8 +15,11 @@
         </div>
         <div class="modal-body">
             <div class="seg" role="radiogroup" aria-label="Quotation format">
+                {{-- project engineers only get the technical quotation (QuotationController::outputModeFor) --}}
+                @unless(auth()->user()->isEngineer())
                 <label><input type="radio" name="qpOutput" value="tax" checked><span>Total + Tax</span></label>
                 <label><input type="radio" name="qpOutput" value="notax"><span>Without Tax</span></label>
+                @endunless
                 <label><input type="radio" name="qpOutput" value="tech"><span>Technical</span></label>
             </div>
             <iframe id="quotePreviewFrame" class="quote-preview-frame" title="Quotation preview"></iframe>
@@ -47,9 +50,10 @@
     function openQuotePreview(data) {
         quotePreviewData = data;
         document.getElementById('quotePreviewTitle').textContent = 'Preview • ' + data.number;
-        var output = ['tax', 'notax', 'tech'].indexOf(data.output) !== -1 ? data.output : 'tax';
-        document.querySelector('input[name="qpOutput"][value="' + output + '"]').checked = true;
-        showQuotePreview(output);
+        var tabs = Array.from(document.querySelectorAll('input[name="qpOutput"]'));
+        var tab = tabs.find(function (t) { return t.value === data.output; }) || tabs[0];
+        tab.checked = true;
+        showQuotePreview(tab.value);
         var m = document.getElementById('quotePreview');
         m.style.display = 'flex';
         m.classList.add('open');

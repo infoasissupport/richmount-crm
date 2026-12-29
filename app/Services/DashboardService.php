@@ -31,7 +31,8 @@ class DashboardService
         if ($user->isEngineer()) {
             // Engineer Tailored KPIs
             $myLeadsCount = Lead::where('assigned_engineer_id', $user->id)->count();
-            $myQuotesCount = Quotation::where('prepared_by_id', $user->id)->count();
+            // same quotations as the Awarded list this card opens
+            $awardedQuotesCount = Quotation::accessibleBy($user)->where('status', 'awarded')->count();
             $myProjectsCount = Project::where('assigned_engineer_id', $user->id)->whereIn('status', ['open', 'inprogress'])->count();
             // the engineer's own transfers (sent or received) still waiting for the receiver or Accounts
             $myPendingTransfersCount = Transfer::pendingInvolving($user)->count();
@@ -49,12 +50,12 @@ class DashboardService
                 ],
                 [
                     'key' => 'my_quotes',
-                    'label' => 'My Quotations',
-                    'value' => number_format($myQuotesCount),
+                    'label' => 'Awarded Quotations',
+                    'value' => number_format($awardedQuotesCount),
                     'icon' => 'file-text',
-                    'note' => 'Estimations prepared',
+                    'note' => 'Quotations won',
                     'trend' => null,
-                    'href' => route('quotations.index'),
+                    'href' => route('quotations.index', ['tab' => 'awarded']),
                 ],
                 [
                     'key' => 'my_projects',
@@ -67,7 +68,7 @@ class DashboardService
                 ],
                 [
                     'key' => 'transfers_pending',
-                    'label' => 'Transfers Pending',
+                    'label' => 'Pending',
                     'value' => number_format($myPendingTransfersCount),
                     'icon' => 'refresh',
                     'note' => 'Awaiting receiver or Accounts',
@@ -344,6 +345,22 @@ class DashboardService
     }
 
     /**
+     * KPI cards shown on the web Lead Management and Quotations pages: project engineers don't get the
+     * Quotations and Sent Quotations cards. The mobile API keeps the full set.
+     *
+     * @param  list<array<string, mixed>>  $kpis
+     * @return list<array<string, mixed>>
+     */
+    public function kpisForWebPage(User $user, array $kpis): array
+    {
+        if (! $user->isEngineer()) {
+            return $kpis;
+        }
+
+        return array_values(array_filter($kpis, fn (array $kpi) => ! in_array($kpi['key'], ['quotes', 'sent_quotes'], true)));
+    }
+
+    /**
      * Draft / Sent / Awarded quotation tiles shared by the Lead Management and Quotations pages.
      */
     protected function quotationStageKpis(User $user, string $period): array
@@ -351,9 +368,12 @@ class DashboardService
         $quoteQuery = Quotation::accessibleBy($user);
         $dates = fn ($a, $b) => $this->dateBounds($a, $b);
 
+        // a project engineer's draft is no longer a draft once submitted; the others count everything not sent yet
+        $draftStatuses = $user->isEngineer() ? ['draft'] : ['draft', 'pending', 'approved', 'rejected'];
+
         return [
             $this->periodKpi($period, 'draft_quotes', 'Draft Quotations', 'file-text',
-                fn ($a, $b) => (clone $quoteQuery)->whereIn('status', ['draft', 'pending', 'approved', 'rejected'])->whereBetween('quote_date', $dates($a, $b))->count(),
+                fn ($a, $b) => (clone $quoteQuery)->whereIn('status', $draftStatuses)->whereBetween('quote_date', $dates($a, $b))->count(),
                 false, route('quotations.index', ['tab' => 'draft'])),
             // no sent date is stored, so sent quotations are counted by their quote date
             $this->periodKpi($period, 'sent_quotes', 'Sent Quotations', 'send',

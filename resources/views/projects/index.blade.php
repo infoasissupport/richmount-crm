@@ -26,11 +26,14 @@
 
 <div class="dash-scroll">
     {{-- Key figures in lifecycle order: awaiting activation → active → completed → invoiced --}}
-    <section class="kpi-grid four value-colored" id="kpis" aria-label="Key figures">
+    <section class="kpi-grid {{ auth()->user()->isEstimation() ? 'three' : 'four' }} value-colored" id="kpis" aria-label="Key figures">
+        {{-- hidden from project engineers for now --}}
+        @unless(auth()->user()->isEngineer())
         <div class="kpi static" style="--kpi-c: var(--amber); --kpi-soft: var(--amber-soft);">
             <span class="kpi-value">{{ $kpis['awaiting_activation'] }}</span>
             <span class="kpi-label">Awaiting Activation</span>
         </div>
+        @endunless
 
         <div class="kpi static" style="--kpi-c: var(--blue); --kpi-soft: var(--blue-soft);">
             <span class="kpi-value">{{ $kpis['active_projects'] }}</span>
@@ -42,10 +45,13 @@
             <span class="kpi-label">Completed Projects</span>
         </div>
 
+        {{-- hidden from estimation users, and from project engineers for now --}}
+        @unless(auth()->user()->isEstimation() || auth()->user()->isEngineer())
         <div class="kpi static" style="--kpi-c: var(--primary); --kpi-soft: var(--primary-soft);">
             <span class="kpi-value">AED {{ number_format($kpis['total_invoiced'], 0) }}</span>
             <span class="kpi-label">Total Invoiced</span>
         </div>
+        @endunless
     </section>
 
     {{-- All Projects Table with status tabs --}}
@@ -78,7 +84,7 @@
         </header>
 
         <div class="table-wrap page">
-            {{-- engineers only see the list: no contract values, client PO, link to the project or actions --}}
+            {{-- engineers only see the list: no contract values, client PO or link to the project; their only action is the technical quotation --}}
             @php
                 $showProjectValues = ! auth()->user()->isEngineer();
                 $canOpenProjects = ! auth()->user()->isEngineer();
@@ -96,7 +102,7 @@
                         @if($showClientPo)<th>Client PO</th>@endif
                         @if($showProjectValues)<th class="num">Contract Value (AED)</th>@endif
                         <th>Status</th>
-                        @if($canOpenProjects)<th class="ta-r">Action</th>@endif
+                        <th class="ta-r">Action</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -156,8 +162,28 @@
                                     <i></i>{{ $p->statusLabel() }}
                                 </span>
                             </td>
-                            @if($canOpenProjects)
                             <td class="ta-r pj-act">
+                                @if(! $canOpenProjects)
+                                @if($p->quotation && auth()->user()->can('downloadPdf', $p->quotation))
+                                @php
+                                    // data for the shared preview popup (quotations.partials.preview-modal)
+                                    $quotePreview = [
+                                        'number' => $p->quotation->displayNumber(),
+                                        'doc' => route('quotations.document', $p->quotation),
+                                        'pdf' => route('quotations.pdf', $p->quotation),
+                                        'output' => 'tech',
+                                    ];
+                                @endphp
+                                <span class="row-actions">
+                                    <button class="act view" type="button" title="View Technical Quote" aria-label="View technical quote for {{ $p->project_number }}" data-quote-preview='@json($quotePreview)'>
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                    </button>
+                                    <a class="act download" href="{{ route('quotations.pdf', ['quotation' => $p->quotation, 'output' => 'tech']) }}" title="Download Technical Quote" aria-label="Download technical quote for {{ $p->project_number }}">
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
+                                    </a>
+                                </span>
+                                @endif
+                                @else
                                 <span class="row-actions">
                                     <a class="act view" href="{{ route('projects.show', $p) }}" title="View Project" aria-label="View project {{ $p->project_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
@@ -187,12 +213,12 @@
                                     </button>
                                     @endcan
                                 </span>
+                                @endif
                             </td>
-                            @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ 10 - ($showProjectValues ? 0 : 1) - ($canOpenProjects ? 0 : 1) - ($showClientPo ? 0 : 1) }}" class="empty">
+                            <td colspan="{{ 10 - ($showProjectValues ? 0 : 1) - ($showClientPo ? 0 : 1) }}" class="empty">
                                 No projects found matching your criteria.
                             </td>
                         </tr>
@@ -204,8 +230,8 @@
         {{ $projects->withQueryString()->links() }}
     </section>
 
-    {{-- Activation Table: Awaiting Project / PO --}}
-    @unless(auth()->user()->isAccountant())
+    {{-- Activation Table: Awaiting Project / PO (not for accountants and project engineers) --}}
+    @unless(auth()->user()->isAccountant() || auth()->user()->isEngineer())
     <section class="card" id="activationTable">
         <header class="card-head recent-head">
             <h2>Awaiting Project / PO</h2>
@@ -410,6 +436,10 @@
     </section>
     @endunless
 </div>
+
+@if(auth()->user()->isEngineer())
+    @include('quotations.partials.preview-modal')
+@endif
 
 {{-- Edit Project Modal --}}
 <div class="modal-wrap" id="editProjectModal" style="display: none;" onclick="if(event.target === this) closeEditProjectModal()">

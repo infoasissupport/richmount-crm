@@ -45,6 +45,89 @@ class ProjectTest extends TestCase
             ->assertSee('<th>Client PO</th>', false);
     }
 
+    public function test_project_detail_hides_financial_sections_and_timeline_from_estimation_users_only(): void
+    {
+        $project = Project::firstOrFail();
+
+        $this->actingAs(User::where('role_name', 'estimation')->firstOrFail())
+            ->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee($project->project_number)
+            ->assertDontSee('id="projStats"', false)
+            ->assertDontSee('id="projExpenses"', false)
+            ->assertDontSee('id="projInvoices"', false)
+            ->assertDontSee('id="projTimeline"', false);
+
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail())
+            ->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('id="projStats"', false)
+            ->assertSee('id="projExpenses"', false)
+            ->assertSee('id="projInvoices"', false)
+            ->assertSee('id="projTimeline"', false);
+    }
+
+    public function test_projects_list_hides_total_invoiced_from_estimation_users_only(): void
+    {
+        $this->actingAs(User::where('role_name', 'estimation')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('Completed Projects')
+            ->assertDontSee('Total Invoiced');
+
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('Total Invoiced');
+    }
+
+    public function test_engineer_downloads_the_technical_quotation_from_their_project(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $otherEngineer = User::factory()->create(['role_name' => 'engineer', 'branch_id' => $engineer->branch_id]);
+        $otherEngineer->assignRole('engineer');
+        $project = Project::whereNotNull('quotation_id')->firstOrFail();
+        // the project was handed to this engineer; its lead and quotation belong to someone else
+        $project->update(['engineer_id' => $engineer->id, 'branch_id' => $engineer->branch_id]);
+        $project->quotation->update(['prepared_by_id' => $otherEngineer->id]);
+        $project->quotation->lead->update(['assigned_engineer_id' => $otherEngineer->id]);
+        $link = route('quotations.pdf', ['quotation' => $project->quotation, 'output' => 'tech']);
+
+        $this->actingAs($engineer);
+        $this->get(route('projects.index'))->assertOk()
+            ->assertSee('Download Technical Quote')
+            ->assertSee('View Technical Quote')
+            ->assertSee($link)
+            ->assertDontSee('Awaiting Activation')
+            ->assertDontSee('Total Invoiced');
+        $this->get($link)->assertOk()->assertDownload("Quotation_{$project->quotation->quote_number}_tech.pdf");
+        $this->get(route('quotations.document', $project->quotation))->assertOk()->assertViewHas('mode', 'tech');
+
+        // another engineer of the branch sees the project but gets no quotation
+        $project->quotation->update(['prepared_by_id' => $engineer->id]);
+        $project->quotation->lead->update(['assigned_engineer_id' => $engineer->id]);
+        $this->actingAs($otherEngineer);
+        $this->get(route('projects.index'))->assertOk()
+            ->assertSee($project->project_number)
+            ->assertDontSee($link);
+        $this->get($link)->assertForbidden();
+        $this->get(route('quotations.document', $project->quotation))->assertForbidden();
+    }
+
+    public function test_engineer_project_page_has_no_awaiting_project_section(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('All Projects')
+            ->assertDontSee('id="activationTable"', false);
+
+        $this->actingAs(User::where('role_name', 'estimation')->firstOrFail())
+            ->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('id="activationTable"', false);
+    }
+
     public function test_user_can_view_projects_index_and_kpis(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();
@@ -251,7 +334,7 @@ class ProjectTest extends TestCase
         $response->assertViewHas('projectInvoices', fn ($rows) => $rows->total() === 11 && $rows->currentPage() === 2 && $rows->count() === 1);
     }
 
-    public function test_project_expense_receipt_opens_in_the_preview_popup(): void
+    public function test_project_expense_receipt_opens_in_a_new_tab(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
         $project = Project::firstOrFail();
@@ -274,7 +357,8 @@ class ProjectTest extends TestCase
 
         $this->actingAs($superAdmin)->get(route('projects.show', $project))
             ->assertOk()
-            ->assertSee('data-preview="pdf" data-preview-title="Receipt · EXP-RECEIPT-VIEW"', false);
+            ->assertSee('href="'.asset('storage/receipts/bill.pdf').'" target="_blank"', false)
+            ->assertDontSee('data-preview-title="Receipt', false);
     }
 
     public function test_project_expenses_can_be_filtered_by_search_and_status(): void

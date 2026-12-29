@@ -106,7 +106,7 @@
     {{-- Company & System Info --}}
     <section class="card fill" id="about">
         <header class="card-head">
-            <h2>Company &amp; ERP Configuration</h2>
+            <h2>Company &amp; Business Suite Configuration</h2>
         </header>
         <dl class="set-kv">
             <dt>Company</dt>

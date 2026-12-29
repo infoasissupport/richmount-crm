@@ -24,6 +24,7 @@ class User extends Authenticatable
         'role_name',
         'engineer_code',
         'phone',
+        'photo_path',
         'cash_balance',
         'zoho_petty_cash_account_id',
         'all_branches',

@@ -52,6 +52,8 @@ class QuotationController extends Controller
             ->with(['lead.assignedEngineer', 'branch', 'preparedBy', 'project'])
             ->when($tab === 'awaiting_project', fn ($q) => $q->where('status', 'awarded')->whereDoesntHave('project'))
             ->when($tab !== 'all' && $tab !== 'awaiting_project', fn ($q) => $q->where('status', $tab))
+            // a project engineer's "All Status" is draft + awarded
+            ->when($tab === 'all' && $user->isEngineer(), fn ($q) => $q->whereIn('status', ['draft', 'awarded']))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             // date period by quote date, same options as Lead Management (default: all time)
             ->when(in_array($request->get('period'), ['month', '7', '30', 'year'], true),
@@ -106,7 +108,7 @@ class QuotationController extends Controller
         // status dropdown counts match the table: all accessible quotations
         $latestQuery = Quotation::accessibleBy($user);
         $tabCounts = [
-            'all' => (clone $latestQuery)->count(),
+            'all' => (clone $latestQuery)->when($user->isEngineer(), fn ($q) => $q->whereIn('status', ['draft', 'awarded']))->count(),
             'draft' => (clone $latestQuery)->where('status', 'draft')->count(),
             'pending' => (clone $latestQuery)->where('status', 'pending')->count(),
             'approved' => (clone $latestQuery)->where('status', 'approved')->count(),
@@ -129,7 +131,8 @@ class QuotationController extends Controller
 
         $period = (string) $request->get('period', 'all');
         // KPI tiles follow the table's period filter, with a trend vs the same period last year
-        $kpiCards = app(DashboardService::class)->getQuotationKpis($user, $period);
+        $dashboard = app(DashboardService::class);
+        $kpiCards = $dashboard->kpisForWebPage($user, $dashboard->getQuotationKpis($user, $period));
 
         return view('quotations.index', compact('quotations', 'kpis', 'kpiCards', 'branches', 'tab', 'period', 'availableLeads', 'tabCounts'));
     }
@@ -574,13 +577,23 @@ class QuotationController extends Controller
     }
 
     /**
+     * The output mode of a quotation opened or downloaded from the lists: project engineers always get the
+     * technical quotation (no pricing), everyone else the one asked for. The quotation's own page
+     * (previewPdf) offers every mode to all of them.
+     */
+    private function outputModeFor(Request $request, ?string $requested): ?string
+    {
+        return $request->user()->isEngineer() ? 'tech' : $requested;
+    }
+
+    /**
      * Download Branch-specific quotation PDF.
      */
     public function downloadPdf(Quotation $quotation, Request $request): Response
     {
-        $this->authorize('view', $quotation);
+        $this->authorize('downloadPdf', $quotation);
 
-        $outputType = $request->get('output', $quotation->output_type);
+        $outputType = $this->outputModeFor($request, $request->get('output', $quotation->output_type));
 
         // ?inline=1 displays the PDF in the browser instead of downloading it
         return $this->pdfService->generateQuotationPdf($quotation, $outputType, $request->boolean('inline'));
@@ -682,11 +695,12 @@ class QuotationController extends Controller
      */
     public function document(Quotation $quotation, Request $request): View
     {
-        $this->authorize('view', $quotation);
+        $this->authorize('downloadPdf', $quotation);
 
         $mode = in_array($request->get('output'), ['tax', 'notax', 'tech'], true)
             ? $request->get('output')
             : ($quotation->output_type ?: 'tax');
+        $mode = $this->outputModeFor($request, $mode);
 
         $quotation->load(['lead.assignedEngineer', 'lineItems']);
 

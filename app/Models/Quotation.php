@@ -314,6 +314,38 @@ class Quotation extends Model
     }
 
     /**
+     * Human readable quotation status label.
+     */
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'pending' => 'Pending Approval',
+            'rejected' => 'Revision Req.',
+            'draft' => 'Draft',
+            'approved' => 'Approved',
+            'sent' => 'Sent',
+            'awarded' => 'Awarded',
+            default => ucfirst((string) ($this->status ?: 'Draft')),
+        };
+    }
+
+    /**
+     * Pill color tone matching the quotation UI.
+     */
+    public function statusTone(): string
+    {
+        return match ($this->status) {
+            'draft' => 'amber',
+            'pending' => 'purple',
+            'approved' => 'blue',
+            'rejected' => 'red',
+            'sent' => 'pink',
+            'awarded' => 'primary',
+            default => 'gray',
+        };
+    }
+
+    /**
      * "UAE DIRHAMS ONE THOUSAND ... AND FIFTY FILS ONLY" for the quotation document
      * (same wording as the builder preview's amountWords()).
      */

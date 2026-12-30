@@ -50,6 +50,11 @@ class ReportService
     ];
 
     /**
+     * Query keys of the search boxes and filters on the Work Flow tab's tables.
+     */
+    public const WORK_FLOW_FILTERS = ['quote_search', 'quote_status', 'transfer_search', 'transfer_status', 'rejected_search', 'rejected_category'];
+
+    /**
      * Leads the estimation user can see, within the report's date range and search (lead fields or current quote number).
      *
      * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
@@ -207,7 +212,7 @@ class ReportService
     }
 
     /**
-     * The project engineer's Work Flow report for the Excel and PDF exports, one table per list on the page.
+     * The Work Flow report of a project engineer or estimation user for the Excel and PDF exports, one table per list on the page.
      *
      * @param  Collection<int, Lead>  $leads
      * @param  Collection<int, Transfer>  $transfers
@@ -215,16 +220,17 @@ class ReportService
      * @param  list<string>  $filters
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    public function engineerWorkReport(User $engineer, Collection $leads, Collection $transfers, Collection $rejectedExpenses, array $filters): array
+    public function workFlowReport(User $user, Collection $leads, Collection $transfers, Collection $rejectedExpenses, array $filters): array
     {
-        $counts = $this->engineerWorkCounts($engineer);
+        $counts = $this->workFlowCounts($user);
+        $labels = $this->workFlowLabels($user);
 
         return [
             'title' => 'Work Flow',
             'filters' => $filters,
             'summary' => [
-                'Leads Assigned' => number_format($counts['leads']),
-                'Quotes Prepared' => number_format($counts['quotes']),
+                $labels['leads'] => number_format($counts['leads']),
+                $labels['quotes'] => number_format($counts['quotes']),
                 'Pending to Quote' => number_format($counts['pending_quote']),
                 'Transfers Pending' => number_format($counts['transfers_pending']),
                 'Rejected Expenses' => number_format($counts['expenses_rejected']),
@@ -302,8 +308,8 @@ class ReportService
     /**
      * The project engineer's Spend by Project report for the Excel and PDF exports: totals per project, then the bills.
      *
-     * @param  array{cash: float, card: float, total: float, count: int}  $spend
-     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $projects
+     * @param  array{cash: float, card: float, credit: float, total: float, count: int}  $spend
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, credit: float, total: float, count: int}>  $projects
      * @param  Collection<int, Expense>  $bills
      * @param  list<string>  $filters
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
@@ -317,6 +323,7 @@ class ReportService
                 'Total Spend Recorded' => 'AED '.number_format($spend['total'], 2),
                 'Cash Spend' => 'AED '.number_format($spend['cash'], 2),
                 'Card Spend' => 'AED '.number_format($spend['card'], 2),
+                'Credit Bills' => 'AED '.number_format($spend['credit'], 2),
                 'Bills Recorded' => number_format($spend['count']),
             ],
             'tables' => [
@@ -330,6 +337,7 @@ class ReportService
                         ['label' => 'Bills', 'type' => 'count'],
                         ['label' => 'Cash (AED)', 'type' => 'money'],
                         ['label' => 'Card (AED)', 'type' => 'money'],
+                        ['label' => 'Credit Bill (AED)', 'type' => 'money'],
                         ['label' => 'Total (AED)', 'type' => 'money'],
                     ],
                     'rows' => $projects->values()->map(fn (array $row, int $index) => [
@@ -340,6 +348,7 @@ class ReportService
                         $row['count'],
                         $row['cash'],
                         $row['card'],
+                        $row['credit'],
                         $row['total'],
                     ])->all(),
                 ],
@@ -365,7 +374,7 @@ class ReportService
                         $expense->project?->name ?? 'General / Overhead',
                         $expense->categoryLabel(),
                         $expense->vendor_name,
-                        $expense->type === 'card' ? 'Card' : 'Cash',
+                        $expense->paymentLabel(),
                         ucfirst($expense->status),
                         (float) $expense->grand_total,
                     ])->all(),
@@ -375,36 +384,58 @@ class ReportService
     }
 
     /**
-     * Leads assigned to the engineer that have no quotation yet and are still open.
+     * Leads on the user's Work Flow tab: an estimation user's branch leads, or the leads assigned to an engineer.
      */
-    public function engineerLeadsPendingToQuoteQuery(User $engineer): Builder
+    private function workFlowLeadsQuery(User $user): Builder
     {
-        return Lead::where('assigned_engineer_id', $engineer->id)
+        return $user->isEstimation() ? Lead::accessibleBy($user) : Lead::where('assigned_engineer_id', $user->id);
+    }
+
+    /**
+     * The user's Work Flow leads that have no quotation yet and are still open.
+     */
+    public function leadsPendingToQuoteQuery(User $user): Builder
+    {
+        return $this->workFlowLeadsQuery($user)
             ->whereNotIn('stage', ['awarded', 'lost'])
             ->where('status', '!=', 'Closed')
             ->whereDoesntHave('quotations');
     }
 
     /**
-     * The engineer's own work figures for their reports page.
+     * Names of the lead and quotation figures on the Work Flow tab: an estimation user's cover their whole branch.
+     *
+     * @return array{leads: string, quotes: string}
+     */
+    public function workFlowLabels(User $user): array
+    {
+        return $user->isEstimation()
+            ? ['leads' => 'Number of Leads', 'quotes' => 'Quotations']
+            : ['leads' => 'Leads Assigned', 'quotes' => 'Quotes Prepared'];
+    }
+
+    /**
+     * Work Flow figures. Transfers and expenses are always the user's own.
      *
      * @return array{leads: int, quotes: int, pending_quote: int, transfers_pending: int, expenses_rejected: int}
      */
-    public function engineerWorkCounts(User $engineer): array
+    public function workFlowCounts(User $user): array
     {
+        $quotations = $user->isEstimation() ? Quotation::accessibleBy($user) : Quotation::where('prepared_by_id', $user->id);
+
         return [
-            'leads' => Lead::where('assigned_engineer_id', $engineer->id)->count(),
-            'quotes' => Quotation::where('prepared_by_id', $engineer->id)->count(),
-            'pending_quote' => $this->engineerLeadsPendingToQuoteQuery($engineer)->count(),
-            'transfers_pending' => Transfer::pendingInvolving($engineer)->count(),
-            'expenses_rejected' => Expense::where('user_id', $engineer->id)->where('status', 'rejected')->count(),
+            'leads' => $this->workFlowLeadsQuery($user)->count(),
+            'quotes' => $quotations->count(),
+            'pending_quote' => $this->leadsPendingToQuoteQuery($user)->count(),
+            'transfers_pending' => Transfer::pendingInvolving($user)->count(),
+            'expenses_rejected' => Expense::where('user_id', $user->id)->where('status', 'rejected')->count(),
         ];
     }
 
     /**
      * Spend the engineer recorded (cash and card, rejected bills left out), totalled per project.
      *
-     * @return array{cash: float, card: float, total: float, count: int, projects: Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>}
+     * @return array{cash: float, card: float, credit: float, total: float, count: int, projects: Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, credit: float, total: float, count: int}>}
      */
     public function engineerSpendByProject(User $engineer): array
     {
@@ -421,6 +452,7 @@ class ReportService
                 'client' => $rows->first()->project?->client_name,
                 'cash' => round((float) $rows->where('type', 'cash')->sum('grand_total'), 2),
                 'card' => round((float) $rows->where('type', 'card')->sum('grand_total'), 2),
+                'credit' => round((float) $rows->where('type', Expense::TYPE_CREDIT_BILL)->sum('grand_total'), 2),
                 'total' => round((float) $rows->sum('grand_total'), 2),
                 'count' => $rows->count(),
             ])
@@ -430,6 +462,7 @@ class ReportService
         return [
             'cash' => round((float) $expenses->where('type', 'cash')->sum('grand_total'), 2),
             'card' => round((float) $expenses->where('type', 'card')->sum('grand_total'), 2),
+            'credit' => round((float) $expenses->where('type', Expense::TYPE_CREDIT_BILL)->sum('grand_total'), 2),
             'total' => round((float) $expenses->sum('grand_total'), 2),
             'count' => $expenses->count(),
             'projects' => $projects,
@@ -689,7 +722,8 @@ class ReportService
                 'unit' => '—',
                 'amount' => (float) $expense->grand_total,
                 'tax' => (float) $expense->vat_amount,
-                'payment_method' => ucfirst(str_replace('_', ' ', (string) $expense->type)),
+                'payment_method' => $expense->paymentLabel(),
+                'payment_style' => $expense->paymentStyle(),
                 'receipt' => $expense->receipt_file ? asset('storage/'.$expense->receipt_file) : null,
                 'branch' => $expense->branch?->name ?? '—',
                 'created_by' => $expense->user?->name ?? '—',

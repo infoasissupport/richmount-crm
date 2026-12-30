@@ -21,6 +21,7 @@
                             'rejected' => 'Rejected',
                             'cash' => 'Cash Only',
                             'card' => 'Card Only',
+                            'credit_bill' => 'Credit Bills Only',
                         ] as $tKey => $tLabel)
                             <option value="{{ $tKey }}" {{ $tab === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
                         @endforeach
@@ -105,9 +106,10 @@
                             </span>
                         </td>
                         <td class="x-type">
-                            <span class="pill pill-{{ $exp->type === 'cash' ? 'blue' : 'purple' }} src-pill">
-                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $exp->type === 'cash' ? 'wallet' : 'credit-card' }}"/></svg>
-                                {{ ucfirst($exp->type) }}
+                            @php [$payTone, $payIcon] = $exp->paymentStyle(); @endphp
+                            <span class="pill pill-{{ $payTone }} src-pill">
+                                <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $payIcon }}"/></svg>
+                                {{ $exp->paymentLabel() }}
                             </span>
                         </td>
                         <td class="num x-amt">
@@ -133,7 +135,7 @@
                                     </button>
                                 @endif
                                 @if($receiptUrl)
-                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
+                                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" data-attachment-window class="act attach" title="View Attachment" aria-label="View attachment for {{ $exp->expense_number }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                                     </a>
                                 @endif
@@ -172,7 +174,7 @@
             <div id="expenseViewSections"></div>
         </div>
         <div class="modal-foot">
-            <a id="expenseViewAttachment" class="btn btn-ghost" href="#" target="_blank" rel="noopener" hidden>
+            <a id="expenseViewAttachment" class="btn btn-ghost" href="#" target="_blank" rel="noopener" data-attachment-window hidden>
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                 View Attachment
             </a>

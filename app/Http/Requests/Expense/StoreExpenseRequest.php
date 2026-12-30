@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Expense;
 
+use App\Models\Expense;
 use App\Support\ExpenseCategory;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -43,6 +44,8 @@ class StoreExpenseRequest extends FormRequest
                 'string',
                 'max:150',
                 Rule::when($this->boolean('create_vendor'), ['required', Rule::unique('vendors', 'name')]),
+                // a credit bill is owed to someone: typed in, or picked from the vendor list
+                Rule::when($this->input('type') === Expense::TYPE_CREDIT_BILL && ! $this->filled('vendor_id'), ['required']),
             ],
             'vendor_trn' => ['nullable', 'string', 'max:50'],
             'vendor_address' => ['nullable', 'string', 'max:500'],
@@ -51,7 +54,13 @@ class StoreExpenseRequest extends FormRequest
             'payment_terms' => ['nullable', 'string', 'max:100'],
             'job_reference' => ['nullable', 'string', 'max:100'],
             'date' => ['nullable', 'date'],
-            'type' => ['required', 'in:cash,card'],
+            'type' => ['required', Rule::in(array_keys(Expense::PAYMENT_TYPES))],
+            'payment_due_date' => [
+                'exclude_unless:type,'.Expense::TYPE_CREDIT_BILL,
+                'nullable',
+                'date',
+                Rule::when($this->filled('date'), ['after_or_equal:date']),
+            ],
             'company_card_id' => ['exclude_unless:type,card', 'required', Rule::exists('company_cards', 'id')->where('is_active', true)],
             'subtotal' => ['required_without_all:items,grand_total', 'nullable', 'numeric', 'min:0.01'],
             'grand_total' => ['required_without_all:items,subtotal', 'nullable', 'numeric', 'min:0.01'],
@@ -78,7 +87,8 @@ class StoreExpenseRequest extends FormRequest
             'vehicle_id.required_without' => 'Select a project or a vehicle for this expense.',
             'vehicle_id.prohibits' => 'Parking is charged to a project or a vehicle, not both.',
             'wages_party.required' => 'Enter the party name for these wages.',
-            'vendor_name.required' => "Enter the new vendor's name.",
+            'vendor_name.required' => $this->boolean('create_vendor') ? "Enter the new vendor's name." : 'Enter the vendor this credit bill is owed to.',
+            'payment_due_date.after_or_equal' => 'The payment due date cannot be before the invoice date.',
             'vendor_name.unique' => 'This vendor is already in the vendor list. Select it from the list instead.',
             'vendor_id.prohibited' => 'Only Accounts can link an expense to the vendor list.',
             'create_vendor.prohibited' => 'Only Accounts can add vendors to the vendor list.',

@@ -335,7 +335,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         _vehicleId = asInt(data['vehicle_id']);
         filled.add('vehicle');
       }
-      if (data['type'] == 'card' || data['type'] == 'cash') {
+      if (_type != 'credit_bill' && (data['type'] == 'card' || data['type'] == 'cash')) {
         _type = data['type'].toString();
         filled.add('payment');
       }
@@ -519,6 +519,11 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         .toList();
     if (validItems.isEmpty && (double.tryParse(_amountCtrl.text) ?? 0) <= 0) {
       showAppSnack(context, 'Enter Amount Incl. VAT or add at least one line item.', isError: true);
+      return;
+    }
+
+    if (_type == 'credit_bill' && _vendorCtrl.text.trim().isEmpty) {
+      showAppSnack(context, 'Enter the vendor this credit bill is owed to.', isError: true);
       return;
     }
 
@@ -770,6 +775,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     items: const [
                       DropdownMenuItem(value: 'cash', child: Text('Cash (Petty Cash)')),
                       DropdownMenuItem(value: 'card', child: Text('Company Card')),
+                      DropdownMenuItem(value: 'credit_bill', child: Text('Credit Bill')),
                     ],
                     onChanged: (v) => setState(() => _type = v ?? 'cash'),
                   ),

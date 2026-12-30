@@ -26,7 +26,7 @@
     </button>
 
     <a class="tb-logo" href="{{ route('dashboard') }}" aria-label="Rich Mount Business Suite - Dashboard" data-tip="Dashboard">
-        <img src="{{ asset('images/rich-mount-logo.png') }}" alt="Rich Mount Business Suite" width="64" height="49">
+        <img src="{{ asset('images/rich-mount-mark.png') }}" alt="Rich Mount Business Suite" width="48" height="39">
     </a>
 
     <div class="gsearch" id="gsearch">

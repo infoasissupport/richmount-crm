@@ -73,6 +73,19 @@ class QuotationPolicy
         return $user->canAccessBranch($quote->branch_id) && $quote->status !== 'awarded';
     }
 
+    /**
+     * A project engineer can delete their own draft. Numbered drafts are revisions of a quotation
+     * already sent to the client, opened by the office, so they can't be deleted.
+     */
+    public function delete(User $user, Quotation $quote): bool
+    {
+        return $user->isEngineer()
+            && $user->can('quotes.edit')
+            && $quote->status === 'draft'
+            && $quote->quote_number === null
+            && $quote->prepared_by_id === $user->id;
+    }
+
     public function submit(User $user, Quotation $quote): bool
     {
         if (! $user->can('quotes.submit') || ! in_array($quote->status, ['draft', 'rejected'])) {

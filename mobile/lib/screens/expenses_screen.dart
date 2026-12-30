@@ -734,6 +734,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 ('All', 'all'),
                 ('Cash', 'cash'),
                 ('Card', 'card'),
+                ('Credit Bill', 'credit_bill'),
                 ('Pending', 'pending'),
                 ('Approved', 'approved'),
                 ('Rejected', 'rejected'),
@@ -806,7 +807,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${expenseCategoryLabel(exp['category']?.toString())}${exp['wages_party'] != null ? ' (${exp['wages_party']})' : ''} · ${exp['type'] == 'card' ? 'Card' : 'Cash'} · ${formatDateOnly(exp['date']?.toString())}',
+                          '${expenseCategoryLabel(exp['category']?.toString())}${exp['wages_party'] != null ? ' (${exp['wages_party']})' : ''} · ${exp['type'] == 'credit_bill' ? 'Credit Bill' : exp['type'] == 'card' ? 'Card' : 'Cash'} · ${formatDateOnly(exp['date']?.toString())}',
                           style: const TextStyle(fontSize: 12, color: RmColors.textMuted),
                         ),
                         if (exp['project'] is Map) ...[

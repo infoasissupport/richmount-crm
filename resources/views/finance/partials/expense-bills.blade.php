@@ -42,7 +42,7 @@
                                 <strong>{{ $exp->expense_number }}</strong>
                                 <small>{{ $exp->date->format('d M Y') }} · {{ $exp->branch->name }}</small>
                             </div>
-                            <span class="pill {{ $exp->type === 'cash' ? 'pill-info' : 'pill-purple' }}">{{ ucfirst($exp->type) }}</span>
+                            <span class="pill {{ match ($exp->type) { 'cash' => 'pill-info', 'credit_bill' => 'pill-amber', default => 'pill-purple' } }}">{{ $exp->paymentLabel() }}</span>
                         </div>
 
                         <div class="bill-amount">

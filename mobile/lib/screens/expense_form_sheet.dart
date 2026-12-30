@@ -355,9 +355,16 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         _addressCtrl.text = data['vendor_address'].toString().trim();
         filled.add('address');
       }
-      if ((data['date'] ?? '').toString().trim().isNotEmpty) {
-        _dateCtrl.text = data['date'].toString().trim();
-        filled.add('date');
+      final scannedDate = (data['date'] ?? '').toString().trim();
+      final parsedDate = DateTime.tryParse(scannedDate);
+      if (parsedDate != null) {
+        final now = DateTime.now();
+        final yearStart = DateTime(now.year, 1, 1);
+        final today = DateTime(now.year, now.month, now.day);
+        if (!parsedDate.isBefore(yearStart) && !parsedDate.isAfter(today)) {
+          _dateCtrl.text = scannedDate;
+          filled.add('date');
+        }
       }
       if ((data['bill_number'] ?? '').toString().trim().isNotEmpty) {
         _billCtrl.text = data['bill_number'].toString().trim();
@@ -879,11 +886,18 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             suffixIcon: Icon(Icons.calendar_today_outlined, size: 16),
                           ),
                           onTap: () async {
+                            final now = DateTime.now();
+                            final yearStart = DateTime(now.year, 1, 1);
+                            final today = DateTime(now.year, now.month, now.day);
+                            final parsed = DateTime.tryParse(_dateCtrl.text);
+                            final initial = (parsed != null && !parsed.isBefore(yearStart) && !parsed.isAfter(today))
+                                ? parsed
+                                : today;
                             final picked = await showDatePicker(
                               context: context,
-                              firstDate: DateTime(2024),
-                              lastDate: DateTime(2032),
-                              initialDate: DateTime.tryParse(_dateCtrl.text) ?? DateTime.now(),
+                              firstDate: yearStart,
+                              lastDate: today,
+                              initialDate: initial,
                             );
                             if (picked != null) {
                               setState(() => _dateCtrl.text = DateFormat('yyyy-MM-dd').format(picked));

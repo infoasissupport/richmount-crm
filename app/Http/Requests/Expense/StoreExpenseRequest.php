@@ -53,7 +53,12 @@ class StoreExpenseRequest extends FormRequest
             'lpo_number' => ['nullable', 'string', 'max:100'],
             'payment_terms' => ['nullable', 'string', 'max:100'],
             'job_reference' => ['nullable', 'string', 'max:100'],
-            'date' => ['nullable', 'date'],
+            'date' => [
+                'nullable',
+                'date',
+                'after_or_equal:'.now()->startOfYear()->toDateString(),
+                'before_or_equal:'.now()->toDateString(),
+            ],
             'type' => ['required', Rule::in(array_keys(Expense::PAYMENT_TYPES))],
             'payment_due_date' => [
                 'exclude_unless:type,'.Expense::TYPE_CREDIT_BILL,
@@ -91,6 +96,8 @@ class StoreExpenseRequest extends FormRequest
             'vendor_name.required' => $this->boolean('create_vendor') ? "Enter the new vendor's name." : 'Enter the vendor this credit bill is owed to.',
             'payment_due_date.after_or_equal' => 'The payment due date cannot be before the invoice date.',
             'vendor_name.unique' => 'This vendor is already in the vendor list. Select it from the list instead.',
+            'date.after_or_equal' => 'Invoice date must be within the current year ('.now()->year.').',
+            'date.before_or_equal' => 'Invoice date cannot be a future date.',
             'vendor_id.prohibited' => 'Only Accounts can link an expense to the vendor list.',
             'create_vendor.prohibited' => 'Only Accounts can add vendors to the vendor list.',
         ];

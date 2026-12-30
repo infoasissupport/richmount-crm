@@ -208,7 +208,7 @@
 
                     <div class="field">
                         <label class="label req" for="expDate">Invoice Date</label>
-                        <input class="input" id="expDate" name="date" type="date" required value="{{ date('Y-m-d') }}">
+                        <input class="input" id="expDate" name="date" type="date" required value="{{ now()->toDateString() }}" min="{{ now()->startOfYear()->toDateString() }}" max="{{ now()->toDateString() }}">
                     </div>
 
                     <div class="field">
@@ -1179,8 +1179,12 @@
 
         // 5. Date & Receipt Reference & Description
         if (data.date && expDateInput) {
-            expDateInput.value = data.date;
-            markFilled(expDateInput, 'date');
+            const minDate = expDateInput.min || '';
+            const maxDate = expDateInput.max || '';
+            if ((!minDate || data.date >= minDate) && (!maxDate || data.date <= maxDate)) {
+                expDateInput.value = data.date;
+                markFilled(expDateInput, 'date');
+            }
         }
         if (data.bill_number && expBillNumberInput) {
             expBillNumberInput.value = data.bill_number;

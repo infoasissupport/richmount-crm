@@ -565,6 +565,13 @@ class ExpenseService
 
         AuditService::log('updated', $expense, "Attached physical bill to expense {$expense->expense_number}");
 
+        if ($expense->zoho_expense_id && $expense->zoho_status === 'synced' && $expense->physical_bill_file) {
+            $zoho = app(ZohoService::class);
+            if (! $zoho->isMockMode() && $zoho->isConnected()) {
+                $zoho->attachExpenseReceipts($expense, $expense->zoho_expense_id, $expense->syncsAsZohoBill(), [$expense->physical_bill_file]);
+            }
+        }
+
         return $expense;
     }
 

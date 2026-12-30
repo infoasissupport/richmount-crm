@@ -420,10 +420,18 @@ class ZohoSyncTest extends TestCase
                 'code' => 0,
                 'taxes' => [['tax_id' => 'tax_vat_5', 'tax_name' => 'VAT 5%', 'tax_percentage' => 5]],
             ], 200),
+            'https://www.zohoapis.com/books/v3/bills/*/attachment*' => Http::response([
+                'code' => 0,
+                'message' => 'The attachment has been added.',
+            ], 200),
             'https://www.zohoapis.com/books/v3/bills*' => Http::response([
                 'code' => 0,
                 'bill' => ['bill_id' => 'zh_bill_999'],
             ], 201),
+            'https://www.zohoapis.com/books/v3/expenses/*/receipt*' => Http::response([
+                'code' => 0,
+                'message' => 'The receipt has been attached.',
+            ], 200),
             'https://www.zohoapis.com/books/v3/expenses*' => Http::response([
                 'code' => 0,
                 'expense' => ['expense_id' => 'zh_exp_888'],
@@ -431,6 +439,9 @@ class ZohoSyncTest extends TestCase
         ]);
 
         $zohoService = app(ZohoService::class);
+
+        $purchaseReceiptPath = UploadedFile::fake()->create('danube-bill.pdf', 20, 'application/pdf')->store('receipts', 'public');
+        $fuelReceiptPath = UploadedFile::fake()->create('enoc-receipt.jpg', 20, 'image/jpeg')->store('receipts', 'public');
 
         $purchaseExpense = Expense::create([
             'expense_number' => 'RMC-EXP-1001-27',
@@ -446,6 +457,7 @@ class ZohoSyncTest extends TestCase
             'vat_rate' => 0.05,
             'vat_amount' => 10.00,
             'grand_total' => 210.00,
+            'receipt_file' => $purchaseReceiptPath,
             'description' => 'Cement bags',
             'status' => 'approved',
         ]);
@@ -489,6 +501,7 @@ class ZohoSyncTest extends TestCase
             'vat_rate' => 0.05,
             'vat_amount' => 5.00,
             'grand_total' => 105.00,
+            'receipt_file' => $fuelReceiptPath,
             'description' => 'Diesel refill',
             'status' => 'approved',
         ]);
@@ -509,18 +522,32 @@ class ZohoSyncTest extends TestCase
 
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
             && str_contains($r->url(), '/books/v3/bills')
-            && $r['bill_number'] === 'INV-PUR-01'
+            && ! str_contains($r->url(), '/attachment')
+            && ($r['bill_number'] ?? null) === 'INV-PUR-01'
             && ($r['line_items'][0]['account_id'] ?? null) === 'acc_exp_mat'
             && (float) ($r['line_items'][0]['quantity'] ?? 0) === 10.0);
 
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
             && str_contains($r->url(), '/books/v3/bills')
-            && $r['bill_number'] === 'INV-AST-02'
+            && ! str_contains($r->url(), '/attachment')
+            && ($r['bill_number'] ?? null) === 'INV-AST-02'
             && ($r['line_items'][0]['account_id'] ?? null) === 'acc_asset_eq');
 
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
             && str_contains($r->url(), '/books/v3/expenses')
+            && ! str_contains($r->url(), '/receipt')
             && $r['reference_number'] === 'RCPT-03');
+
+        // Uploaded CRM receipts are attached to the synced Zoho Bill (/bills/{id}/attachment) and Expense (/expenses/{id}/receipt)
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/bills/zh_bill_999/attachment')
+            && $r->isMultipart()
+            && str_contains($r->body(), 'name="attachment"'));
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses/zh_exp_888/receipt')
+            && $r->isMultipart()
+            && str_contains($r->body(), 'name="receipt"'));
     }
 
     public function test_zoho_connect_uses_selected_regional_accounts_server_and_trims_client_id(): void

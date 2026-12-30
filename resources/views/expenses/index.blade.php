@@ -122,7 +122,7 @@
             </div>
         @endif
 
-        <div class="table-wrap recent-wrap scroll-5">
+        <div class="table-wrap recent-wrap">
             <table class="table" id="transferList">
                 <thead>
                     <tr>
@@ -261,7 +261,7 @@
                     </div>
             </header>
 
-            <div class="table-wrap recent-wrap scroll-5">
+            <div class="table-wrap recent-wrap">
                 <table class="table" id="cashList">
                     <thead>
                         <tr>

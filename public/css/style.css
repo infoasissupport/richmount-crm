@@ -2039,10 +2039,6 @@ a.crumb:hover { text-decoration: underline; }
     flex-wrap: wrap; }
 .pager-btns { display: flex; gap: 8px; }
 .recent-wrap { max-height: none; }
-/* desktop: the heading plus 5 rows show, the rest scroll inside the box (the heading stays pinned) */
-@media (min-width: 1200px) {
-  .table-wrap.scroll-5 { max-height: 412px; overflow-y: auto; overscroll-behavior: contain; }
-}
 #recentPager { margin: 0; padding: 10px 12px; border-top: 1px solid var(--line-soft); background: #FAFBFC; }
 #recentPager .pager-btns, .dt-pager .pager-btns { gap: 6px; }
 #recentPager .btn-sm, .dt-pager .btn-sm { height: 28px; min-width: 28px; padding: 0 6px; justify-content: center; }
@@ -2091,7 +2087,7 @@ a.pager-num, .pager-btns a.btn { text-decoration: none; }
 .btn.mx-cancel:hover { background: var(--red-soft); border-color: var(--red); }
 .btn.mx-edit[hidden], .btn.mx-cancel[hidden] { display: none; }
 /* permissions matrix: rows scroll inside the card, the role heading stays pinned on top */
-.table-wrap.mx-scroll { max-height: min(62vh, 480px); overflow-y: auto; overscroll-behavior: contain; }
+.table-wrap.mx-scroll { max-height: min(62vh, 480px); overflow-y: auto; } /* at its end the page scrolls on */
 .table-wrap.mx-scroll thead th { z-index: 2; }
 /* matrix header below 1200px: one grid instead of stacked rows.
    Tablet: search | module | Edit on one line. Phone: search full width, then module beside Edit;
@@ -3689,7 +3685,7 @@ textarea:focus, textarea:focus-visible,
 }
 
 /* project activity timeline (entries styled by .lead-events) */
-#projTimeline { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 6px; } /* scrolls inside the card */
+#projTimeline { max-height: 320px; overflow-y: auto; scrollbar-width: thin; padding-right: 6px; } /* scrolls inside the card */
 
 @media (max-width: 768px) {
   /* project page sections: smaller titles, compact "+ New" buttons on the title row */
@@ -3992,6 +3988,21 @@ textarea:focus, textarea:focus-visible,
   .table-filters .recent-search { flex: 0 1 300px; min-width: 0; }
   .table-filters .select-wrap.mini { flex: 0 0 200px; }
   .table-filters .select-wrap.mini select { width: 100%; }
+  /* reports with many filters: the boxes share the line so the search stays readable and nothing drops below */
+  .card-head.recent-head #expFilters .select-wrap.mini { flex: 0 1 170px; min-width: 0; }
+  .card-head.recent-head #expFilters .select-wrap.mini select { min-width: 0; }
+  .card-head.recent-head #expFilters .recent-search { flex: 1 0 170px; max-width: 300px; }
+  #workLeads .est-filters .recent-search { flex: 1 1 170px; }
+  #workLeads .est-filters .est-range { flex: 0 1 150px; min-width: 0; }
+  #workLeads .est-filters .est-range select { width: 100%; min-width: 0; }
+}
+/* a filter row without a title (.head-tools): below desktop the filters take the line and the buttons go under them */
+@media (max-width: 1199px) {
+  .card-head.recent-head.head-tools:has(> .table-export) > .head-actions { flex: 1 1 100%; }
+  .card-head.recent-head.head-tools .table-filters,
+  #workLeads .recent-filters { flex-wrap: wrap; }
+  .head-tools .table-filters .recent-search { flex: 1 1 220px; }
+  .head-tools .table-filters .select-wrap.mini { flex: 1 1 130px; }
 }
 
 /* both columns end on the same line: the last card in each column grows to fill it */

@@ -99,16 +99,13 @@ class ReportService
     /**
      * Every row of the estimation Leads & Quotations report, for the Excel and PDF exports.
      *
+     * @param  Collection<int, Lead>  $leads  with assignedEngineer, createdBy and latestQuotation loaded
      * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    public function estimationLeadReport(User $user, array $filters, string $view, string $dateDirection = 'desc'): array
+    public function estimationLeadReport(Collection $leads, array $filters, string $view): array
     {
-        $rows = $this->applyEstimationLeadView($this->estimationLeadsQuery($user, $filters), $view)
-            ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
-            ->orderBy('lead_date', $dateDirection)
-            ->orderBy('id', $dateDirection)
-            ->get()
+        $rows = $leads->values()
             ->map(fn (Lead $lead, int $index) => [
                 $index + 1,
                 $lead->lead_number,
@@ -157,16 +154,17 @@ class ReportService
     }
 
     /**
-     * Every row of the user's own petty cash ledger, newest first, for the Excel and PDF exports.
+     * A user's petty cash ledger for the Excel and PDF exports, in the order given.
      *
+     * @param  list<array<string, mixed>>  $history  rows of engineerCashLedger()
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    public function pettyCashReport(User $user, string $dateDirection = 'desc'): array
+    public function pettyCashReport(User $user, array $history): array
     {
-        $history = $this->engineerCashLedger($user)['history'];
-        $history = $dateDirection === 'asc' ? $history : array_reverse($history);
         // the engineer's page has no notes column
         $withNotes = ! $user->isEngineer();
+        $totalDebit = round(array_sum(array_column($history, 'in')), 2);
+        $totalCredit = round(array_sum(array_column($history, 'out')), 2);
 
         return [
             'title' => "{$user->name}_Petty Cash",
@@ -197,6 +195,12 @@ class ReportService
                         $entry['out'] > 0 ? $entry['out'] : null,
                         $entry['balance'],
                     ], $history, array_keys($history)),
+                    // printed under the table in the PDF
+                    'totals' => [
+                        ['label' => 'Total Debit', 'type' => 'money_in', 'value' => $totalDebit],
+                        ['label' => 'Total Credit', 'type' => 'money_out', 'value' => $totalCredit],
+                        ['label' => 'Closing Balance', 'type' => 'balance', 'value' => round($totalDebit - $totalCredit, 2)],
+                    ],
                 ],
             ],
         ];

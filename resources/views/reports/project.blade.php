@@ -97,13 +97,7 @@
                     <tr>
                         <th class="rl-no dt-no">Sl No</th>
                         @include('partials.date-sort', ['sortKey' => 'income_sort', 'sortPage' => 'income_page', 'sortAnchor' => 'projectIncome'])
-                        <th>Invoice Number</th>
-                        <th>Description</th>
-                        <th>Client</th>
-                        <th class="num">Invoice Amount (AED)</th>
-                        <th class="num">Tax (AED)</th>
-                        <th>Invoice Status</th>
-                        <th>Payment Status</th>
+                        @include('partials.column-sort', ['sortKey' => 'income_sort', 'sortPage' => 'income_page', 'sortAnchor' => 'projectIncome', 'sortColumns' => ['invoice_number' => 'Invoice Number', 'description' => 'Description', 'client' => 'Client', 'invoice_amount' => 'Invoice Amount (AED)', 'tax_amount' => 'Tax (AED)', 'invoice_status' => 'Invoice Status', 'payment_status' => 'Payment Status'], 'sortNumbers' => ['invoice_amount', 'tax_amount']])
                     </tr>
                 </thead>
                 <tbody>
@@ -171,16 +165,7 @@
                     <tr>
                         <th class="rl-no dt-no">Sl No</th>
                         @include('partials.date-sort', ['sortKey' => 'expense_sort', 'sortPage' => 'expense_page', 'sortAnchor' => 'projectExpenses'])
-                        <th>Expense No</th>
-                        <th>Category</th>
-                        <th>Description</th>
-                        <th>Vendor / Supplier</th>
-                        <th class="num">Amount (AED)</th>
-                        <th class="num">Tax (AED)</th>
-                        <th>Payment Method</th>
-                        <th>Receipt</th>
-                        <th>Branch</th>
-                        <th>Created By</th>
+                        @include('partials.column-sort', ['sortKey' => 'expense_sort', 'sortPage' => 'expense_page', 'sortAnchor' => 'projectExpenses', 'sortColumns' => ['expense_number' => 'Expense No', 'category' => 'Category', 'description' => 'Description', 'vendor' => 'Vendor / Supplier', 'amount' => 'Amount (AED)', 'tax' => 'Tax (AED)', 'payment_method' => 'Payment Method', 'receipt' => 'Receipt', 'branch' => 'Branch', 'created_by' => 'Created By'], 'sortNumbers' => ['amount', 'tax']])
                     </tr>
                 </thead>
                 <tbody>

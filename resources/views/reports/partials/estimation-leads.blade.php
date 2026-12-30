@@ -73,15 +73,9 @@
             <thead>
                 <tr>
                     <th class="rl-no">Sl No</th>
-                    <th>Lead No</th>
+                    @include('partials.column-sort', ['sortKey' => 'lead_sort', 'sortPage' => 'lead_page', 'sortAnchor' => 'detailedLeads', 'sortColumns' => ['number' => 'Lead No']])
                     @include('partials.date-sort', ['sortKey' => 'lead_sort', 'sortPage' => 'lead_page', 'sortAnchor' => 'detailedLeads'])
-                    <th>Client Name</th>
-                    <th>Project</th>
-                    <th>Assigned Engineer</th>
-                    <th>Estimation User</th>
-                    <th>Quotation</th>
-                    <th>Quote Status</th>
-                    <th class="num">Quote Value (AED)</th>
+                    @include('partials.column-sort', ['sortKey' => 'lead_sort', 'sortPage' => 'lead_page', 'sortAnchor' => 'detailedLeads', 'sortColumns' => ['client' => 'Client Name', 'project' => 'Project', 'engineer' => 'Assigned Engineer', 'estimator' => 'Estimation User', 'quote' => 'Quotation', 'quote_status' => 'Quote Status', 'quote_value' => 'Quote Value (AED)'], 'sortNumbers' => ['quote_value']])
                 </tr>
             </thead>
             <tbody>

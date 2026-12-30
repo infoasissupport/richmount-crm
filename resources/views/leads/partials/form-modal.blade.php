@@ -68,7 +68,11 @@
                     {{-- Row 3: RFQ / PR Number & Project Subject --}}
                     <label class="field">
                         <span class="field-label req">RFQ / PR Number</span>
-                        <input name="rfq_number" id="leadRfqInput" maxlength="50" placeholder="RFQ / PR Number">
+                        <input name="rfq_number" id="leadRfqInput" maxlength="50" placeholder="RFQ / PR Number" autocomplete="off">
+                        <div class="rfq-dup-warn" id="leadRfqWarning" hidden role="status" aria-live="polite">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+                            <span id="leadRfqWarningText"></span>
+                        </div>
                     </label>
 
                     <label class="field">
@@ -203,6 +207,69 @@
     const nextLeadNumbersByBranch = @json($nextLeadNumbersByBranch ?? []);
     const defaultNextLeadNumber = @json($defaultLeadNumberPreview);
     const defaultLeadBranchId = @json($defaultLeadBranchId ? (string) $defaultLeadBranchId : '');
+    const checkRfqUrl = @json(route('leads.check-rfq'));
+    let editingLeadId = null;
+    let rfqCheckTimer = null;
+    let rfqCheckController = null;
+
+    function hideRfqWarning() {
+        const box = document.getElementById('leadRfqWarning');
+        const text = document.getElementById('leadRfqWarningText');
+        if (box) {
+            box.hidden = true;
+            box.classList.remove('is-same-client');
+        }
+        if (text) text.textContent = '';
+    }
+
+    function scheduleRfqCheck(delayMs) {
+        clearTimeout(rfqCheckTimer);
+        rfqCheckTimer = setTimeout(runRfqCheck, typeof delayMs === 'number' ? delayMs : 250);
+    }
+
+    function runRfqCheck() {
+        const rfqInput = document.getElementById('leadRfqInput');
+        const companyInput = document.getElementById('leadCompanyInput');
+        const box = document.getElementById('leadRfqWarning');
+        const text = document.getElementById('leadRfqWarningText');
+        if (!rfqInput || !box || !text) return;
+
+        const rfq = rfqInput.value.trim();
+        if (!rfq) {
+            rfqCheckController?.abort();
+            hideRfqWarning();
+            return;
+        }
+
+        const params = new URLSearchParams({
+            rfq_number: rfq,
+            company_name: companyInput ? companyInput.value.trim() : '',
+        });
+        if (editingLeadId) {
+            params.set('exclude_id', String(editingLeadId));
+        }
+
+        rfqCheckController?.abort();
+        rfqCheckController = new AbortController();
+
+        fetch(checkRfqUrl + '?' + params.toString(), {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            signal: rfqCheckController.signal,
+        })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data || rfqInput.value.trim() !== rfq) return;
+                if (data.exists && data.message) {
+                    text.textContent = data.message;
+                    box.classList.toggle('is-same-client', !!data.same_client);
+                    box.hidden = false;
+                } else {
+                    hideRfqWarning();
+                }
+            })
+            .catch(function () {});
+    }
 
     function showLeadModal() {
         var m = document.getElementById('leadModal');
@@ -217,6 +284,8 @@
     }
 
     function openNewLeadModal() {
+        editingLeadId = null;
+        hideRfqWarning();
         document.getElementById('leadModalTitle').textContent = 'New Lead';
         document.getElementById('leadMethod').value = 'POST';
         document.getElementById('leadForm').action = "{{ route('leads.store') }}";
@@ -244,6 +313,8 @@
     }
 
     function openEditLeadModal(lead) {
+        editingLeadId = lead.id || null;
+        hideRfqWarning();
         document.getElementById('leadModalTitle').textContent = 'Edit Lead';
         document.getElementById('leadMethod').value = 'PUT';
         document.getElementById('leadForm').action = "{{ route('leads.update', '__ID__') }}".replace('__ID__', lead.id);
@@ -275,6 +346,7 @@
         document.getElementById('leadRecordedByInput').value = lead.recorded_by || '';
         document.getElementById('saveLeadBtn').innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg> Save Changes';
         showLeadModal();
+        if (lead.rfq_number) scheduleRfqCheck(0);
     }
 
     function openAddClientPrompt() {
@@ -310,8 +382,14 @@
             datalist.appendChild(opt);
         }
         closeAddClientModal();
+        scheduleRfqCheck(0);
     }
     // Esc closes the Add Client popup alone, leaving the lead form open
+    document.getElementById('leadRfqInput')?.addEventListener('input', function () { scheduleRfqCheck(250); });
+    document.getElementById('leadRfqInput')?.addEventListener('blur', function () { scheduleRfqCheck(0); });
+    document.getElementById('leadCompanyInput')?.addEventListener('input', function () { scheduleRfqCheck(250); });
+    document.getElementById('leadCompanyInput')?.addEventListener('change', function () { scheduleRfqCheck(0); });
+
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && document.getElementById('addClientModal').style.display !== 'none') {
             e.stopImmediatePropagation();
@@ -337,6 +415,11 @@
         var picked = select.options[select.selectedIndex];
         if (picked && picked.value && picked.style.display === 'none') select.value = '';
     }
+
+    document.getElementById('leadRfqInput')?.addEventListener('input', function () { scheduleRfqCheck(250); });
+    document.getElementById('leadRfqInput')?.addEventListener('blur', function () { scheduleRfqCheck(0); });
+    document.getElementById('leadCompanyInput')?.addEventListener('input', function () { scheduleRfqCheck(250); });
+    document.getElementById('leadCompanyInput')?.addEventListener('change', function () { scheduleRfqCheck(0); });
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && document.getElementById('leadModal').style.display !== 'none') closeLeadModal();

@@ -309,6 +309,7 @@
     // Switch the shared form between "add" (POST /expenses) and "edit" (PUT /expenses/{id}).
     function setExpenseFormMode(expense) {
         const form = document.getElementById('expenseForm');
+        window.resetFormSubmissionState && window.resetFormSubmissionState(form);
         const isEdit = !!expense;
         const isResubmit = isEdit && expense.status === 'rejected';
 

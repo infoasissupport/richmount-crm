@@ -80,6 +80,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
 
     // Phase 2: Leads Management
+    Route::get('/leads/check-rfq', [LeadController::class, 'checkRfq'])->name('leads.check-rfq');
     Route::post('/leads/bulk-assign', [LeadController::class, 'bulkAssign'])->name('leads.bulk-assign');
     Route::post('/leads/{lead}/assign', [LeadController::class, 'assign'])->name('leads.assign');
     Route::post('/leads/{lead}/close', [LeadController::class, 'close'])->name('leads.close');

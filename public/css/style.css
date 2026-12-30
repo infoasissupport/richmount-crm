@@ -440,6 +440,52 @@ margin-right: auto;
 .btn-view { background: #3A3A86; color: #fff; border: 1px solid #3A3A86; }
 .btn-view:hover { background: #2A2A6E; border-color: #2A2A6E; }
 
+@keyframes rm-spin {
+  to { transform: rotate(360deg); }
+}
+.btn.is-loading,
+.act.is-loading,
+button.is-loading {
+  opacity: .85;
+  cursor: wait;
+  pointer-events: none;
+}
+.btn.is-loading .ic,
+.act.is-loading .ic {
+  display: none;
+}
+.btn-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  animation: rm-spin .65s linear infinite;
+}
+.rfq-dup-warn {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--amber-soft, #FEF3C7);
+  border: 1px solid #F59E0B;
+  color: #92400E;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.35;
+}
+.rfq-dup-warn.is-same-client {
+  background: var(--red-soft, #FEE2E2);
+  border-color: #EF4444;
+  color: #991B1B;
+}
+.rfq-dup-warn .ic { flex: none; margin-top: 1px; }
+.rfq-dup-warn[hidden] { display: none; }
+
 
 .split-btn { display: flex; position: relative; }
 a.btn { text-decoration: none; }

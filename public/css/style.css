@@ -451,19 +451,27 @@ button.is-loading {
   pointer-events: none;
 }
 .btn.is-loading .ic,
-.act.is-loading .ic {
+.act.is-loading .ic,
+button.is-loading .ic {
   display: none;
 }
-.btn-spinner {
+/* the selectors with "button" keep the circle round inside buttons that style their own spans, such as menu items */
+.btn-spinner,
+button.is-loading > .btn-spinner {
   display: inline-block;
+  box-sizing: border-box;
   width: 14px;
+  min-width: 0;
   height: 14px;
+  margin: 0;
+  padding: 0;
   flex: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 999px;
   animation: rm-spin .65s linear infinite;
 }
+button.pop-item.is-loading > .btn-spinner { width: 16px; height: 16px; }
 .rfq-dup-warn {
   margin-top: 6px;
   padding: 7px 10px;
@@ -1055,10 +1063,10 @@ body.fp-lock { overflow: hidden; }
 .table th.dt-no, .table td.dt-no, .table th.rl-no, .table td.rl-no { text-align: center; }
 .table th.dt-no, .table th.rl-no { color: inherit; }
 /* date headings with up / down arrows; the arrow in use is coloured (partials/date-sort) */
-.th-sort :is(a, button) { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: none; cursor: pointer; }
+.th-sort :is(a, button) { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: none; cursor: pointer; }
 .th-sort :is(a, button):hover { color: var(--primary); }
 .sort-arrows { display: inline-flex; }
-.table .sort-arrows .ic { vertical-align: 0; stroke-width: 2.4; opacity: .55; }
+.table .sort-arrows .ic { width: 12px; height: 12px; vertical-align: 0; stroke-width: 2.4; opacity: .55; }
 .table .sort-arrows .ic + .ic { margin-left: -3px; }
 .table .th-sort[aria-sort=ascending] .sort-up, .table .th-sort[aria-sort=descending] .sort-down { color: var(--primary); opacity: 1; }
 .code-chip { display: inline-block; padding: 4px 9px; border-radius: 6px; background: var(--gray-soft); color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }

@@ -1,8 +1,10 @@
 {{--
-    Downloaded report (landscape): title and tables only, without the company letterhead or footer.
+    Downloaded report (landscape): title on the left, company logo on the right, then the tables; no letterhead or footer.
     Needs $report (title, filters, summary and one or more tables, built by ReportService) and $user.
 --}}
 @php
+    $logo = public_path('images/rich-mount-logo.png');
+
     // Helvetica has no Arabic letters, so text outside its character set is printed in DejaVu Sans
     $fontClass = fn (mixed $value): string => preg_match('/[^\x{0000}-\x{00FF}\x{2013}-\x{2026}]/u', (string) $value) ? 'uni' : '';
 
@@ -36,9 +38,11 @@
         .uni { font-family: 'DejaVu Sans', sans-serif; }
 
         .header-table { margin: 0 0 12px; }
-        .header-table td { vertical-align: bottom; }
+        .header-table td { vertical-align: middle; }
+        .header-table .logo { width: 150px; text-align: right; }
+        .header-table .logo img { height: 92px; margin: -12px -11px -10px 0; } /* the image has empty space around the logo */
         .header-table h1 { margin: 0; font-size: 20px; line-height: 1.1; color: #941C3C; text-transform: uppercase; }
-        .header-table .info { text-align: right; font-size: 11px; color: #555; }
+        .header-table .info { margin-top: 7px; font-size: 11px; color: #555; }
         .header-table .info b { color: #121418; }
 
         .meta-table { margin-bottom: 14px; background: #fafafa; border: 1px solid #eee; }
@@ -66,17 +70,27 @@
         .pill.square { padding: 4px 8px; border-radius: 5px; }
         .pill.long { white-space: normal; border-radius: 6px; }
         .pill .dot { display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 3px; vertical-align: middle; }
+        /* totals in one line on the right, the last one in a box */
+        .totals-table { width: auto; margin: 0 0 14px auto; page-break-inside: avoid; }
+        .totals-table td { padding: 0 0 0 22px; text-align: right; vertical-align: middle; white-space: nowrap; }
+        .totals-table small { display: block; margin-bottom: 4px; font-size: 9.5px; letter-spacing: .4px; text-transform: uppercase; color: #7A808A; }
+        .totals-table b { font-size: 12.5px; }
+        .totals-table .closing { padding: 9px 14px; background: #F7F8FA; border: 1px solid #E6E8EC; border-radius: 8px; }
+        .totals-table .closing b { font-size: 15px; }
         .items-table .empty { text-align: center; color: #777; padding: 18px; }
     </style>
 </head>
 <body>
     <table class="header-table">
         <tr>
-            <td><h1>{{ $report['title'] }}</h1></td>
-            <td class="info">
-                Prepared for: <b class="{{ $fontClass($user->name) }}">{{ $user->name }}</b> &bull; Generated: <b>{{ now()->format('d M Y, h:i A') }}</b>
-                @if($report['filters'])<br><span class="{{ $fontClass(implode($report['filters'])) }}">{{ implode(' | ', $report['filters']) }}</span>@endif
+            <td>
+                <h1>{{ $report['title'] }}</h1>
+                <div class="info">
+                    Prepared for: <b class="{{ $fontClass($user->name) }}">{{ $user->name }}</b> &bull; Generated: <b>{{ now()->format('d M Y, h:i A') }}</b>
+                    @if($report['filters'])<br><span class="{{ $fontClass(implode($report['filters'])) }}">{{ implode(' | ', $report['filters']) }}</span>@endif
+                </div>
             </td>
+            <td class="logo">@if(is_file($logo))<img src="{{ $logo }}" alt="Rich Mount">@endif</td>
         </tr>
     </table>
 
@@ -121,6 +135,21 @@
                 @endforelse
             </tbody>
         </table>
+        @isset($table['totals'])
+        <table class="totals-table">
+            <tr>
+                @foreach($table['totals'] as $total)
+                    @php $totalColor = ['money_in' => $tones['green'][0], 'money_out' => $tones['red'][0]][$total['type']] ?? $tones['primary'][0]; @endphp
+                    <td>
+                        <div class="{{ $loop->last ? 'closing' : '' }}">
+                            <small>{{ $total['label'] }}</small>
+                            <b style="color: {{ $totalColor }};">AED {{ number_format($total['value'], 2) }}</b>
+                        </div>
+                    </td>
+                @endforeach
+            </tr>
+        </table>
+        @endisset
     @endforeach
 </body>
 </html>

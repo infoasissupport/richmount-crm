@@ -286,4 +286,66 @@ class VendorTest extends TestCase
                 'label' => 'Al Futtaim L.L C (TRN: 100555666777888)',
             ]);
     }
+
+    public function test_accountant_can_select_zoho_vendor_while_approving_engineer_expense(): void
+    {
+        $zohoVendor = Vendor::factory()->create([
+            'zoho_contact_id' => 'zc_alfuttaim_555',
+            'name' => 'Al Futtaim L.L C',
+            'trn' => '100555666777888',
+            'address' => 'Festival Tower, Dubai',
+        ]);
+
+        // Engineer records scanned vendor details (not linked to Vendor List yet)
+        $expense = $this->makePendingExpense();
+        $this->assertNull($expense->vendor_id);
+        $this->assertSame('Typed By Engineer', $expense->vendor_name);
+
+        // Finance page renders approve modal with Zoho Vendor List picker
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="approveExpenseModal"', false)
+            ->assertSee('id="approveExpenseVendorPick"', false)
+            ->assertSee('Al Futtaim L.L C (TRN: 100555666777888)');
+
+        // Accountant selects correct Zoho vendor and approves (with verify_bill)
+        $this->actingAs($this->accountant)
+            ->post("/finance/expenses/{$expense->id}/approve", [
+                'verify_bill' => '1',
+                'vendor_id' => $zohoVendor->id,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $expense->refresh();
+        $this->assertSame('approved', $expense->status);
+        $this->assertNotNull($expense->verified_at);
+        $this->assertSame($zohoVendor->id, $expense->vendor_id);
+        $this->assertSame('Al Futtaim L.L C', $expense->vendor_name);
+        $this->assertSame('100555666777888', $expense->vendor_trn);
+        $this->assertSame('Festival Tower, Dubai', $expense->vendor_address);
+
+        // Also supports creating a new vendor right during approval
+        $secondExpense = $this->makePendingExpense();
+        $this->actingAs($this->accountant)
+            ->post("/finance/expenses/{$secondExpense->id}/approve", [
+                'verify_bill' => '0',
+                'create_vendor' => '1',
+                'vendor_name' => 'New Zoho Vendor LLC',
+                'vendor_trn' => '100777888999000',
+                'vendor_address' => 'Business Bay, Dubai',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $secondExpense->refresh();
+        $this->assertSame('approved', $secondExpense->status);
+        $this->assertNull($secondExpense->verified_at);
+        $this->assertSame('New Zoho Vendor LLC', $secondExpense->vendor_name);
+        $this->assertDatabaseHas('vendors', [
+            'id' => $secondExpense->vendor_id,
+            'name' => 'New Zoho Vendor LLC',
+            'trn' => '100777888999000',
+        ]);
+    }
 }

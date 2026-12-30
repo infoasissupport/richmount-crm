@@ -15,6 +15,7 @@ use App\Services\TransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class FinanceController extends Controller
@@ -133,6 +134,28 @@ class FinanceController extends Controller
     {
         $this->authorize('approve', $expense);
 
+        $validated = $request->validate([
+            'vendor_id' => [
+                Rule::prohibitedIf(fn () => $request->boolean('create_vendor')),
+                'nullable',
+                'integer',
+                Rule::exists('vendors', 'id'),
+            ],
+            'create_vendor' => ['nullable', 'boolean'],
+            'vendor_name' => [
+                'nullable',
+                'string',
+                'max:150',
+                Rule::when($request->boolean('create_vendor'), ['required', Rule::unique('vendors', 'name')]),
+            ],
+            'vendor_trn' => ['nullable', 'string', 'max:50'],
+            'vendor_address' => ['nullable', 'string', 'max:500'],
+        ], [
+            'vendor_name.required' => "Enter the new vendor's name.",
+            'vendor_name.unique' => 'This vendor is already in the vendor list. Select it from the list instead.',
+        ]);
+
+        $expense = $this->expenseService->assignVendorForApproval($expense, $validated, $request->user());
         $this->expenseService->approveExpense($expense, $request->user());
 
         // "Approve" on a pending bill: the physical bill is in hand and correct, so verify it in the same step.

@@ -219,6 +219,7 @@ class Expense extends Model
             'pending' => 'amber',
             'approved' => 'primary',
             'rejected' => 'red',
+            'void' => 'gray',
             default => 'gray',
         };
     }
@@ -235,6 +236,8 @@ class Expense extends Model
             'status' => $this->status,
             'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,
             'update_url' => route('expenses.update', $this),
+            'can_void' => (bool) auth()->user()?->can('void', $this),
+            'void_url' => auth()->user()?->can('void', $this) ? route('expenses.void', $this) : null,
             'category' => $this->category,
             'wages_party' => $this->wages_party,
             'vehicle_id' => $this->vehicle_id,
@@ -277,6 +280,11 @@ class Expense extends Model
         $money = fn ($value) => 'AED '.number_format((float) $value, 2);
         $vatRate = (float) ($this->vat_rate ?? 0.05);
 
+        $isRejectedOrVoid = in_array($this->status, ['rejected', 'void'], true);
+        $decisionActor = $this->approvedBy
+            ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '')
+            : null;
+
         $expense = array_filter([
             ['Submitted By', $this->user?->name],
             ['Branch', $this->branch?->name],
@@ -291,7 +299,9 @@ class Expense extends Model
                 default => 'Cash (Petty Cash)',
             }],
             ['Payment Due', $this->payment_due_date?->format('d M Y')],
-            ['Approved By', $this->approvedBy ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '') : null],
+            ['Approved By', $this->status === 'approved' ? $decisionActor : null],
+            ['Verified By', $this->status === 'approved' && $this->verifiedBy ? $this->verifiedBy->name.($this->verified_at ? ' · '.$this->verified_at->format('d M Y') : '') : null],
+            ['Rejected By', $isRejectedOrVoid ? $decisionActor : null],
         ], fn ($row) => filled($row[1]));
 
         $invoice = array_filter([
@@ -305,19 +315,21 @@ class Expense extends Model
         ], fn ($row) => filled($row[1]));
 
         return [
+            'id' => $this->id,
             'expense_number' => $this->expense_number,
             // popup header: type, date and branch next to the total; the approval line at the bottom
             'summary' => [
                 'category' => $this->category ? $this->categoryLabel() : 'Expense',
                 'date' => $this->date?->format('d M Y'),
                 'branch' => $this->branch?->name,
-                'approval' => $this->approvedBy
-                    ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '')
-                    : null,
+                'approval' => $this->status === 'approved' ? $decisionActor : null,
+                'rejection' => $isRejectedOrVoid ? $decisionActor : null,
             ],
             'status' => ucfirst($this->status),
             'status_tone' => $this->statusTone(),
-            'rejection_reason' => $this->status === 'rejected' ? $this->rejection_reason : null,
+            'rejection_reason' => $isRejectedOrVoid ? $this->rejection_reason : null,
+            'can_void' => (bool) auth()->user()?->can('void', $this),
+            'void_url' => auth()->user()?->can('void', $this) ? route('expenses.void', $this) : null,
             'receipt_url' => $this->receipt_file ? asset('storage/'.$this->receipt_file) : null,
             'sections' => array_filter([
                 'Expense' => array_values($expense),

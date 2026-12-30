@@ -32,7 +32,7 @@ class ExpenseService
     /**
      * Values the Expense History filter accepts.
      */
-    public const HISTORY_TABS = ['all', 'pending', 'approved', 'rejected', 'cash', 'card', Expense::TYPE_CREDIT_BILL];
+    public const HISTORY_TABS = ['all', 'pending', 'approved', 'rejected', 'void', 'cash', 'card', Expense::TYPE_CREDIT_BILL];
 
     /**
      * Status choices for the Expense Bills filter, keyed by the bill_status query value.
@@ -68,7 +68,7 @@ class ExpenseService
         return Expense::accessibleBy($user)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
             ->when(array_key_exists((string) $tab, Expense::PAYMENT_TYPES), fn ($q) => $q->where('type', $tab))
-            ->when(in_array($tab, ['pending', 'approved', 'rejected'], true), fn ($q) => $q->where('status', $tab))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected', 'void'], true), fn ($q) => $q->where('status', $tab))
             ->when(filled($filters['branch_id'] ?? null), fn ($q) => $q->where('branch_id', $filters['branch_id']))
             ->when($periodStart, fn ($q) => $q->whereDate('date', '>=', $periodStart->toDateString()))
             ->when($search !== '', function ($q) use ($search) {
@@ -94,15 +94,17 @@ class ExpenseService
      */
     public function billQueueQueries(): array
     {
+        $relations = ['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy', 'verifiedBy'];
+
         return [
-            'pending' => Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
+            'pending' => Expense::with($relations)
                 ->where('status', 'pending')
                 ->latest('date'),
             // approved bills waiting for Accounts to confirm, and the most recently confirmed ones
-            'awaiting' => Expense::with(['project', 'branch', 'user', 'approvedBy'])
+            'awaiting' => Expense::with($relations)
                 ->awaitingVerification()
                 ->latest('approved_at'),
-            'confirmed' => Expense::with(['project', 'branch', 'user', 'approvedBy', 'verifiedBy'])
+            'confirmed' => Expense::with($relations)
                 ->verified()
                 ->latest('verified_at'),
         ];
@@ -207,8 +209,8 @@ class ExpenseService
             $lines = $this->buildLineItems($data['items'] ?? [], $vatRate);
             [$subtotal, $vatAmount, $grandTotal] = $this->resolveExpenseTotals($data, $vatRate, $lines);
 
-            $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
-            $status = $isAccountant && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
+            $autoApprove = $author->isSuperAdmin() || $author->isAccountant() || $author->can('expenses.approve');
+            $status = $autoApprove && ($data['auto_approve'] ?? true) ? 'approved' : 'pending';
 
             $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
 
@@ -239,6 +241,8 @@ class ExpenseService
                 'status' => $status,
                 'approved_by_id' => $status === 'approved' ? $author->id : null,
                 'approved_at' => $status === 'approved' ? now() : null,
+                'verified_by_id' => $status === 'approved' ? $author->id : null,
+                'verified_at' => $status === 'approved' ? now() : null,
             ]);
 
             $expense->items()->createMany($lines);
@@ -520,6 +524,28 @@ class ExpenseService
         }
 
         return $expense;
+    }
+
+    /**
+     * Void a rejected expense so it is closed out instead of resubmitted.
+     */
+    public function voidExpense(Expense $expense, User $actor): Expense
+    {
+        if ($expense->status !== 'rejected') {
+            throw ValidationException::withMessages([
+                'expense' => 'Only rejected expenses can be voided.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($expense, $actor) {
+            $expense->update([
+                'status' => 'void',
+            ]);
+
+            AuditService::log('voided', $expense, "Voided rejected expense {$expense->expense_number} by {$actor->name}");
+
+            return $expense;
+        });
     }
 
     /**

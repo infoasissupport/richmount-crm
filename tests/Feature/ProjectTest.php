@@ -1469,4 +1469,56 @@ class ProjectTest extends TestCase
         $this->assertSame('First notes.', $wcc->fresh()->work_description);
         $this->assertSame(1, $project->workCompletionCertificates()->count());
     }
+
+    public function test_project_expenses_hide_rejected_and_void_expenses(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $project = Project::where('status', 'inprogress')->firstOrFail();
+
+        foreach ([
+            ['num' => 'EXP-PRJ-PEND', 'vendor' => 'Pending Vendor', 'status' => 'pending'],
+            ['num' => 'EXP-PRJ-APPR', 'vendor' => 'Approved Vendor', 'status' => 'approved'],
+            ['num' => 'EXP-PRJ-REJ', 'vendor' => 'Rejected Vendor', 'status' => 'rejected'],
+            ['num' => 'EXP-PRJ-VOID', 'vendor' => 'Void Vendor', 'status' => 'void'],
+        ] as $row) {
+            Expense::create([
+                'expense_number' => $row['num'],
+                'project_id' => $project->id,
+                'branch_id' => $project->branch_id,
+                'user_id' => $engineer->id,
+                'category' => 'purchase',
+                'vendor_name' => $row['vendor'],
+                'date' => now()->toDateString(),
+                'type' => 'cash',
+                'subtotal' => 100,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'grand_total' => 100,
+                'status' => $row['status'],
+            ]);
+        }
+
+        $this->actingAs($accountant)
+            ->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('EXP-PRJ-PEND')
+            ->assertSee('EXP-PRJ-APPR')
+            ->assertDontSee('EXP-PRJ-REJ')
+            ->assertDontSee('EXP-PRJ-VOID')
+            ->assertDontSee('<option value="rejected"', false)
+            ->assertDontSee('<option value="void"', false);
+
+        Sanctum::actingAs($accountant);
+        $apiNumbers = collect($this->getJson("/api/v1/projects/{$project->id}")
+            ->assertOk()
+            ->json('project.expenses'))
+            ->pluck('expense_number')
+            ->all();
+
+        $this->assertContains('EXP-PRJ-PEND', $apiNumbers);
+        $this->assertContains('EXP-PRJ-APPR', $apiNumbers);
+        $this->assertNotContains('EXP-PRJ-REJ', $apiNumbers);
+        $this->assertNotContains('EXP-PRJ-VOID', $apiNumbers);
+    }
 }

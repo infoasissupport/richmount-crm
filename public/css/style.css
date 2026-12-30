@@ -3962,8 +3962,10 @@ textarea:focus, textarea:focus-visible,
 .xv-amount-cell b { font-size: 14.5px; color: var(--text); white-space: nowrap; }
 .xv-amount-cell.grand { background: var(--primary-soft); }
 .xv-amount-cell.grand b { color: var(--primary); font-size: 16px; }
-.xv-approval { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--green-soft); color: var(--green); font-size: 13px; font-weight: 600; }
-.xv-approval .ic { flex: none; }
+.xv-approval, .xv-rejection { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.xv-approval { background: var(--green-soft); color: var(--green); }
+.xv-rejection { background: var(--red-soft); color: var(--red); }
+.xv-approval .ic, .xv-rejection .ic { flex: none; }
 @media (max-width: 640px) {
   .xv-hero { flex-direction: column; }
   .xv-hero-total { align-items: flex-start; text-align: left; }

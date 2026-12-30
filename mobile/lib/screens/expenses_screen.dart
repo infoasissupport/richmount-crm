@@ -274,6 +274,35 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
   }
 
+  Future<void> _voidExpense(Map<String, dynamic> exp) async {
+    final expNo = exp['expense_number']?.toString() ?? 'this expense';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Void expense?'),
+        content: Text('$expNo will be marked as Void and can no longer be resubmitted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RmColors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Void'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final res = await ApiClient.instance.postJson('/expenses/${exp['id']}/void');
+      if (mounted) {
+        showAppSnack(context, res['message']?.toString() ?? 'Expense voided.');
+        _load();
+      }
+    } catch (e) {
+      if (mounted) showAppSnack(context, e.toString(), isError: true);
+    }
+  }
+
   void _openExpenseDetails(Map<String, dynamic> exp) {
     final payload = exp['view_payload'] is Map
         ? Map<String, dynamic>.from(exp['view_payload'] as Map)
@@ -367,15 +396,39 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             const SizedBox(height: 4),
             Text(exp['description'].toString(), style: const TextStyle(fontSize: 13.5)),
           ],
-          if (exp['can_edit'] == true && !widget.auth.isTransferLocked) ...[
+          if (!widget.auth.isTransferLocked && (exp['can_edit'] == true || exp['can_void'] == true)) ...[
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                _openExpenseForm(existing: Map<String, dynamic>.from(exp['edit_payload'] as Map));
-              },
-              icon: const Icon(Icons.edit_outlined, size: 17),
-              label: Text(exp['status'] == 'rejected' ? 'Edit & Resubmit' : 'Edit Pending Expense'),
+            Row(
+              children: [
+                if (exp['can_void'] == true) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: RmColors.red,
+                        side: const BorderSide(color: RmColors.red),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _voidExpense(exp);
+                      },
+                      icon: const Icon(Icons.block_outlined, size: 17),
+                      label: const Text('Void'),
+                    ),
+                  ),
+                  if (exp['can_edit'] == true) const SizedBox(width: 10),
+                ],
+                if (exp['can_edit'] == true)
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _openExpenseForm(existing: Map<String, dynamic>.from(exp['edit_payload'] as Map));
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      label: Text(exp['status'] == 'rejected' ? 'Edit & Resubmit' : 'Edit Pending Expense'),
+                    ),
+                  ),
+              ],
             ),
           ],
         ],
@@ -738,6 +791,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 ('Pending', 'pending'),
                 ('Approved', 'approved'),
                 ('Rejected', 'rejected'),
+                ('Voided', 'void'),
               ])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),

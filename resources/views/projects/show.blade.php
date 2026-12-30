@@ -484,7 +484,7 @@
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
                     <select name="expense_status" aria-label="Filter expenses by status" onchange="this.form.submit()">
                         <option value="">All Status</option>
-                        @foreach(['pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected'] as $statusValue => $statusLabel)
+                        @foreach(['pending' => 'Pending', 'approved' => 'Approved'] as $statusValue => $statusLabel)
                             <option value="{{ $statusValue }}" {{ $expenseStatus === $statusValue ? 'selected' : '' }}>{{ $statusLabel }}</option>
                         @endforeach
                     </select>
@@ -540,6 +540,7 @@
                                     $eTone = match($exp->status) {
                                         'approved' => 'green',
                                         'rejected' => 'red',
+                                        'void' => 'gray',
                                         default => 'warning'
                                     };
                                 @endphp

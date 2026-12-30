@@ -121,7 +121,7 @@
         <div class="bill-panel" data-expense-tab="awaiting" hidden>
             <ul class="bill-cards">
                 @forelse($awaitingVerificationExpenses as $exp)
-                    <li class="bill-card is-{{ $exp->status }}">
+                    <li class="bill-card is-{{ $exp->status }} clickable" title="Click to view {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' onclick="onExpenseBillViewClick(event, this)">
                         <div class="bill-top">
                             <div class="bill-id">
                                 <strong>{{ $exp->expense_number }}</strong>
@@ -167,8 +167,12 @@
                         </div>
 
                         {{-- the late physical bill has arrived: approve it, the card moves to Approved (Bills Received) --}}
-                        @if(auth()->user()->can('verify', $exp) && ! ($isTransferLocked ?? false))
-                            <div class="bill-actions">
+                        <div class="bill-actions">
+                            <button class="btn btn-ghost btn-sm" type="button" onclick="openExpenseViewModal(this.closest('[data-expense-view]'))">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                View
+                            </button>
+                            @if(auth()->user()->can('verify', $exp) && ! ($isTransferLocked ?? false))
                                 <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" data-confirm="The physical bill for {{ $exp->expense_number }} has been received and checked. The expense will move to Approved (Bills Received)." data-confirm-title="Approve expense?" data-confirm-ok="Approve" data-confirm-tone="success">
                                     @csrf
                                     <button class="btn btn-success btn-sm" type="submit">
@@ -176,8 +180,8 @@
                                         Approve
                                     </button>
                                 </form>
-                            </div>
-                        @endif
+                            @endif
+                        </div>
 
                     </li>
                 @empty
@@ -191,7 +195,7 @@
         <div class="bill-panel" data-expense-tab="confirmed" hidden>
             <ul class="bill-cards">
                 @forelse($verifiedExpenses as $exp)
-                    <li class="bill-card is-verified">
+                    <li class="bill-card is-verified clickable" title="Click to view {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' onclick="onExpenseBillViewClick(event, this)">
                         <div class="bill-top">
                             <div class="bill-id">
                                 <strong>{{ $exp->expense_number }}</strong>
@@ -240,6 +244,13 @@
                         <div class="bill-files-row">
                             @include('finance.partials.bill-files', ['exp' => $exp])
                         </div>
+
+                        <div class="bill-actions">
+                            <button class="btn btn-ghost btn-sm" type="button" onclick="openExpenseViewModal(this.closest('[data-expense-view]'))">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                View Details
+                            </button>
+                        </div>
                     </li>
                 @empty
                     <li class="bill-empty">{{ request('bill_search') || request('bill_status', 'all') !== 'all' ? 'No received bills match your search.' : 'No bills received yet.' }}</li>
@@ -272,6 +283,9 @@
     </div>
 </div>
 
+{{-- View Expense Modal (shared with Expense History) --}}
+@include('expenses.partials.view-modal')
+
 @push('scripts')
 <script>
     // Expense Bills tabs; the chosen tab is remembered so it stays open after approve / confirm / upload reloads the page.
@@ -297,6 +311,12 @@
     function onPendingExpenseRowClick(event, row) {
         if (event.target.closest('a, button, form, input, select, textarea')) return;
         openEditExpenseModal(JSON.parse(row.dataset.expense));
+    }
+
+    // Clicking an approved/verified expense bill card opens its detailed read-only View Expense modal.
+    function onExpenseBillViewClick(event, card) {
+        if (event.target.closest('a, button, form, input, select, textarea')) return;
+        openExpenseViewModal(card);
     }
 
     function openRejectExpenseModal(expense) {

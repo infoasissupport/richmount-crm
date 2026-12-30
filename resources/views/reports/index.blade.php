@@ -14,16 +14,6 @@
         @include('partials.page-back')
         <h1>Reports & Analytics</h1>
     </div>
-    <div class="page-actions">
-        <a class="btn btn-ghost" href="{{ route('reports.export', array_merge(['type' => $reportType], request()->query())) }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-            <span><span class="lbl-wide">Export </span>Excel</span>
-        </a>
-        <a class="btn btn-ghost" href="{{ route('reports.pdf', array_merge(['type' => $reportType], request()->query())) }}">
-            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-            <span><span class="lbl-wide">Download </span>PDF</span>
-        </a>
-    </div>
     {{-- Report Navigation Tabs: part of the header so they stay in view while the report scrolls --}}
     @php
         $reportTabs = [
@@ -46,43 +36,6 @@
 <div class="dash-scroll">
 
     @if($reportType === 'profitability')
-        @php
-            $totalContract = collect($data)->sum('contract_value');
-            $totalInvoiced = collect($data)->sum('total_invoiced');
-            $totalReceived = collect($data)->sum('total_received');
-            $totalExpenses = collect($data)->sum('total_expenses');
-            $totalOutstanding = collect($data)->sum('outstanding_amount');
-            $totalProfit = collect($data)->sum('net_profit');
-        @endphp
-
-        {{-- same look as the dashboard figures (partials/kpi-cards): no icon, the number carries the card's colour --}}
-        <section class="kpi-grid five value-colored rep-kpis" aria-label="Project Financial KPIs">
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($totalContract, 2) }}</span>
-                <span class="kpi-label">Contract Amount</span>
-            </div>
-
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($totalInvoiced, 2) }}</span>
-                <span class="kpi-label">Total Invoiced</span>
-            </div>
-
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($totalReceived, 2) }}</span>
-                <span class="kpi-label">Total Received</span>
-            </div>
-
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($totalExpenses, 2) }}</span>
-                <span class="kpi-label">Total Project Expenses</span>
-            </div>
-
-            <div class="kpi static {{ $totalProfit < 0 ? 'is-loss' : '' }}">
-                <span class="kpi-value">AED {{ number_format($totalProfit, 2) }}</span>
-                <span class="kpi-label">Net Profit</span>
-            </div>
-        </section>
-
         <section class="card" id="profitAnalysis">
             <header class="card-head recent-head">
                 <h2>Project Job-Costing & Profit Margin Analysis</h2>
@@ -113,6 +66,7 @@
                         </span>
                     </form>
                 </div>
+                @include('reports.partials.export-buttons', ['exportQuery' => array_filter($filters) + ['type' => 'profitability']])
             </header>
 
             <div class="table-wrap recent-wrap">
@@ -183,6 +137,7 @@
             <header class="card-head">
                 <h2>Federal Tax Authority (FTA) — VAT 201 Return</h2>
                 <span class="pill pill-info">{{ $data['tax_period'] }}</span>
+                @include('reports.partials.export-buttons', ['exportQuery' => ['type' => 'vat']])
             </header>
 
             <p class="rep-note">
@@ -239,6 +194,7 @@
                 <h2>Engineer Cash Ledgers ({{ $data->count() }})</h2>
                 <div class="head-actions">
                     <form method="GET" action="{{ route('reports.index') }}#cashLedgers" class="recent-filters table-filters">
+                        @include('partials.keep-sort')
                         <input type="hidden" name="type" value="cash">
                         <label class="search-input recent-search">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
@@ -259,7 +215,7 @@
         </section>
         <div class="ledger-list">
             @forelse($data as $engLedger)
-                <section class="card">
+                <section class="card" id="cashLedger{{ $engLedger['engineer']->id }}">
                     <header class="card-head ledger-head">
                         <div class="ledger-who">
                             <span class="avatar av-{{ \App\Support\Avatar::tone($engLedger['engineer_name']) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($engLedger['engineer_name']) }}</span>
@@ -283,56 +239,10 @@
                                 <b>AED {{ number_format($engLedger['current_cash_balance'], 2) }}</b>
                             </div>
                         </div>
+                        @include('reports.partials.export-buttons', ['exportQuery' => array_filter(['cash_sort' => request('cash_'.$engLedger['engineer']->id.'_sort')]) + ['type' => 'cash', 'engineer' => $engLedger['engineer']->id]])
                     </header>
 
-                    <div class="table-wrap page recent-wrap">
-                        <table class="table ledger-table">
-                            <thead>
-                                <tr>
-                                    <th class="rl-no">Sl No</th>
-                                    <th>Entry Type</th>
-                                    <th>Date</th>
-                                    <th>Reference No</th>
-                                    <th>Particulars / Notes</th>
-                                    <th class="num">Amount (AED)</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @forelse($engLedger['history'] as $entry)
-                                    @php
-                                        [$entryTone, $entryIcon] = match ($entry['type']) {
-                                            'transfer_in' => ['green', 'arrow-down'],
-                                            'transfer_out' => ['blue', 'arrow-up'],
-                                            default => ['amber', 'receipt'],
-                                        };
-                                        $isCredit = $entry['type'] === 'transfer_in';
-                                    @endphp
-                                    <tr>
-                                        <td class="rl-no l-idx">{{ $engLedger['history']->firstItem() + $loop->index }}</td>
-                                        <td class="l-type">
-                                            <span class="pill pill-{{ $entryTone }}"><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $entryIcon }}"/></svg>{{ $entry['type_label'] }}</span>
-                                        </td>
-                                        <td class="l-date">
-                                            <span class="cell-date">
-                                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
-                                                {{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}
-                                            </span>
-                                        </td>
-                                        <td class="strong l-ref">{{ $entry['reference'] }}</td>
-                                        <td class="l-notes" title="{{ $entry['notes'] }}">{{ $entry['notes'] }}</td>
-                                        <td class="num l-amount {{ $isCredit ? 'rep-pos' : 'rep-neg' }}">
-                                            <b>{{ $isCredit ? '+' : '-' }} {{ number_format($entry['amount'], 2) }}</b>
-                                        </td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="6" class="ta-c empty">No transactions recorded in ledger.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                    {{ $engLedger['history']->links() }}
+                    @include('reports.partials.petty-cash-table', ['history' => $engLedger['history'], 'sortKey' => 'cash_'.$engLedger['engineer']->id.'_sort', 'sortPage' => 'cash_page_'.$engLedger['engineer']->id, 'sortAnchor' => 'cashLedger'.$engLedger['engineer']->id, 'withNotes' => ! $engLedger['engineer']->isEngineer(), 'emptyText' => 'No transactions recorded in ledger.'])
                 </section>
             @empty
                 <section class="card">

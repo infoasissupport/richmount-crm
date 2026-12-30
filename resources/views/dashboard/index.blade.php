@@ -32,6 +32,7 @@
                 <h2>Awarded &amp; Won Quotations</h2>
                 <div class="head-actions">
                     <form method="GET" action="{{ route('dashboard') }}" id="recentFilterForm" class="recent-filters">
+                        @include('partials.keep-sort')
                         <input type="hidden" name="pipeline_period" value="{{ $pipelinePeriod }}">
 
                         <label class="search-input recent-search">
@@ -73,6 +74,7 @@
                 <h2>Recent Leads</h2>
                 <div class="head-actions">
                     <form method="GET" action="{{ route('dashboard') }}" id="recentFilterForm" class="recent-filters">
+                        @include('partials.keep-sort')
                         <input type="hidden" name="pipeline_period" value="{{ $pipelinePeriod }}">
                         
                         <label class="search-input recent-search">
@@ -134,6 +136,7 @@
             <h2 class="lg">Lead Pipeline</h2>
             <div class="head-actions">
                 <form method="GET" action="{{ route('dashboard') }}" id="pipelinePeriodForm">
+                    @include('partials.keep-sort')
                     <input type="hidden" name="search" value="{{ request('search') }}">
                     <input type="hidden" name="status" value="{{ request('status') }}">
                     <input type="hidden" name="period" value="{{ request('period') }}">

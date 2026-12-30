@@ -423,8 +423,8 @@
                     <tr>
                         <th>PO Number</th>
                         <th>Vendor / Supplier</th>
-                        <th>Issue Date</th>
-                        <th>Delivery Date</th>
+                        @include('partials.date-sort', ['sortKey' => 'po_issue_sort', 'sortPage' => 'vendor_pos_page', 'sortAnchor' => 'vpoList', 'sortLabel' => 'Issue Date', 'sortDefault' => 'none', 'sortClear' => ['po_delivery_sort']])
+                        @include('partials.date-sort', ['sortKey' => 'po_delivery_sort', 'sortPage' => 'vendor_pos_page', 'sortAnchor' => 'vpoList', 'sortLabel' => 'Delivery Date', 'sortDefault' => 'none', 'sortClear' => ['po_issue_sort']])
                         <th>Status</th>
                         <th class="num">Amount (AED)</th>
                         <th class="ta-c">Action</th>
@@ -469,6 +469,7 @@
             {{-- same filter bar design as the Leads / Projects lists --}}
             <div class="head-actions">
             <form method="GET" action="{{ route('projects.show', $project) }}" class="recent-filters project-expense-filters">
+                    @include('partials.keep-sort')
                 @if(request()->filled('vendor_pos_page'))
                     <input type="hidden" name="vendor_pos_page" value="{{ request('vendor_pos_page') }}">
                 @endif
@@ -505,7 +506,7 @@
                 <thead>
                     <tr>
                         <th>Expense No</th>
-                        <th>Date</th>
+                        @include('partials.date-sort', ['sortKey' => 'project_expense_sort', 'sortPage' => 'project_expenses_page', 'sortAnchor' => 'pexList', 'sortDefault' => 'none'])
                         <th>Submitted By</th>
                         <th>Category</th>
                         <th>Vendor / Description</th>

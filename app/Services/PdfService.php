@@ -177,30 +177,35 @@ class PdfService
 
     /**
      * Render a Work Completion Report, saved or not; its project, engineer and photos relations must be set.
+     * The whole form is kept on one page: it is laid out tighter until it fits, with up to eight site photos on it.
+     * More photos than fit follow on pages of their own.
      */
     public function workCompletionPdf(WorkCompletionCertificate $wcc): \Barryvdh\DomPDF\PDF
     {
-        $pdf = Pdf::loadView('pdf.work_completion_certificate', [
-            'wcc' => $wcc,
-            'project' => $wcc->project,
-            'branch' => $wcc->project->branch,
-            'engineer' => $wcc->engineer,
-        ]);
+        $photoCount = $wcc->photos->count();
+        $photoRows = $wcc->photo_layout === 'before_after' ? count($wcc->photoPairs()) : (int) ceil($photoCount / 2);
 
-        $pdf->setPaper('a4', 'portrait');
+        $layouts = $photoCount <= 8 ? [[0, true], [1, true], [2, true]] : [];
+        if ($photoCount > 0) {
+            array_push($layouts, [0, false], [1, false], [2, false]);
+        }
 
-        // "Page X of Y" bottom-right on every page (dompdf can't count total pages from CSS).
-        $pdf->render();
-        $dompdf = $pdf->getDomPDF();
-        $canvas = $dompdf->getCanvas();
-        $canvas->page_text(
-            $canvas->get_width() - 92,
-            $canvas->get_height() - 34,
-            'Page {PAGE_NUM} of {PAGE_COUNT}',
-            $dompdf->getFontMetrics()->getFont('Helvetica'),
-            8.5,
-            [0.27, 0.27, 0.27]
-        );
+        foreach ($layouts as [$density, $photosInline]) {
+            $pdf = Pdf::loadView('pdf.work_completion_certificate', [
+                'wcc' => $wcc,
+                'project' => $wcc->project,
+                'branch' => $wcc->project->branch,
+                'engineer' => $wcc->engineer,
+                'density' => $density,
+                'photosInline' => $photosInline,
+            ])->setPaper('a4', 'portrait');
+            $pdf->render();
+
+            $photoPages = $photosInline ? 0 : (int) ceil($photoRows / 3);
+            if ($pdf->getDomPDF()->getCanvas()->get_page_count() <= 1 + $photoPages) {
+                break;
+            }
+        }
 
         return $pdf;
     }
@@ -215,19 +220,6 @@ class PdfService
         $pdf = Pdf::loadView('pdf.report', ['report' => $report, 'user' => $user]);
 
         $pdf->setPaper('a4', 'landscape');
-
-        // "Page X of Y" bottom-right on every page, under the address band (dompdf can't count total pages from CSS).
-        $pdf->render();
-        $dompdf = $pdf->getDomPDF();
-        $canvas = $dompdf->getCanvas();
-        $canvas->page_text(
-            $canvas->get_width() - 84,
-            $canvas->get_height() - 16,
-            'Page {PAGE_NUM} of {PAGE_COUNT}',
-            $dompdf->getFontMetrics()->getFont('Helvetica'),
-            8.5,
-            [0.27, 0.27, 0.27]
-        );
 
         return $pdf->download($fileName);
     }

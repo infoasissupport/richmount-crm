@@ -1,30 +1,11 @@
 {{--
-    Work Flow tab shared by the project engineer and estimation reports: figures, leads pending to quote, pending transfers
-    and rejected expenses. Needs $counts, $workLabels, $quoteStatuses, $pendingToQuote, $pendingTransfers and
-    $rejectedExpenses, from ReportController::workFlowReport.
+    Work Flow tab shared by the project engineer and estimation reports: leads pending to quote, pending transfers
+    and rejected expenses. Needs $quoteStatuses, $pendingToQuote, $pendingTransfers and $rejectedExpenses, from
+    ReportController::workFlowReport. Estimation users also get the Detailed Lead Report ($leads).
 --}}
-<section class="kpi-grid five value-colored rep-kpis" aria-label="Work flow figures">
-    <a class="kpi" href="{{ route('leads.index') }}">
-        <span class="kpi-value">{{ number_format($counts['leads']) }}</span>
-        <span class="kpi-label">{{ $workLabels['leads'] }}</span>
-    </a>
-    <a class="kpi" href="{{ route('quotations.index') }}">
-        <span class="kpi-value">{{ number_format($counts['quotes']) }}</span>
-        <span class="kpi-label">{{ $workLabels['quotes'] }}</span>
-    </a>
-    <a class="kpi" href="#pendingQuote">
-        <span class="kpi-value">{{ number_format($counts['pending_quote']) }}</span>
-        <span class="kpi-label">Pending to Quote</span>
-    </a>
-    <a class="kpi" href="#pendingTransfers">
-        <span class="kpi-value">{{ number_format($counts['transfers_pending']) }}</span>
-        <span class="kpi-label">Transfers Pending</span>
-    </a>
-    <a class="kpi" href="#rejectedExpenses">
-        <span class="kpi-value">{{ number_format($counts['expenses_rejected']) }}</span>
-        <span class="kpi-label">Rejected Expenses</span>
-    </a>
-</section>
+@isset($leads)
+    @include('reports.partials.estimation-leads')
+@endisset
 
 <section class="card" id="pendingQuote">
     <header class="card-head recent-head">
@@ -47,6 +28,7 @@
                 </span>
             </form>
         </div>
+        @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['quote_search', 'quote_status', 'quote_sort'])) + ['type' => 'work', 'table' => 'leads-pending-to-quote']])
     </header>
     <div class="table-wrap recent-wrap">
         <table class="table eng-report-table">
@@ -54,10 +36,7 @@
                 <tr>
                     <th class="rl-no">Sl No</th>
                     <th>Lead No</th>
-                    <th>
-                        Date
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                    </th>
+                    @include('partials.date-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'quote_page', 'sortAnchor' => 'pendingQuote'])
                     <th>Client Name</th>
                     <th>Project</th>
                     <th>Status</th>
@@ -113,6 +92,7 @@
                 </span>
             </form>
         </div>
+        @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['transfer_search', 'transfer_status', 'transfer_sort'])) + ['type' => 'work', 'table' => 'transfers-pending']])
     </header>
     <div class="table-wrap recent-wrap">
         <table class="table eng-report-table">
@@ -120,10 +100,7 @@
                 <tr>
                     <th class="rl-no">Sl No</th>
                     <th>Transfer No</th>
-                    <th>
-                        Date
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                    </th>
+                    @include('partials.date-sort', ['sortKey' => 'transfer_sort', 'sortPage' => 'transfer_page', 'sortAnchor' => 'pendingTransfers'])
                     <th>From</th>
                     <th>To</th>
                     <th class="num">Amount (AED)</th>
@@ -193,6 +170,7 @@
                 <a class="btn btn-ghost btn-sm" href="{{ route('expenses.index', ['tab' => 'rejected']) }}">Open in Expenses</a>
             @endif
         </div>
+        @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['rejected_search', 'rejected_category', 'rejected_sort'])) + ['type' => 'work', 'table' => 'rejected-expenses']])
     </header>
     <div class="table-wrap recent-wrap">
         <table class="table eng-report-table">
@@ -200,10 +178,7 @@
                 <tr>
                     <th class="rl-no">Sl No</th>
                     <th>Expense No</th>
-                    <th>
-                        Date
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                    </th>
+                    @include('partials.date-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'rejectedExpenses'])
                     <th>Project</th>
                     <th>Category</th>
                     <th class="num">Amount (AED)</th>
@@ -230,7 +205,7 @@
                         <td data-label="Amount (AED)" class="num"><b>{{ number_format($expense->grand_total, 2) }}</b></td>
                         <td data-label="Rejection Reason" title="{{ $expense->rejection_reason }}">
                             @if($expense->rejection_reason)
-                                <span class="pill pill-red eng-reject-reason"><i></i>{{ $expense->rejection_reason }}</span>
+                                <span class="pill pill-red eng-reject-reason"><i></i><span>{{ $expense->rejection_reason }}</span></span>
                             @else
                                 —
                             @endif

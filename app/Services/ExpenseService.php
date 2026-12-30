@@ -49,7 +49,7 @@ class ExpenseService
     /**
      * The Expense History table: expenses the user can see, filtered by tab, branch, search and date period, newest first.
      *
-     * @param  array{tab?: ?string, branch_id?: mixed, search?: ?string, period?: ?string}  $filters
+     * @param  array{tab?: ?string, branch_id?: mixed, search?: ?string, period?: ?string, expense_sort?: ?string}  $filters
      */
     public function expenseHistory(User $user, array $filters = []): LengthAwarePaginator
     {
@@ -62,6 +62,8 @@ class ExpenseService
             'year' => now()->startOfYear(),
             default => null,
         };
+
+        $dateDirection = ($filters['expense_sort'] ?? null) === 'asc' ? 'asc' : 'desc';
 
         return Expense::accessibleBy($user)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
@@ -78,8 +80,8 @@ class ExpenseService
                         ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', $term));
                 });
             })
-            ->latest('date')
-            ->latest('id')
+            ->orderBy('date', $dateDirection)
+            ->orderBy('id', $dateDirection)
             ->paginate(self::HISTORY_ROWS_PER_PAGE)
             ->withQueryString()
             ->fragment('expensesTable');
@@ -96,7 +98,7 @@ class ExpenseService
             'pending' => Expense::with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items'])
                 ->where('status', 'pending')
                 ->latest('date'),
-            // decided bills waiting for Accounts to confirm, and the most recently confirmed ones
+            // approved bills waiting for Accounts to confirm, and the most recently confirmed ones
             'awaiting' => Expense::with(['project', 'branch', 'user', 'approvedBy'])
                 ->awaitingVerification()
                 ->latest('approved_at'),
@@ -541,7 +543,7 @@ class ExpenseService
     }
 
     /**
-     * Confirm that Accounts has checked the bill after approval or rejection.
+     * Confirm that Accounts has checked the bill after approval.
      */
     public function verifyExpense(Expense $expense, User $verifier): Expense
     {

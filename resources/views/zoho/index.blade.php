@@ -249,7 +249,7 @@
                             @endforelse
                         </tbody>
                     @elseif($liveResource === 'expenses')
-                        <thead><tr><th>Date</th><th>Vendor</th><th>Paid Through</th><th>Reference</th><th class="num">Total</th></tr></thead>
+                        <thead><tr>@include('partials.date-sort', ['sortKey' => 'pull_sort', 'sortPage' => 'page', 'sortDefault' => 'none'])<th>Vendor</th><th>Paid Through</th><th>Reference</th><th class="num">Total</th></tr></thead>
                         <tbody>
                             @forelse($liveItems as $item)
                                 <tr>
@@ -290,6 +290,7 @@
             <h2>Sync Log</h2>
             <div class="head-actions">
                 <form method="GET" action="{{ route('zoho.index') }}" id="zohoLogFilterForm" class="recent-filters">
+                    @include('partials.keep-sort')
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="search" id="zohoLogSearch" placeholder="Search by reference, entity, message..." aria-label="Search sync log" value="{{ request('search') }}" onchange="document.getElementById('zohoLogFilterForm').submit()">
@@ -334,10 +335,7 @@
                         <th>Entity</th>
                         <th>Status</th>
                         <th>Message</th>
-                        <th>
-                            Date
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                        </th>
+                        @include('partials.date-sort', ['sortKey' => 'log_sort', 'sortPage' => 'page'])
                         <th class="ta-c">Action</th>
                     </tr>
                 </thead>

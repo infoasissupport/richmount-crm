@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -65,8 +66,8 @@ class UserController extends Controller
                 '>=',
                 $request->audit_period === 'today' ? now()->startOfDay() : now()->subDays((int) $request->audit_period)->startOfDay(),
             ))
-            ->latest()
-            ->latest('id')
+            ->orderBy('created_at', DateSort::direction('audit_sort'))
+            ->orderBy('id', DateSort::direction('audit_sort'))
             ->paginate(15, ['*'], 'audit_page')
             ->withQueryString()
             ->fragment('auditLog');

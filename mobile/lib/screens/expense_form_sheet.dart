@@ -522,6 +522,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
       return;
     }
 
+    if (!_isEdit && _receiptBytes == null) {
+      showAppSnack(context, 'Attach the receipt or bill for this expense.', isError: true);
+      return;
+    }
     if (_type == 'credit_bill' && _vendorCtrl.text.trim().isEmpty) {
       showAppSnack(context, 'Enter the vendor this credit bill is owed to.', isError: true);
       return;
@@ -675,7 +679,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                _receiptName ?? 'Upload receipt image or PDF to auto-fill',
+                                _receiptName ?? (_isEdit ? 'Upload receipt image or PDF to auto-fill' : 'Upload receipt image or PDF (required)'),
                                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

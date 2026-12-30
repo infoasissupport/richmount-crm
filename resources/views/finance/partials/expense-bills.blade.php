@@ -117,7 +117,7 @@
             {{ $pendingExpenses->links() }}
         </div>
 
-        {{-- Tab: Confirmed (Awaiting Bills): approved or rejected, bill not yet verified --}}
+        {{-- Tab: Confirmed (Awaiting Bills): approved, bill not yet verified --}}
         <div class="bill-panel" data-expense-tab="awaiting" hidden>
             <ul class="bill-cards">
                 @forelse($awaitingVerificationExpenses as $exp)
@@ -158,9 +158,6 @@
                                 <dt>Decision</dt>
                                 <dd>
                                     {{ $exp->approvedBy?->name ?? '—' }} · {{ $exp->approved_at?->format('d M Y') }}
-                                    @if($exp->status === 'rejected' && $exp->rejection_reason)
-                                        <small title="{{ $exp->rejection_reason }}">{{ $exp->rejection_reason }}</small>
-                                    @endif
                                 </dd>
                             </div>
                         </dl>
@@ -172,23 +169,13 @@
                         {{-- the late physical bill has arrived: approve it, the card moves to Approved (Bills Received) --}}
                         @if(auth()->user()->can('verify', $exp) && ! ($isTransferLocked ?? false))
                             <div class="bill-actions">
-                                @if($exp->status === 'approved')
-                                    <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" data-confirm="The physical bill for {{ $exp->expense_number }} has been received and checked. The expense will move to Approved (Bills Received)." data-confirm-title="Approve expense?" data-confirm-ok="Approve" data-confirm-tone="success">
-                                        @csrf
-                                        <button class="btn btn-success btn-sm" type="submit">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                                            Approve
-                                        </button>
-                                    </form>
-                                @else
-                                    <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" data-confirm="Rejected bill {{ $exp->expense_number }} has been checked. It will be closed and moved to Approved (Bills Received)." data-confirm-title="Close rejected bill?" data-confirm-ok="Close Bill" data-confirm-tone="danger">
-                                        @csrf
-                                        <button class="btn btn-ghost btn-sm" type="submit">
-                                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                                            Close Bill
-                                        </button>
-                                    </form>
-                                @endif
+                                <form action="{{ route('finance.expenses.verify', $exp) }}" method="POST" data-confirm="The physical bill for {{ $exp->expense_number }} has been received and checked. The expense will move to Approved (Bills Received)." data-confirm-title="Approve expense?" data-confirm-ok="Approve" data-confirm-tone="success">
+                                    @csrf
+                                    <button class="btn btn-success btn-sm" type="submit">
+                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                                        Approve
+                                    </button>
+                                </form>
                             </div>
                         @endif
 

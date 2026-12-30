@@ -13,15 +13,7 @@
 
 @section('content')
 @php
-    $statusTone = match($quote?->status) {
-        'draft' => 'amber',
-        'pending' => 'purple',
-        'approved' => 'blue',
-        'rejected' => 'red',
-        'sent' => 'pink',
-        'awarded' => 'primary',
-        default => 'gray'
-    };
+    $statusTone = $quote?->statusTone() ?? 'gray';
     $statusLabel = match($quote?->status) {
         'pending' => 'Pending Approval',
         'rejected' => 'Revision Req.',

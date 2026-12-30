@@ -7,6 +7,8 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -19,6 +21,7 @@ class ExpenseCategoryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
 
         $this->engineer = User::where('role_name', 'engineer')->firstOrFail();
@@ -33,6 +36,7 @@ class ExpenseCategoryTest extends TestCase
         return $fields + [
             'type' => 'cash',
             'subtotal' => 100,
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'vat_rate' => '0.05',
             'date' => now()->toDateString(),
             'description' => 'Category rule test',

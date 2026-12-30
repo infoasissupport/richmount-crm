@@ -1,11 +1,28 @@
 {{--
-    Report of an estimation user or project engineer (landscape), in the same design as the purchase order.
+    Downloaded report (landscape): title and tables only, without the company letterhead or footer.
     Needs $report (title, filters, summary and one or more tables, built by ReportService) and $user.
 --}}
 @php
-    $letterheadImage = public_path('images/letterhead.png');
     // Helvetica has no Arabic letters, so text outside its character set is printed in DejaVu Sans
     $fontClass = fn (mixed $value): string => preg_match('/[^\x{0000}-\x{00FF}\x{2013}-\x{2026}]/u', (string) $value) ? 'uni' : '';
+
+    // the page's label colours [text, background] and icons (public/css/style.css, public/js/icons.js)
+    $tones = [
+        'green' => ['#1E8E4E', '#E5F5EB'], 'blue' => ['#2B69CF', '#E7EFFC'], 'amber' => ['#B97508', '#FDF1DC'],
+        'purple' => ['#6A3EBF', '#EFE9FB'], 'red' => ['#CF3434', '#FCEBEB'], 'pink' => ['#C2305A', '#FCE7EE'],
+        'teal' => ['#0B7485', '#D9F2F5'], 'primary' => ['#951A3B', '#FBEEF1'], 'gray' => ['#5D636C', '#EEF0F3'],
+    ];
+    $tones += ['info' => $tones['blue'], 'success' => $tones['green'], 'warning' => $tones['amber'], 'danger' => $tones['red']];
+    $shapes = [
+        'arrow-down' => '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+        'arrow-up' => '<path d="m5 12 7-7 7 7M12 19V5"/>',
+        'receipt' => '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/>',
+        'calendar' => '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+        'credit-card' => '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+        'file-text' => '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
+        'wallet' => '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    ];
+    $icon = fn (string $name, string $color): string => 'data:image/svg+xml;base64,'.base64_encode('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="'.$color.'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'.$shapes[$name].'</svg>');
 @endphp
 <!DOCTYPE html>
 <html>
@@ -13,21 +30,12 @@
     <meta charset="utf-8">
     <title>{{ $report['title'] }}</title>
     <style>
-        @page { margin: 30px 40px 76px 40px; }
+        @page { margin: 30px 40px; }
         body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #121418; line-height: 1.35; margin: 0; }
         table { width: 100%; border-collapse: collapse; }
         .uni { font-family: 'DejaVu Sans', sans-serif; }
 
-        /* the shared letterhead image is drawn for portrait pages: its logo and address halves are placed at each side */
-        .letterhead { border-bottom: 1.5px solid #111; }
-        .letterhead td { padding: 0 0 6px; vertical-align: top; }
-        .crop { position: relative; overflow: hidden; height: 100px; }
-        .crop img { position: absolute; top: 0; width: 487px; height: 105px; }
-
-        /* address band at the bottom of every page, inside the page margin; the page number is printed under it */
-        .page-footer { position: fixed; left: 0; right: 0; bottom: -50px; height: 44px; }
-
-        .header-table { margin: 12px 0; }
+        .header-table { margin: 0 0 12px; }
         .header-table td { vertical-align: bottom; }
         .header-table h1 { margin: 0; font-size: 20px; line-height: 1.1; color: #941C3C; text-transform: uppercase; }
         .header-table .info { text-align: right; font-size: 11px; color: #555; }
@@ -39,30 +47,29 @@
         .meta-table b { font-size: 14px; color: #000; }
 
         .section-title { margin: 4px 0 6px; font-size: 12px; font-weight: bold; color: #941C3C; text-transform: uppercase; page-break-after: avoid; }
-        .items-table { margin-bottom: 14px; }
-        .items-table th { background: #F4F5F7; text-align: left; padding: 7px 6px; border-bottom: 2px solid #ddd; font-size: 9.5px; text-transform: uppercase; vertical-align: bottom; }
-        .items-table td { padding: 7px 6px; border-bottom: 1px solid #eee; vertical-align: top; font-size: 10.5px; }
+        /* same header, lines, labels and amount colours as the tables on the page */
+        .items-table { margin-bottom: 14px; border: 1px solid #E6E8EC; }
+        .items-table th { background: #F7F8FA; text-align: left; padding: 9px 7px; border-bottom: 1px solid #E6E8EC; font-size: 10.5px; color: #121418; vertical-align: middle; }
+        .items-table td { padding: 8px 7px; border-bottom: 1px solid #F0F1F4; vertical-align: middle; font-size: 10.5px; color: #454A53; }
         .items-table tr { page-break-inside: avoid; }
-        .items-table .num { text-align: right; white-space: nowrap; }
+        .items-table .sl { text-align: center; width: 34px; }
         .items-table .nowrap { white-space: nowrap; }
+        .items-table .strong { font-weight: bold; color: #121418; }
+        .items-table .capital { text-transform: capitalize; }
+        .items-table .small { font-size: 9px; font-weight: normal; color: #7A808A; }
+        .items-table .cell-icon { width: 10px; height: 10px; margin-right: 5px; vertical-align: middle; }
+        /* a table inside the cell keeps the initials and a long name side by side */
+        .items-table .person { width: auto; }
+        .items-table .person td { padding: 0; border: 0; background: transparent; font-weight: bold; color: #121418; }
+        .avatar { width: 22px; height: 22px; line-height: 18px; margin-right: 6px; border-radius: 11px; text-align: center; font-size: 8.5px; font-weight: bold; }
+        .pill { display: inline-block; padding: 4px 9px; border-radius: 10px; font-size: 9.5px; font-weight: bold; white-space: nowrap; }
+        .pill.square { padding: 4px 8px; border-radius: 5px; }
+        .pill.long { white-space: normal; border-radius: 6px; }
+        .pill .dot { display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 3px; vertical-align: middle; }
         .items-table .empty { text-align: center; color: #777; padding: 18px; }
     </style>
 </head>
 <body>
-    {{-- first in the body so dompdf repeats it on every page --}}
-    <div class="page-footer">@include('pdf.partials.address-band')</div>
-
-    @if(is_file($letterheadImage))
-        <table class="letterhead">
-            <tr>
-                <td><div class="crop" style="width: 134px;"><img src="{{ $letterheadImage }}" alt="Rich Mount" style="left: 0;"></div></td>
-                <td style="width: 251px;"><div class="crop" style="width: 251px;"><img src="{{ $letterheadImage }}" alt="Rich Mount Contracting &amp; Interiors L.L.C" style="left: -236px;"></div></td>
-            </tr>
-        </table>
-    @else
-        @include('pdf.partials.letterhead')
-    @endif
-
     <table class="header-table">
         <tr>
             <td><h1>{{ $report['title'] }}</h1></td>
@@ -73,6 +80,7 @@
         </tr>
     </table>
 
+    @if($report['summary'])
     <table class="meta-table">
         <tr>
             @foreach($report['summary'] as $label => $value)
@@ -80,6 +88,7 @@
             @endforeach
         </tr>
     </table>
+    @endif
 
     @foreach($report['tables'] as $table)
         @if(count($report['tables']) > 1)
@@ -89,25 +98,26 @@
             <thead>
                 <tr>
                     @foreach($table['columns'] as $column)
-                        <th class="{{ in_array($column['type'], ['money', 'count'], true) ? 'num' : '' }}">{{ $column['label'] }}</th>
+                        @continue($column['under'] ?? false)
+                        <th class="{{ $column['label'] === 'Sl No' ? 'sl' : '' }}">{{ $column['pdf_label'] ?? $column['label'] }}</th>
                     @endforeach
                 </tr>
             </thead>
             <tbody>
                 @forelse($table['rows'] as $row)
-                    <tr>
+                    @php $rowColor = $table['row_colors'][$loop->index] ?? null; @endphp
+                    <tr @if($rowColor) style="background: {{ $rowColor }};" @endif>
                         @foreach($row as $index => $value)
-                            @php $type = $table['columns'][$index]['type']; @endphp
-                            <td class="{{ ['money' => 'num', 'count' => 'num', 'date' => 'nowrap', 'code' => 'nowrap'][$type] ?? $fontClass($value) }}">{{ match (true) {
-                                $value === null => $type === 'code' ? '-' : '',
-                                $type === 'money' => number_format($value, 2),
-                                $type === 'date' => $value->format('d M Y'),
-                                default => $value,
-                            } }}</td>
+                            @continue($table['columns'][$index]['under'] ?? false)
+                            @php
+                                // a column marked "under" is printed as the small second line of the column before it
+                                $under = ($table['columns'][$index + 1]['under'] ?? false) ? $row[$index + 1] : null;
+                            @endphp
+                            @include('pdf.partials.report-cell', ['column' => $table['columns'][$index]])
                         @endforeach
                     </tr>
                 @empty
-                    <tr><td class="empty" colspan="{{ count($table['columns']) }}">No records match this report.</td></tr>
+                    <tr><td class="empty" colspan="{{ count(array_filter($table['columns'], fn (array $column): bool => ! ($column['under'] ?? false))) }}">No records match this report.</td></tr>
                 @endforelse
             </tbody>
         </table>

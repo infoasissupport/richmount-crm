@@ -347,7 +347,7 @@
                 <thead>
                     <tr>
                         <th class="rl-no">Sl No</th>
-                        <th>When</th>
+                        @include('partials.date-sort', ['sortKey' => 'audit_sort', 'sortPage' => 'audit_page', 'sortAnchor' => 'auditLog', 'sortLabel' => 'When'])
                         <th>User</th>
                         <th>Action</th>
                         <th>Target</th>

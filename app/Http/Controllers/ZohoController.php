@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ZohoSyncLog;
 use App\Services\ZohoService;
+use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,9 @@ class ZohoController extends Controller
         if ($liveResource && $status['connected'] && ! $status['is_mock']) {
             try {
                 $liveItems = $this->zohoService->fetchLiveData($liveResource);
+                if ($liveResource === 'expenses' && $pullSort = DateSort::direction('pull_sort', null)) {
+                    $liveItems = DateSort::rows($liveItems, $pullSort);
+                }
             } catch (\Throwable $e) {
                 $liveError = $e->getMessage();
             }
@@ -45,15 +49,15 @@ class ZohoController extends Controller
             ->when($tab === 'queued', fn ($q) => $q->whereIn('status', ['queued', 'syncing']))
             ->when($tab === 'synced', fn ($q) => $q->where('status', 'synced'))
             ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
+                $term = '%'.$request->search.'%';
                 $q->where(function ($sq) use ($term) {
                     $sq->where('reference', 'like', $term)
-                       ->orWhere('entity_type', 'like', $term)
-                       ->orWhere('action', 'like', $term)
-                       ->orWhere('message', 'like', $term);
+                        ->orWhere('entity_type', 'like', $term)
+                        ->orWhere('action', 'like', $term)
+                        ->orWhere('message', 'like', $term);
                 });
             })
-            ->latest('id');
+            ->orderBy('id', DateSort::direction('log_sort'));
 
         $logs = $query->paginate(15)->withQueryString();
 
@@ -99,7 +103,7 @@ class ZohoController extends Controller
         $this->authorize('sync', ZohoSyncLog::class);
 
         if ($request->filled('error')) {
-            return redirect()->route('zoho.index')->with('toast_error', 'Zoho authorization declined: ' . $request->get('error'));
+            return redirect()->route('zoho.index')->with('toast_error', 'Zoho authorization declined: '.$request->get('error'));
         }
 
         if (! $request->filled('code')) {
@@ -121,7 +125,7 @@ class ZohoController extends Controller
 
             return redirect()->route('zoho.index')->with(
                 'toast_success',
-                'Connected to Zoho Books' . ($conn->organization_name ? " ({$conn->organization_name})" : '') . '.'
+                'Connected to Zoho Books'.($conn->organization_name ? " ({$conn->organization_name})" : '').'.'
             );
         } catch (\Throwable $e) {
             return redirect()->route('zoho.index')->with('toast_error', $e->getMessage());

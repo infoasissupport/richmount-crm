@@ -35,7 +35,11 @@ class ReportTableExport extends StringValueBinder implements FromArray, ShouldAu
     public function array(): array
     {
         return array_map(fn (array $row): array => array_map(
-            fn (mixed $value): mixed => $value instanceof DateTimeInterface ? Date::PHPToExcel($value) : $value,
+            fn (mixed $value): mixed => match (true) {
+                $value instanceof DateTimeInterface => Date::PHPToExcel($value),
+                $value instanceof ReportCell => $value->value,
+                default => $value,
+            },
             $row
         ), $this->table['rows']);
     }
@@ -61,7 +65,7 @@ class ReportTableExport extends StringValueBinder implements FromArray, ShouldAu
         foreach ($this->table['columns'] as $index => $column) {
             $format = match ($column['type']) {
                 'date' => 'dd mmm yyyy',
-                'money' => '#,##0.00',
+                'money', 'amount', 'money_in', 'money_out', 'balance' => '#,##0.00',
                 default => null,
             };
             if ($format !== null) {

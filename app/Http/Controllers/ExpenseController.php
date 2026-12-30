@@ -14,6 +14,7 @@ use App\Models\Vehicle;
 use App\Services\ExpenseService;
 use App\Services\ReceiptScannerService;
 use App\Services\ReportService;
+use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,7 +54,7 @@ class ExpenseController extends Controller
         $tab = $request->get('tab', 'all');
 
         // 1. Expense History (shown on Finance instead of here for accountants)
-        $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period']));
+        $expenses = $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period', 'expense_sort']));
 
         // 2. Cash in Hand by staff (Accountant & Super Admin see all petty cash holders; others see only themselves)
         $pettyCashRoles = User::pettyCashRoleNames();
@@ -133,8 +134,8 @@ class ExpenseController extends Controller
                 fn ($q) => $q->where('status', $request->query('transfer_status'))
             )
             ->when($awaitingIds->isNotEmpty(), fn ($q) => $q->orderByRaw('CASE WHEN id IN ('.$awaitingIds->implode(',').') THEN 0 ELSE 1 END'))
-            ->latest('date')
-            ->latest('id')
+            ->orderBy('date', DateSort::direction('transfer_sort'))
+            ->orderBy('id', DateSort::direction('transfer_sort'))
             ->paginate(self::TABLE_ROWS_PER_PAGE, ['*'], 'transfers_page')
             ->withQueryString()
             ->fragment('transfersTable');

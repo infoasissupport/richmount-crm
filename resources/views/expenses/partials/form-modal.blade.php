@@ -154,9 +154,9 @@
                     </div>
 
                     <div class="field span-2">
-                        <label class="label" for="expReceipt">Receipt</label>
+                        <label class="label req" id="expReceiptLabel" for="expReceipt">Receipt</label>
                         <div class="receipt-row">
-                            <input class="input" id="expReceipt" name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" aria-describedby="expReceiptHint">
+                            <input class="input" id="expReceipt" name="receipt" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" aria-describedby="expReceiptHint" required>
                             <button class="btn btn-soft btn-sm" id="expScanBtn" type="button" onclick="handleScanReceiptClick()">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-scan"/></svg>
                                 Scan Receipt
@@ -330,6 +330,10 @@
             rejectBanner.hidden = !hasReason;
             rejectBanner.textContent = hasReason ? 'Rejected: ' + expense.rejection_reason : '';
         }
+
+        // a new expense needs its receipt; an edit keeps the saved one
+        document.getElementById('expReceipt').required = !isEdit;
+        document.getElementById('expReceiptLabel').classList.toggle('req', !isEdit);
 
         const receiptNote = document.getElementById('expReceiptCurrent');
         receiptNote.hidden = !(isEdit && expense.receipt_url);

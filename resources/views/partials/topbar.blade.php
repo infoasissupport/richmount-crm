@@ -51,7 +51,7 @@
 
                 <div style="padding: 4px;">
                     @if($authUser && ($authUser->all_branches || $authUser->isSuperAdmin() || $authUser->isAccountant()))
-                    <form action="{{ route('branches.switch') }}" method="POST" style="margin: 0;">
+                    <form action="{{ route('branches.switch') }}" method="POST" data-no-loading="1" style="margin: 0;">
                         @csrf
                         <input type="hidden" name="branch_id" value="all">
                         <button type="submit" class="pop-item {{ $activeBranchId === 'all' ? 'active' : '' }}" style="background: none; border: none; width: 100%; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--text);">
@@ -67,7 +67,7 @@
 
                     @foreach($allBranches as $b)
                         @if($authUser && $authUser->canAccessBranch($b->id))
-                        <form action="{{ route('branches.switch') }}" method="POST" style="margin: 0;">
+                        <form action="{{ route('branches.switch') }}" method="POST" data-no-loading="1" style="margin: 0;">
                             @csrf
                             <input type="hidden" name="branch_id" value="{{ $b->id }}">
                             <button type="submit" class="pop-item {{ (string)$activeBranchId === (string)$b->id ? 'active' : '' }}" style="background: none; border: none; width: 100%; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--text);">

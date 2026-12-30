@@ -16,12 +16,14 @@ use App\Services\AuditService;
 use App\Services\ExpenseService;
 use App\Services\ProjectService;
 use App\Services\ZohoService;
+use App\Support\DateSort;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 
 class ProjectController extends Controller
@@ -86,6 +88,14 @@ class ProjectController extends Controller
                 })
                 ->get();
 
+        // the Since arrows sort awarded quotes and PO-pending projects each in their own group
+        $sinceSort = DateSort::direction('since_sort', null);
+        if ($sinceSort) {
+            $awardedWithoutProject = $awardedWithoutProject
+                ->sortBy(fn (Quotation $quote) => Carbon::parse($quote->award_date ?? $quote->updated_at)->toDateString(), SORT_STRING, $sinceSort === 'desc')
+                ->values();
+        }
+
         // (b) Projects waiting for PO
         $projectsAwaitingPoBaseQuery = Project::accessibleBy($user)->where('status', 'popending');
 
@@ -100,7 +110,7 @@ class ProjectController extends Controller
                         ->orWhere('client_name', 'like', $awaitTerm);
                 });
             })
-            ->latest();
+            ->when($sinceSort, fn ($q) => $q->orderBy('created_at', $sinceSort)->orderBy('id', $sinceSort), fn ($q) => $q->latest());
 
         $awaitingPager = null;
         if ($request->wantsJson()) {
@@ -322,6 +332,9 @@ class ProjectController extends Controller
         ];
         $vendorPurchaseOrders = $project->purchaseOrders()
             ->with('preparedBy')
+            ->when(DateSort::direction('po_issue_sort', null), fn ($q, string $direction) => $q->reorder('po_date', $direction)->orderBy('id', $direction))
+            // orders without a delivery date ("Standard") stay last
+            ->when(DateSort::direction('po_delivery_sort', null), fn ($q, string $direction) => $q->reorder()->orderByRaw('delivery_date IS NULL')->orderBy('delivery_date', $direction)->orderBy('id', $direction))
             ->paginate(10, ['*'], 'vendor_pos_page');
         $expenseSearch = $request->query('expense_search');
         $expenseSearch = is_string($expenseSearch) ? trim($expenseSearch) : '';
@@ -340,7 +353,8 @@ class ProjectController extends Controller
                         ->orWhere('vendor_name', 'like', "%{$expenseSearch}%")
                         ->orWhere('description', 'like', "%{$expenseSearch}%");
                 });
-            });
+            })
+            ->when(DateSort::direction('project_expense_sort', null), fn ($query, string $direction) => $query->reorder('date', $direction)->orderBy('id', $direction));
         $projectExpenses = $projectExpensesQuery->paginate(10, ['*'], 'project_expenses_page');
         $projectInvoices = $project->invoices()
             ->with(['lineItems', 'payments'])

@@ -3,7 +3,7 @@
 {{--
     Reports page for project engineers: only their own work flow, petty cash and recorded spend.
     No project profit, VAT or other users' figures. Needs $reportType (work|cashbook|spend) and, per tab,
-    $counts + $pendingToQuote + $pendingTransfers + $rejectedExpenses (work), $ledger (cashbook) or $spend + $expenses (spend),
+    $pendingToQuote + $pendingTransfers + $rejectedExpenses (work), $ledger (cashbook) or $spend + $expenses (spend),
     from ReportController::engineerReport.
 --}}
 
@@ -21,12 +21,6 @@
         @include('partials.page-back')
         <h1>Reports</h1>
     </div>
-    {{-- exports every row of the open tab, with the same search and filters --}}
-    @include('reports.partials.export-buttons', ['exportQuery' => array_merge(array_filter(request()->only(match ($reportType) {
-        'work' => \App\Services\ReportService::WORK_FLOW_FILTERS,
-        'spend' => ['project_search', 'project_paid_by', 'bill_search', 'bill_status'],
-        default => [],
-    })), ['type' => $reportType])])
     <nav class="rep-tabs" aria-label="Report type">
         @foreach(['work' => 'Work Flow', 'cashbook' => 'My Petty Cash', 'spend' => 'Spend by Project'] as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
@@ -46,103 +40,15 @@
         <section class="card fill">
             <header class="card-head ledger-head">
                 <div class="ledger-name">
-                    <h2>My Petty Cash</h2>
+                    <h2>{{ auth()->user()->name }}_Petty Cash</h2>
                 </div>
-                <div class="ledger-stats">
-                    <div class="ledger-stat">
-                        <small>Total In (Dr.)</small>
-                        <b class="rep-pos">AED {{ number_format($ledger['total_credited'], 2) }}</b>
-                    </div>
-                    <div class="ledger-stat">
-                        <small>Total Out (Cr.)</small>
-                        <b class="rep-neg">AED {{ number_format($ledger['total_spent'], 2) }}</b>
-                    </div>
-                    <div class="ledger-stat is-balance">
-                        <small>Cash in Hand</small>
-                        <b>AED {{ number_format($ledger['current_cash_balance'], 2) }}</b>
-                    </div>
-                </div>
+                @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only('cash_sort')) + ['type' => 'cashbook']])
             </header>
 
-            <div class="table-wrap page">
-                <table class="table ledger-table eng-report-table" id="engCashBook">
-                    <thead>
-                        <tr>
-                            <th class="rl-no">Sl No</th>
-                            <th>
-                                Date
-                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                            </th>
-                            <th>Reference No</th>
-                            <th>Entry</th>
-                            <th>Particulars</th>
-                            <th class="num">Dr. In (AED)</th>
-                            <th class="num">Cr. Out (AED)</th>
-                            <th class="num">Balance (AED)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($ledger['history'] as $entry)
-                            @php
-                                [$entryTone, $entryIcon] = match ($entry['type']) {
-                                    'transfer_in' => ['green', 'arrow-down'],
-                                    'transfer_out' => ['blue', 'arrow-up'],
-                                    default => ['amber', 'receipt'],
-                                };
-                            @endphp
-                            <tr>
-                                <td data-label="Sl No" class="rl-no">{{ $ledger['history']->firstItem() + $loop->index }}</td>
-                                <td data-label="Date">
-                                    <span class="cell-date">
-                                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
-                                        {{ \Carbon\Carbon::parse($entry['date'])->format('d M Y') }}
-                                    </span>
-                                </td>
-                                <td data-label="Reference No" class="strong">{{ $entry['reference'] }}</td>
-                                <td data-label="Entry">
-                                    <span class="pill pill-{{ $entryTone }} src-pill">
-                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $entryIcon }}"/></svg>
-                                        {{ $entry['type_label'] }}
-                                    </span>
-                                </td>
-                                <td data-label="Particulars" title="{{ $entry['description'] }}"><span class="cell-text">{{ $entry['description'] }}</span></td>
-                                <td data-label="Dr. In (AED)" class="num rep-pos">{{ $entry['in'] > 0 ? number_format($entry['in'], 2) : '' }}</td>
-                                <td data-label="Cr. Out (AED)" class="num rep-neg">{{ $entry['out'] > 0 ? number_format($entry['out'], 2) : '' }}</td>
-                                <td data-label="Balance (AED)" @class(['num', 'rep-neg' => $entry['balance'] < 0])><b>{{ number_format($entry['balance'], 2) }}</b></td>
-                            </tr>
-                        @empty
-                            <tr><td colspan="8" class="ta-c empty">No cash received or spent yet.</td></tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-            {{ $ledger['history']->links() }}
+            @include('reports.partials.petty-cash-table', ['history' => $ledger['history'], 'sortKey' => 'cash_sort', 'sortPage' => 'cash_page', 'tableId' => 'engCashBook', 'emptyText' => 'No cash received or spent yet.'])
         </section>
 
     @else
-        <section class="kpi-grid five value-colored rep-kpis" aria-label="Spend recorded">
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($spend['total'], 2) }}</span>
-                <span class="kpi-label">Total Spend Recorded</span>
-            </div>
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($spend['cash'], 2) }}</span>
-                <span class="kpi-label">Cash Spend</span>
-            </div>
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($spend['card'], 2) }}</span>
-                <span class="kpi-label">Card Spend</span>
-            </div>
-            <div class="kpi static">
-                <span class="kpi-value">AED {{ number_format($spend['credit'], 2) }}</span>
-                <span class="kpi-label">Credit Bills</span>
-            </div>
-            <div class="kpi static">
-                <span class="kpi-value">{{ number_format($spend['count']) }}</span>
-                <span class="kpi-label">Bills Recorded</span>
-            </div>
-        </section>
-
         <section class="card" id="spendByProject">
             <header class="card-head recent-head">
                 <h2>Spend by Project ({{ $spendProjects->total() }})</h2>
@@ -164,6 +70,7 @@
                         </span>
                     </form>
                 </div>
+                @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['project_search', 'project_paid_by'])) + ['type' => 'spend', 'table' => 'spend-by-project']])
             </header>
             <div class="table-wrap recent-wrap">
                 <table class="table eng-report-table" id="engSpendByProject">
@@ -231,6 +138,7 @@
                         </span>
                     </form>
                 </div>
+                @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['bill_search', 'bill_status', 'bill_sort'])) + ['type' => 'spend', 'table' => 'recorded-bills']])
             </header>
             <div class="table-wrap recent-wrap">
                 <table class="table eng-report-table" id="engSpendBills">
@@ -238,10 +146,7 @@
                         <tr>
                             <th class="rl-no">Sl No</th>
                             <th>Expense No</th>
-                            <th>
-                                Date
-                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                            </th>
+                            @include('partials.date-sort', ['sortKey' => 'bill_sort', 'sortPage' => 'spend_page', 'sortAnchor' => 'recordedBills'])
                             <th>Project</th>
                             <th>Category</th>
                             <th>Vendor</th>

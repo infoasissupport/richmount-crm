@@ -152,11 +152,11 @@ class Expense extends Model
     }
 
     /**
-     * Approved or rejected bills that Accounts has not yet confirmed.
+     * Approved expenses whose bill Accounts has not yet received. Rejected ones go back to the submitter instead.
      */
     public function scopeAwaitingVerification(Builder $query): Builder
     {
-        return $query->whereIn('status', ['approved', 'rejected'])->whereNull('verified_at');
+        return $query->where('status', 'approved')->whereNull('verified_at');
     }
 
     /**

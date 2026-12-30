@@ -11,6 +11,7 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Support\ReportCell;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -48,11 +49,6 @@ class ReportService
         'awarded' => 'Search quotes awarded',
         'pending' => 'Search quotes pending to send',
     ];
-
-    /**
-     * Query keys of the search boxes and filters on the Work Flow tab's tables.
-     */
-    public const WORK_FLOW_FILTERS = ['quote_search', 'quote_status', 'transfer_search', 'transfer_status', 'rejected_search', 'rejected_category'];
 
     /**
      * Leads the estimation user can see, within the report's date range and search (lead fields or current quote number).
@@ -106,12 +102,12 @@ class ReportService
      * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    public function estimationLeadReport(User $user, array $filters, string $view): array
+    public function estimationLeadReport(User $user, array $filters, string $view, string $dateDirection = 'desc'): array
     {
         $rows = $this->applyEstimationLeadView($this->estimationLeadsQuery($user, $filters), $view)
             ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
-            ->orderByDesc('lead_date')
-            ->orderByDesc('id')
+            ->orderBy('lead_date', $dateDirection)
+            ->orderBy('id', $dateDirection)
             ->get()
             ->map(fn (Lead $lead, int $index) => [
                 $index + 1,
@@ -120,18 +116,13 @@ class ReportService
                 $lead->customer_name ?: $lead->company_name,
                 $lead->subject,
                 $lead->departmentLabel(),
-                $lead->assignedEngineer?->name ?? 'Not Assigned',
+                $lead->assignedEngineer?->name ?? ReportCell::pill('Not Assigned', 'red'),
                 $lead->createdBy?->name,
                 $lead->latestQuotation?->quote_number,
-                $lead->latestQuotation?->statusLabel() ?? 'Not Quoted',
+                ReportCell::pill($lead->latestQuotation?->statusLabel() ?? 'Not Quoted', $lead->latestQuotation?->statusTone() ?? 'gray'),
                 $lead->latestQuotation ? (float) $lead->latestQuotation->grand_total : null,
             ])
             ->all();
-
-        $summary = [];
-        foreach ($this->estimationLeadCounts($user, $filters) as $key => $count) {
-            $summary[self::ESTIMATION_LEAD_VIEW_LABELS[$key]] = number_format($count);
-        }
 
         $title = $view === 'all' ? 'Leads and Quotations' : str_replace('/', '-', self::ESTIMATION_LEAD_VIEW_LABELS[$view]);
 
@@ -142,7 +133,7 @@ class ReportService
                 ($filters['date_to'] ?? null) ? "To: {$filters['date_to']}" : null,
                 ($filters['search'] ?? null) ? "Search: {$filters['search']}" : null,
             ])),
-            'summary' => $summary,
+            'summary' => [],
             'tables' => [
                 [
                     'title' => $title,
@@ -150,14 +141,14 @@ class ReportService
                         ['label' => 'Sl No', 'type' => 'text'],
                         ['label' => 'Lead No', 'type' => 'code'],
                         ['label' => 'Date', 'type' => 'date'],
-                        ['label' => 'Client Name', 'type' => 'text'],
+                        ['label' => 'Client Name', 'type' => 'person'],
                         ['label' => 'Project', 'type' => 'text'],
-                        ['label' => 'Department', 'type' => 'text'],
-                        ['label' => 'Assigned Engineer', 'type' => 'text'],
-                        ['label' => 'Estimation User', 'type' => 'text'],
+                        ['label' => 'Department', 'type' => 'text', 'under' => true],
+                        ['label' => 'Assigned Engineer', 'type' => 'person'],
+                        ['label' => 'Estimation User', 'type' => 'person'],
                         ['label' => 'Quotation', 'type' => 'code'],
                         ['label' => 'Quote Status', 'type' => 'text'],
-                        ['label' => 'Quote Value (AED)', 'type' => 'money'],
+                        ['label' => 'Quote Value (AED)', 'type' => 'amount'],
                     ],
                     'rows' => $rows,
                 ],
@@ -170,42 +161,42 @@ class ReportService
      *
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    public function pettyCashReport(User $user): array
+    public function pettyCashReport(User $user, string $dateDirection = 'desc'): array
     {
-        $ledger = $this->engineerCashLedger($user);
+        $history = $this->engineerCashLedger($user)['history'];
+        $history = $dateDirection === 'asc' ? $history : array_reverse($history);
+        // the engineer's page has no notes column
+        $withNotes = ! $user->isEngineer();
 
         return [
-            'title' => 'My Petty Cash',
+            'title' => "{$user->name}_Petty Cash",
             'filters' => [],
-            'summary' => [
-                'Cash Received' => 'AED '.number_format($ledger['total_credited'], 2),
-                'Cash Spent' => 'AED '.number_format($ledger['total_spent'], 2),
-                'Cash in Hand' => 'AED '.number_format($ledger['current_cash_balance'], 2),
-            ],
+            'summary' => [],
             'tables' => [
                 [
-                    'title' => 'My Petty Cash',
+                    'title' => 'Petty Cash',
                     'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
                         ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Reference No', 'type' => 'reference'],
                         ['label' => 'Entry', 'type' => 'text'],
-                        ['label' => 'Reference No', 'type' => 'code'],
-                        ['label' => 'From / Where Spent', 'type' => 'text'],
-                        ['label' => 'Notes', 'type' => 'text'],
-                        ['label' => 'In (AED)', 'type' => 'money'],
-                        ['label' => 'Out (AED)', 'type' => 'money'],
-                        ['label' => 'Balance (AED)', 'type' => 'money'],
+                        ['label' => 'Particulars', 'type' => 'particulars'],
+                        ...($withNotes ? [['label' => 'Notes', 'type' => 'text']] : []),
+                        ['label' => 'Dr. In (AED)', 'type' => 'money_in'],
+                        ['label' => 'Cr. Out (AED)', 'type' => 'money_out'],
+                        ['label' => 'Balance (AED)', 'type' => 'balance'],
                     ],
-                    'rows' => array_map(fn (array $entry): array => [
+                    'rows' => array_map(fn (array $entry, int $index): array => [
+                        $index + 1,
                         Carbon::parse($entry['date']),
-                        $entry['type_label'],
                         $entry['reference'],
+                        ReportCell::pill($entry['type_label'], ...self::ledgerEntryStyle($entry['type'])),
                         $entry['description'],
-                        // notes that only repeat the description are left out, as on the page
-                        trim((string) $entry['notes']) !== trim((string) $entry['description']) ? $entry['notes'] : null,
+                        ...($withNotes ? [self::ledgerEntryNotes($entry)] : []),
                         $entry['in'] > 0 ? $entry['in'] : null,
                         $entry['out'] > 0 ? $entry['out'] : null,
                         $entry['balance'],
-                    ], array_reverse($ledger['history'])),
+                    ], $history, array_keys($history)),
                 ],
             ],
         ];
@@ -242,9 +233,9 @@ class ReportService
                         ['label' => 'Sl No', 'type' => 'text'],
                         ['label' => 'Lead No', 'type' => 'code'],
                         ['label' => 'Date', 'type' => 'date'],
-                        ['label' => 'Client Name', 'type' => 'text'],
+                        ['label' => 'Client Name', 'type' => 'person'],
                         ['label' => 'Project', 'type' => 'text'],
-                        ['label' => 'Department', 'type' => 'text'],
+                        ['label' => 'Department', 'type' => 'text', 'under' => true],
                         ['label' => 'Status', 'type' => 'text'],
                     ],
                     'rows' => $leads->values()->map(fn (Lead $lead, int $index) => [
@@ -254,19 +245,19 @@ class ReportService
                         $lead->customer_name ?: $lead->company_name,
                         $lead->subject,
                         $lead->departmentLabel(),
-                        $lead->statusLabel(),
+                        ReportCell::pill($lead->statusLabel(), $lead->statusTone()),
                     ])->all(),
                 ],
                 [
                     'title' => 'Transfers Pending',
                     'columns' => [
                         ['label' => 'Sl No', 'type' => 'text'],
-                        ['label' => 'Transfer No', 'type' => 'code'],
+                        ['label' => 'Transfer No', 'type' => 'reference'],
                         ['label' => 'Date', 'type' => 'date'],
-                        ['label' => 'From', 'type' => 'text'],
-                        ['label' => 'To', 'type' => 'text'],
+                        ['label' => 'From', 'type' => 'person'],
+                        ['label' => 'To', 'type' => 'person'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
                         ['label' => 'Status', 'type' => 'text'],
-                        ['label' => 'Amount (AED)', 'type' => 'money'],
                     ],
                     'rows' => $transfers->values()->map(fn (Transfer $transfer, int $index) => [
                         $index + 1,
@@ -274,21 +265,21 @@ class ReportService
                         $transfer->date,
                         $transfer->fromUser?->name ?? 'Main Float / Company',
                         $transfer->toUser?->name,
-                        $transfer->statusLabel(),
                         (float) $transfer->amount,
+                        ReportCell::pill($transfer->statusLabel(), $transfer->statusTone()),
                     ])->all(),
                 ],
                 [
                     'title' => 'Rejected Expenses',
                     'columns' => [
                         ['label' => 'Sl No', 'type' => 'text'],
-                        ['label' => 'Expense No', 'type' => 'code'],
+                        ['label' => 'Expense No', 'type' => 'reference'],
                         ['label' => 'Date', 'type' => 'date'],
-                        ['label' => 'Project No', 'type' => 'code'],
-                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Project No', 'type' => 'code', 'pdf_label' => 'Project'],
+                        ['label' => 'Project', 'type' => 'text', 'under' => true],
                         ['label' => 'Category', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
                         ['label' => 'Rejection Reason', 'type' => 'text'],
-                        ['label' => 'Amount (AED)', 'type' => 'money'],
                     ],
                     'rows' => $rejectedExpenses->values()->map(fn (Expense $expense, int $index) => [
                         $index + 1,
@@ -297,8 +288,8 @@ class ReportService
                         $expense->project?->project_number,
                         $expense->project?->name ?? 'General / Overhead',
                         $expense->categoryLabel(),
-                        $expense->rejection_reason,
                         (float) $expense->grand_total,
+                        $expense->rejection_reason ? ReportCell::pill($expense->rejection_reason, 'red') : null,
                     ])->all(),
                 ],
             ],
@@ -331,14 +322,14 @@ class ReportService
                     'title' => 'Spend by Project',
                     'columns' => [
                         ['label' => 'Sl No', 'type' => 'text'],
-                        ['label' => 'Project No', 'type' => 'code'],
+                        ['label' => 'Project No', 'type' => 'reference'],
                         ['label' => 'Project', 'type' => 'text'],
-                        ['label' => 'Client', 'type' => 'text'],
+                        ['label' => 'Client', 'type' => 'person'],
                         ['label' => 'Bills', 'type' => 'count'],
                         ['label' => 'Cash (AED)', 'type' => 'money'],
                         ['label' => 'Card (AED)', 'type' => 'money'],
                         ['label' => 'Credit Bill (AED)', 'type' => 'money'],
-                        ['label' => 'Total (AED)', 'type' => 'money'],
+                        ['label' => 'Total (AED)', 'type' => 'amount'],
                     ],
                     'rows' => $projects->values()->map(fn (array $row, int $index) => [
                         $index + 1,
@@ -356,15 +347,15 @@ class ReportService
                     'title' => 'Recorded Bills',
                     'columns' => [
                         ['label' => 'Sl No', 'type' => 'text'],
-                        ['label' => 'Expense No', 'type' => 'code'],
+                        ['label' => 'Expense No', 'type' => 'reference'],
                         ['label' => 'Date', 'type' => 'date'],
-                        ['label' => 'Project No', 'type' => 'code'],
-                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Project No', 'type' => 'code', 'pdf_label' => 'Project'],
+                        ['label' => 'Project', 'type' => 'text', 'under' => true],
                         ['label' => 'Category', 'type' => 'text'],
                         ['label' => 'Vendor', 'type' => 'text'],
                         ['label' => 'Paid By', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
                         ['label' => 'Status', 'type' => 'text'],
-                        ['label' => 'Amount (AED)', 'type' => 'money'],
                     ],
                     'rows' => $bills->values()->map(fn (Expense $expense, int $index) => [
                         $index + 1,
@@ -374,9 +365,9 @@ class ReportService
                         $expense->project?->name ?? 'General / Overhead',
                         $expense->categoryLabel(),
                         $expense->vendor_name,
-                        $expense->paymentLabel(),
-                        ucfirst($expense->status),
+                        ReportCell::pill($expense->paymentLabel(), ...$expense->paymentStyle()),
                         (float) $expense->grand_total,
+                        ReportCell::pill(ucfirst($expense->status), $expense->statusTone()),
                     ])->all(),
                 ],
             ],
@@ -536,7 +527,7 @@ class ReportService
                 'type_label' => 'Cash Expense',
                 'ref' => $e->expense_number,
                 'reference' => $e->expense_number,
-                'description' => "{$e->category} - {$e->vendor_name} ({$e->project?->project_number})",
+                'description' => implode(' - ', array_filter([$e->category, $e->vendor_name])).($e->project ? " ({$e->project->project_number})" : ''),
                 'notes' => "{$e->category}: {$e->description}",
                 'amount' => (float) $e->grand_total,
                 'is_credit' => false,
@@ -809,6 +800,119 @@ class ReportService
             'input_vat_pos' => $inputVatPos,
             'total_input_vat' => $totalInputVat,
             'net_vat_payable' => $netVatPayable,
+        ];
+    }
+
+    /**
+     * The VAT 201 return as shown on the page, for the Excel and PDF downloads.
+     *
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function vatReport(): array
+    {
+        $vat = $this->vatSummary();
+
+        return [
+            'title' => 'VAT 201 Return',
+            'filters' => ["Tax period: {$vat['tax_period']}"],
+            'summary' => [],
+            'tables' => [
+                [
+                    'title' => 'VAT 201 Return',
+                    'row_colors' => ['#F6FBF8', '#FDF7F7', '#F8F9FB'],
+                    'columns' => [
+                        ['label' => 'VAT Return Box', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'money'],
+                        ['label' => 'VAT Amount (AED)', 'type' => 'money'],
+                    ],
+                    'rows' => [
+                        [ReportCell::withNote('Box 1: Standard Rated Supplies (Tax Invoices)', 'Output VAT collected on awarded contracting works'), $vat['standard_rated_supplies'], ReportCell::amount($vat['output_vat'], 'green')],
+                        [ReportCell::withNote('Box 9: Standard Rated Expenses (Purchases & Receipts)', 'Input VAT paid on site materials, fuel, and supplies'), $vat['standard_rated_expenses'], ReportCell::amount($vat['input_vat'], 'red')],
+                        [ReportCell::withNote('Box 14: Net VAT Payable to Federal Tax Authority', '(Output VAT minus Input VAT Recoverable)'), null, ReportCell::amount($vat['net_vat_payable'], $vat['net_vat_payable'] >= 0 ? 'primary' : 'green')],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Pill colour and icon of a petty cash entry, on the page and in the PDF.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function ledgerEntryStyle(string $type): array
+    {
+        return match ($type) {
+            'transfer_in' => ['green', 'arrow-down'],
+            'transfer_out' => ['blue', 'arrow-up'],
+            default => ['amber', 'receipt'],
+        };
+    }
+
+    /**
+     * Notes of a petty cash entry; null when they only repeat the description.
+     *
+     * @param  array{notes: ?string, description: ?string}  $entry
+     */
+    public static function ledgerEntryNotes(array $entry): ?string
+    {
+        return trim((string) $entry['notes']) !== trim((string) $entry['description']) ? $entry['notes'] : null;
+    }
+
+    /**
+     * The Project Financial Report for the PDF download, with the page's filters.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function projectFinancialReport(array $filters): array
+    {
+        return [
+            'title' => 'Project Financial Report',
+            'filters' => array_values(array_filter([
+                ($filters['date_from'] ?? null) ? "From: {$filters['date_from']}" : null,
+                ($filters['date_to'] ?? null) ? "To: {$filters['date_to']}" : null,
+                ($filters['search'] ?? null) ? "Search: {$filters['search']}" : null,
+                ($filters['status'] ?? null) ? 'Status: '.ucfirst((string) $filters['status']) : null,
+            ])),
+            'summary' => [],
+            'tables' => [
+                [
+                    'title' => 'Project Financial Report',
+                    'columns' => [
+                        ['label' => 'Project No', 'type' => 'project'],
+                        ['label' => 'Project Title', 'type' => 'title'],
+                        ['label' => 'Client', 'type' => 'text'],
+                        ['label' => 'Branch', 'type' => 'text'],
+                        ['label' => 'Status', 'type' => 'text'],
+                        ['label' => 'Contract (AED)', 'type' => 'money'],
+                        ['label' => 'Invoiced (AED)', 'type' => 'money'],
+                        ['label' => 'Received (AED)', 'type' => 'money'],
+                        ['label' => 'Expenses (AED)', 'type' => 'money'],
+                        ['label' => 'Outstanding (AED)', 'type' => 'money'],
+                        ['label' => 'Net Profit (AED)', 'type' => 'amount'],
+                        ['label' => 'Margin %', 'type' => 'amount'],
+                    ],
+                    'rows' => collect($this->projectProfitability($filters))->map(fn (array $row): array => [
+                        $row['project_number'],
+                        $row['name'],
+                        $row['client'],
+                        $row['branch'],
+                        ReportCell::pill((string) $row['status'], $row['status_tone'] ?? 'gray'),
+                        $row['contract_value'],
+                        $row['total_invoiced'],
+                        $row['total_received'],
+                        $row['total_expenses'],
+                        $row['outstanding_amount'],
+                        ReportCell::amount((float) $row['net_profit'], $row['net_profit'] >= 0 ? 'green' : 'red'),
+                        ReportCell::amount((float) $row['profit_margin'], match (true) {
+                            $row['profit_margin'] >= 15 => 'green',
+                            $row['profit_margin'] >= 5 => 'amber',
+                            default => 'red',
+                        }),
+                    ])->values()->all(),
+                ],
+            ],
         ];
     }
 }

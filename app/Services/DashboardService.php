@@ -558,7 +558,10 @@ class DashboardService
             }
         }
 
-        return $query->latest('created_at')
+        $dateDirection = in_array($filters['lead_sort'] ?? null, ['asc', 'desc'], true) ? $filters['lead_sort'] : null;
+
+        return $query->when($dateDirection, fn ($q) => $q->orderByLeadDate($dateDirection))
+            ->latest('created_at')
             ->latest('id')
             ->paginate(5)
             ->withQueryString();
@@ -603,8 +606,10 @@ class DashboardService
             }
         }
 
-        return $query->latest('quote_date')
-            ->orderByDesc('id')
+        $dateDirection = ($filters['quote_sort'] ?? null) === 'asc' ? 'asc' : 'desc';
+
+        return $query->orderBy('quote_date', $dateDirection)
+            ->orderBy('id', $dateDirection)
             ->paginate(5)
             ->withQueryString();
     }

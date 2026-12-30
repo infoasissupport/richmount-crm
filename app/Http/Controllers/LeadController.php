@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\LeadAssignedNotification;
 use App\Services\AuditService;
 use App\Services\DashboardService;
+use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -57,6 +58,7 @@ class LeadController extends Controller
                 $q->where('created_at', '>=', $from);
             })
             ->search($request->string('search')->toString())
+            ->when(DateSort::direction('lead_sort', null), fn ($q, string $direction) => $q->orderByLeadDate($direction))
             ->latest();
 
         // Calculate KPI values

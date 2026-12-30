@@ -10,10 +10,9 @@ use App\Models\Transfer;
 use App\Models\User;
 use App\Services\PdfService;
 use App\Services\ReportService;
+use App\Support\DateSort;
 use App\Support\ExpenseCategory;
 use App\Support\ReportWorkbookExport;
-use Dompdf\Dompdf;
-use Dompdf\Options;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -81,7 +80,8 @@ class ReportController extends Controller
         if ($reportType === 'cash') {
             $data = $data->map(function (array $ledger) use ($request): array {
                 $pageName = 'cash_page_'.$ledger['engineer']->id;
-                $ledger['history'] = $this->paginateReportRows($ledger['history'], $request, $pageName);
+                $history = DateSort::direction('cash_'.$ledger['engineer']->id.'_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']);
+                $ledger['history'] = $this->paginateReportRows($history, $request, $pageName);
 
                 return $ledger;
             });
@@ -91,26 +91,13 @@ class ReportController extends Controller
     }
 
     /**
-     * Estimation users' report: their work flow, leads and quotations, and only their own petty cash.
+     * Estimation users' report: their work flow with their leads and quotations, and only their own petty cash.
      * Project profit, VAT and other users' ledgers are not part of it.
      */
     private function estimationReport(Request $request, User $user): View|JsonResponse
     {
-        // Work Flow opens first; a lead list link without a type, and the mobile app's default, stay on the leads
-        $opensWorkFlow = $request->get('type') === null && ! $request->wantsJson() && ! $request->hasAny(['view', 'search', 'date_from', 'date_to']);
-        if ($request->get('type') === 'work' || $opensWorkFlow) {
-            return $this->workFlowReport($request, $user);
-        }
-
-        $reportType = $request->get('type') === 'cash' ? 'cash' : 'leads';
-        $filters = [
-            'search' => $request->get('search'),
-            'date_from' => $request->get('date_from'),
-            'date_to' => $request->get('date_to'),
-        ];
-        $leadView = in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all';
-
-        if ($reportType === 'cash') {
+        if ($request->get('type') === 'cash') {
+            $reportType = 'cash';
             $ledger = $this->reportService->engineerCashLedger($user);
             unset($ledger['engineer']);
 
@@ -118,26 +105,48 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'cash', 'data' => $ledger]);
             }
 
-            // newest first; each row keeps the running balance worked out oldest-first
-            $ledger['history'] = $this->paginateReportRows(array_reverse($ledger['history']), $request, 'cash_page', 15);
+            // newest first unless turned round; each row keeps the running balance worked out oldest-first
+            $ledger['history'] = $this->paginateReportRows(DateSort::direction('cash_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']), $request, 'cash_page', 15);
 
-            return view('reports.estimation', compact('reportType', 'filters', 'leadView', 'ledger'));
+            return view('reports.estimation', compact('reportType', 'ledger'));
         }
 
-        $counts = $this->reportService->estimationLeadCounts($user, $filters);
-        $leads = $this->reportService
-            ->applyEstimationLeadView($this->reportService->estimationLeadsQuery($user, $filters), $leadView)
-            ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
-            ->orderByDesc('lead_date')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
+        // the mobile app's default is the lead list on its own
+        if ($request->wantsJson() && $request->get('type') !== 'work') {
+            ['filters' => $filters, 'leads' => $leads] = $this->estimationLeads($request, $user, 'page');
+            $counts = $this->reportService->estimationLeadCounts($user, $filters);
 
-        if ($request->wantsJson()) {
             return response()->json(['success' => true, 'report_type' => 'leads', 'counts' => $counts, 'leads' => $leads]);
         }
 
-        return view('reports.estimation', compact('reportType', 'filters', 'leadView', 'counts', 'leads'));
+        return $this->workFlowReport($request, $user);
+    }
+
+    /**
+     * The estimation user's Detailed Lead Report, with its search, dates and chosen quote stage.
+     *
+     * @return array{filters: array{search: ?string, date_from: ?string, date_to: ?string}, leadView: string, leads: LengthAwarePaginator}
+     */
+    private function estimationLeads(Request $request, User $user, string $pageName): array
+    {
+        $filters = [
+            'search' => $request->get('search'),
+            'date_from' => $request->get('date_from'),
+            'date_to' => $request->get('date_to'),
+        ];
+        $leadView = in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all';
+
+        return [
+            'filters' => $filters,
+            'leadView' => $leadView,
+            'leads' => $this->reportService
+                ->applyEstimationLeadView($this->reportService->estimationLeadsQuery($user, $filters), $leadView)
+                ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
+                ->orderBy('lead_date', DateSort::direction('lead_sort'))
+                ->orderBy('id', DateSort::direction('lead_sort'))
+                ->paginate(15, ['*'], $pageName)
+                ->withQueryString(),
+        ];
     }
 
     /**
@@ -156,8 +165,8 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'cashbook', 'data' => $ledger]);
             }
 
-            // newest first; each row keeps the running balance worked out oldest-first
-            $ledger['history'] = $this->paginateReportRows(array_reverse($ledger['history']), $request, 'cash_page', 15);
+            // newest first unless turned round; each row keeps the running balance worked out oldest-first
+            $ledger['history'] = $this->paginateReportRows(DateSort::direction('cash_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']), $request, 'cash_page', 15);
 
             return view('reports.engineer', compact('reportType', 'ledger'));
         }
@@ -182,14 +191,16 @@ class ReportController extends Controller
     }
 
     /**
-     * Work Flow tab of the project engineer and estimation reports: figures, leads pending to quote,
+     * Work Flow tab of the project engineer and estimation reports: leads pending to quote,
      * and the user's own pending transfers and rejected expenses.
      */
     private function workFlowReport(Request $request, User $user): View|JsonResponse
     {
         $reportType = 'work';
-        $counts = $this->reportService->workFlowCounts($user);
-        $workLabels = $this->reportService->workFlowLabels($user);
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'report_type' => 'work', 'counts' => $this->reportService->workFlowCounts($user)]);
+        }
+
         $quoteStatuses = $this->pendingQuoteStatuses($user);
         $pendingToQuote = $this->pendingToQuoteQuery($request, $user)
             ->paginate(10, ['*'], 'quote_page')
@@ -204,11 +215,15 @@ class ReportController extends Controller
             ->withQueryString()
             ->fragment('rejectedExpenses');
 
-        if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'report_type' => 'work', 'counts' => $counts]);
+        $data = compact('reportType', 'pendingToQuote', 'quoteStatuses', 'pendingTransfers', 'rejectedExpenses');
+        if (! $user->isEstimation()) {
+            return view('reports.engineer', $data);
         }
 
-        return view($user->isEstimation() ? 'reports.estimation' : 'reports.engineer', compact('reportType', 'counts', 'workLabels', 'pendingToQuote', 'quoteStatuses', 'pendingTransfers', 'rejectedExpenses'));
+        $leadData = $this->estimationLeads($request, $user, 'lead_page');
+        $leadData['leads']->fragment('detailedLeads');
+
+        return view('reports.estimation', $data + $leadData);
     }
 
     /**
@@ -243,7 +258,7 @@ class ReportController extends Controller
                 ->orWhere('company_name', 'like', "%{$search}%")
                 ->orWhere('subject', 'like', "%{$search}%")))
             ->when($status !== '' && $this->pendingQuoteStatuses($user)->contains($status), fn (Builder $query) => $query->where('status', $status))
-            ->orderByDesc('lead_date');
+            ->orderBy('lead_date', DateSort::direction('quote_sort'));
     }
 
     /**
@@ -263,8 +278,8 @@ class ReportController extends Controller
                 ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
             ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
             ->with(['fromUser', 'toUser'])
-            ->latest('date')
-            ->latest('id');
+            ->orderBy('date', DateSort::direction('transfer_sort'))
+            ->orderBy('id', DateSort::direction('transfer_sort'));
     }
 
     /**
@@ -282,8 +297,8 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
             ->when(array_key_exists($category, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $category))
             ->with('project')
-            ->latest('date')
-            ->latest('id');
+            ->orderBy('date', DateSort::direction('rejected_sort'))
+            ->orderBy('id', DateSort::direction('rejected_sort'));
     }
 
     /**
@@ -301,8 +316,8 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
             ->when(in_array($status, ['pending', 'approved'], true), fn (Builder $query) => $query->where('status', $status))
             ->with(['project', 'companyCard'])
-            ->latest('date')
-            ->latest('id');
+            ->orderBy('date', DateSort::direction('bill_sort'))
+            ->orderBy('id', DateSort::direction('bill_sort'));
     }
 
     /**
@@ -389,6 +404,13 @@ class ReportController extends Controller
         $expenseRows = array_values(array_filter($detail['expense_rows'], fn (array $row) => ($expenseSearch === '' || str_contains(mb_strtolower($row['expense_number'].' '.$row['description'].' '.$row['vendor'].' '.$row['created_by']), $expenseSearch))
             && ($expenseCategory === '' || $row['category'] === $expenseCategory)));
 
+        if ($incomeSort = DateSort::direction('income_sort', null)) {
+            $incomeRows = DateSort::rows($incomeRows, $incomeSort);
+        }
+        if ($expenseSort = DateSort::direction('expense_sort', null)) {
+            $expenseRows = DateSort::rows($expenseRows, $expenseSort);
+        }
+
         $detail['income_rows'] = $this->paginateReportRows($incomeRows, $request, 'income_page')->fragment('projectIncome');
         $detail['expense_rows'] = $this->paginateReportRows($expenseRows, $request, 'expense_page')->fragment('projectExpenses');
 
@@ -425,7 +447,10 @@ class ReportController extends Controller
         }
         // the exports below are project financials; estimation users and project engineers export their own report instead
         if ($user->isEstimation() || $user->isEngineer()) {
-            return $this->ownReportExcel($request, $user);
+            return $this->reportExcel($this->ownReport($request, $user));
+        }
+        if ($report = $this->accountsReport($request)) {
+            return $this->reportExcel($report);
         }
 
         $reportType = $request->get('type', 'profitability');
@@ -463,10 +488,12 @@ class ReportController extends Controller
         }
         // the exports below are project financials; estimation users and project engineers export their own report instead
         if ($user->isEstimation() || $user->isEngineer()) {
-            return $this->ownReportPdf($request, $user);
+            return $this->reportPdf($this->ownReport($request, $user), $user);
+        }
+        if ($report = $this->accountsReport($request)) {
+            return $this->reportPdf($report, $user);
         }
 
-        $reportType = $request->get('type', 'profitability');
         $filters = [
             'search' => $request->get('search'),
             'project_id' => $request->get('project_id'),
@@ -477,39 +504,63 @@ class ReportController extends Controller
             'date_to' => $request->get('date_to'),
         ];
 
-        $data = $this->reportService->projectProfitability($filters);
-        $html = view('reports.pdf', [
-            'reportType' => $reportType,
-            'data' => $data,
-            'filters' => $filters,
-        ])->render();
+        $report = $this->reportService->projectFinancialReport($filters);
 
-        $options = new Options;
-        $options->set('defaultFont', 'DejaVu Sans');
-        $options->set('isHtml5ParserEnabled', true);
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($html);
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
-
-        return response($dompdf->output(), 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="Project_Financial_Report.pdf"',
-        ]);
+        return $this->pdfService->generateReportPdf($report, $user, 'Project_Financial_Report.pdf');
     }
 
-    private function ownReportExcel(Request $request, User $user): BinaryFileResponse
+    /**
+     * @param  array{title: string, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}  $report
+     */
+    private function reportExcel(array $report): BinaryFileResponse
     {
-        $report = $this->ownReport($request, $user);
-
         return Excel::download(new ReportWorkbookExport($report['tables']), $this->exportFilename($report['title'], 'xlsx'));
     }
 
-    private function ownReportPdf(Request $request, User $user): Response
+    /**
+     * @param  array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}  $report
+     */
+    private function reportPdf(array $report, User $user): Response
     {
-        $report = $this->ownReport($request, $user);
-
         return $this->pdfService->generateReportPdf($report, $user, $this->exportFilename($report['title'], 'pdf'));
+    }
+
+    /**
+     * The VAT return or one engineer's cash ledger, for Accounts. Null for the project report, which has its own export.
+     *
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}|null
+     */
+    private function accountsReport(Request $request): ?array
+    {
+        if ($request->query('type') === 'vat') {
+            return $this->reportService->vatReport();
+        }
+
+        if ($request->query('type') === 'cash' && $request->filled('engineer')) {
+            $engineer = User::whereIn('role_name', User::PETTY_CASH_ROLES)->findOrFail($request->integer('engineer'));
+
+            return $this->reportService->pettyCashReport($engineer, DateSort::direction('cash_sort'));
+        }
+
+        return null;
+    }
+
+    /**
+     * The report being exported: the whole tab, or only the table named in the query, as its own report.
+     *
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function ownReport(Request $request, User $user): array
+    {
+        $report = $this->ownReportTab($request, $user);
+        if (! $request->filled('table')) {
+            return $report;
+        }
+
+        $table = collect($report['tables'])->first(fn (array $table) => Str::slug($table['title']) === $request->query('table'));
+        abort_if($table === null, 404);
+
+        return ['title' => $table['title'], 'filters' => $report['filters'], 'summary' => [], 'tables' => [$table]];
     }
 
     /**
@@ -517,15 +568,16 @@ class ReportController extends Controller
      *
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
      */
-    private function ownReport(Request $request, User $user): array
+    private function ownReportTab(Request $request, User $user): array
     {
         return match (($user->isEstimation() ? 'estimation' : 'engineer').':'.$request->query('type')) {
             'estimation:leads' => $this->reportService->estimationLeadReport(
                 $user,
                 $request->only(['search', 'date_from', 'date_to']),
-                in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all'
+                in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all',
+                DateSort::direction('lead_sort')
             ),
-            'estimation:cash', 'engineer:cashbook' => $this->reportService->pettyCashReport($user),
+            'estimation:cash', 'engineer:cashbook' => $this->reportService->pettyCashReport($user, DateSort::direction('cash_sort')),
             'estimation:work', 'engineer:work' => $this->reportService->workFlowReport(
                 $user,
                 $this->pendingToQuoteQuery($request, $user)->get(),

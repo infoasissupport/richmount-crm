@@ -61,6 +61,7 @@
 
             <div class="head-actions">
                 <form method="GET" action="{{ route('projects.index') }}" class="recent-filters">
+                    @include('partials.keep-sort')
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="search" placeholder="Search projects..." value="{{ request('search') }}" aria-label="Search projects" onchange="this.form.submit()">
@@ -238,6 +239,7 @@
 
             <div class="head-actions">
                 <form method="GET" action="{{ route('projects.index') }}#activationTable" class="recent-filters">
+                    @include('partials.keep-sort')
                     {{-- keep the All Projects table's own filters when this one changes --}}
                     @foreach(['search', 'tab', 'branch_id', 'page'] as $keptParam)
                         @if(request()->filled($keptParam))
@@ -284,7 +286,7 @@
                         <th>Subject</th>
                         <th>Branch</th>
                         @if($showProjectValues)<th class="num">Value (AED)</th>@endif
-                        <th>Since</th>
+                        @include('partials.date-sort', ['sortKey' => 'since_sort', 'sortPage' => 'awaiting_po_page', 'sortAnchor' => 'activationTable', 'sortLabel' => 'Since', 'sortDefault' => 'none'])
                         <th class="ta-r">Action</th>
                     </tr>
                 </thead>
@@ -299,7 +301,7 @@
                         @php $hasAwaiting = true; @endphp
                         <tr>
                             <td class="dt-no aw-idx" data-label="Sl No">{{ $awaitRowNo++ }}</td>
-                            <td class="aw-stage"><span class="pill pill-primary"><i></i>Awarded</span></td>
+                            <td class="aw-stage"><span class="pill pill-green"><i></i>Awarded</span></td>
                             <td class="strong aw-ref">
                                 <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" class="pj-link">
                                     {{ $q->quote_number }}

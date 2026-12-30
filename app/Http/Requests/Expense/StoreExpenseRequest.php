@@ -70,7 +70,7 @@ class StoreExpenseRequest extends FormRequest
             'items.*.quantity' => ['nullable', 'numeric', 'min:0.001', 'max:999999'],
             'items.*.rate' => ['required_with:items.*.description', 'nullable', 'numeric', 'min:0', 'max:99999999'],
             'vat_rate' => ['nullable', 'numeric', 'in:0.05,0'],
-            'receipt' => ['nullable', 'file', 'max:20480'],
+            'receipt' => ['required', 'file', 'max:20480'],
             'ocr_data' => ['nullable', 'string', 'max:20000'],
             'description' => ['nullable', 'string', 'max:1000'],
         ];
@@ -82,6 +82,7 @@ class StoreExpenseRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'receipt.required' => 'Attach the receipt or bill for this expense.',
             'vehicle_id.required_if' => 'Select the vehicle for this fuel expense.',
             'company_card_id.required' => 'Select the company card used for this expense.',
             'vehicle_id.required_without' => 'Select a project or a vehicle for this expense.',

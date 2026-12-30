@@ -15,6 +15,7 @@ use App\Services\ExpenseService;
 use App\Services\ZohoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ExpenseTest extends TestCase
@@ -24,6 +25,7 @@ class ExpenseTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
     }
 
@@ -46,6 +48,7 @@ class ExpenseTest extends TestCase
         $initialBalance = (float) $engineer->cash_balance;
 
         $response = $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'Speedy Hardware Deira',
@@ -78,6 +81,7 @@ class ExpenseTest extends TestCase
         $card = CompanyCard::create(['card_name' => 'Fuel Card', 'last_four' => '1234', 'is_active' => true]);
 
         $response = $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'ENOC Fuel Station',
             'date' => now()->toDateString(),
@@ -110,6 +114,7 @@ class ExpenseTest extends TestCase
             'category' => 'meals',
             'grand_total' => 525,
             'payment_due_date' => now()->addDays(30)->toDateString(),
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
         ];
 
         $this->actingAs($engineer);
@@ -146,13 +151,63 @@ class ExpenseTest extends TestCase
             'grand_total' => 105,
             'payment_due_date' => now()->addWeek()->toDateString(),
         ];
-        $this->actingAs($engineer)->post(route('expenses.store'), ['type' => 'credit_bill'] + $data)->assertSessionHasNoErrors();
+        $this->actingAs($engineer)->post(route('expenses.store'), [
+            'type' => 'credit_bill',
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+        ] + $data)->assertSessionHasNoErrors();
         $expense = Expense::where('vendor_name', 'Credit Supplier')->sole();
 
         $this->put(route('expenses.update', $expense), ['type' => 'cash'] + $data)->assertSessionHasNoErrors();
 
         $this->assertSame('cash', $expense->fresh()->type);
         $this->assertNull($expense->fresh()->payment_due_date);
+    }
+
+    public function test_every_role_must_attach_a_receipt_to_a_new_expense(): void
+    {
+        $data = [
+            'project_id' => Project::firstOrFail()->id,
+            'vendor_name' => 'No Receipt Supplier',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'grand_total' => 105,
+        ];
+
+        foreach (['engineer', 'estimation', 'accountant', 'super_admin'] as $role) {
+            $user = User::where('role_name', $role)->firstOrFail();
+
+            $this->actingAs($user)->post(route('expenses.store'), $data)
+                ->assertSessionHasErrors(['receipt' => 'Attach the receipt or bill for this expense.']);
+            $this->actingAs($user, 'sanctum')->postJson('/api/v1/expenses', $data)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('receipt');
+        }
+
+        $this->assertDatabaseMissing('expenses', ['vendor_name' => 'No Receipt Supplier']);
+    }
+
+    public function test_editing_an_expense_keeps_its_saved_receipt(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $data = [
+            'project_id' => Project::firstOrFail()->id,
+            'vendor_name' => 'Receipt Supplier',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'purchase',
+            'grand_total' => 105,
+        ];
+        $this->actingAs($engineer)->post(route('expenses.store'), [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+        ] + $data)->assertSessionHasNoErrors();
+        $expense = Expense::where('vendor_name', 'Receipt Supplier')->sole();
+        Storage::disk('public')->assertExists($expense->receipt_file);
+
+        $this->put(route('expenses.update', $expense), ['grand_total' => 210] + $data)->assertSessionHasNoErrors();
+
+        $this->assertSame($expense->receipt_file, $expense->fresh()->receipt_file);
+        $this->assertEquals(210, $expense->fresh()->grand_total);
     }
 
     public function test_engineer_can_create_transfer_request(): void
@@ -359,6 +414,7 @@ class ExpenseTest extends TestCase
 
         foreach (range(1, 4) as $index) {
             $this->actingAs($engineer)->post('/expenses', [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'project_id' => $project->id,
                 'branch_id' => $engineer->branch_id,
                 'vendor_name' => 'Paged Vendor '.$index,
@@ -553,6 +609,7 @@ TXT;
         ]);
 
         $res = $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'category' => 'fuel',
             'vehicle_id' => $vehicle->id,
             'type' => 'card',
@@ -601,6 +658,7 @@ TXT;
         $this->actingAs($engineer);
 
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_trn' => '100495802900003',
             'bill_number' => 'PLF-5783/2026', 'lpo_number' => '696', 'payment_terms' => '0', 'job_reference' => 'P-5445',
@@ -624,6 +682,7 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
             'subtotal' => '1', // ignored: the lines decide the totals
             'items' => [
@@ -663,6 +722,7 @@ TXT;
         $this->actingAs(User::where('role_name', 'engineer')->first());
 
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21',
             'items' => [['description' => '', 'quantity' => '1', 'rate' => '']],
         ])->assertSessionHasErrors('subtotal');
@@ -682,6 +742,7 @@ TXT;
         $this->assertStringNotContainsString('AL WASL', $address); // the customer's Bill To address is not the vendor's
 
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_address' => $address,
         ])->assertSessionHasNoErrors();
@@ -770,6 +831,7 @@ TXT;
 
         // 1. Web submission
         $this->actingAs($engineer)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'Test Notification Hardware',
@@ -804,6 +866,7 @@ TXT;
         $accountant->notifications()->delete();
 
         $this->actingAs($engineer, 'sanctum')->postJson('/api/v1/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'Mobile App Hardware',
@@ -827,6 +890,7 @@ TXT;
         $project = Project::firstOrFail();
 
         $this->actingAs($engineer)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $engineer->branch_id,
             'vendor_name' => 'Rejected Receipt Vendor',
@@ -1008,6 +1072,7 @@ TXT;
 
         // Estimation records a cash expense (AED 100 + 5 VAT = 105) -> Accountant approves -> balance 895
         $this->actingAs($estimator)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $estimator->branch_id,
             'vendor_name' => 'Plotter Print Shop',
@@ -1087,6 +1152,7 @@ TXT;
 
         // Accountant records a cash expense -> approved -> balance debits
         $this->actingAs($accountant)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'branch_id' => $accountant->branch_id,
             'vendor_name' => 'Office Courier LLC',
@@ -1143,6 +1209,7 @@ TXT;
 
         // Entering AED 180 with 5% UAE VAT splits into 171.43 subtotal + 8.57 VAT = 180.00 grand_total
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'vendor_name' => 'ENOC Retail LLC',
             'date' => now()->toDateString(),
@@ -1177,6 +1244,7 @@ TXT;
 
         // Zero-rated VAT keeps subtotal = grand_total with 0.00 VAT
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
             'vendor_name' => 'Zero Rated Vendor LLC',
             'date' => now()->toDateString(),

@@ -9,7 +9,7 @@
                 <th>Engineer</th>
                 <th class="num">Total (AED)</th>
                 <th>Status</th>
-                <th>Date</th>
+                @include('partials.date-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'page'])
             </tr>
         </thead>
         <tbody>
@@ -18,11 +18,7 @@
                     $qLead = $q->lead;
                     $client = $qLead?->company_name ?: '—';
                     $engineerName = $qLead?->assignedEngineer?->name ?? $q->preparedBy?->name;
-                    $qTone = match ($q->status) {
-                        'approved' => 'blue',
-                        'awarded' => 'primary',
-                        default => 'gray',
-                    };
+                    $qTone = $q->statusTone();
                     $qLabel = ucfirst($q->status);
                 @endphp
                 <tr class="quote-row">

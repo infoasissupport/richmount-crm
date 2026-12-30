@@ -330,7 +330,7 @@ class Quotation extends Model
     }
 
     /**
-     * Pill color tone matching the quotation UI.
+     * Pill color tone for the status, a different color for each; used everywhere a quotation status is shown.
      */
     public function statusTone(): string
     {
@@ -339,8 +339,8 @@ class Quotation extends Model
             'pending' => 'purple',
             'approved' => 'blue',
             'rejected' => 'red',
-            'sent' => 'pink',
-            'awarded' => 'primary',
+            'sent' => 'teal',
+            'awarded' => 'green',
             default => 'gray',
         };
     }

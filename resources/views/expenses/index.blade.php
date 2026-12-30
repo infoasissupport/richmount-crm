@@ -88,6 +88,7 @@
             <h2>Internal Transfers</h2>
             <div class="head-actions">
                 <form method="GET" action="{{ route('expenses.index') }}#transfersTable" id="transferFilterForm" class="recent-filters">
+                    @include('partials.keep-sort')
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="transfer_search" placeholder="Search by transfer no, sender, receiver..." aria-label="Search transfers" value="{{ request('transfer_search') }}" onchange="this.form.submit()">
@@ -127,10 +128,7 @@
                     <tr>
                         <th class="dt-no">Sl No</th>
                         <th>Transfer No</th>
-                        <th>
-                            Date
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                        </th>
+                        @include('partials.date-sort', ['sortKey' => 'transfer_sort', 'sortPage' => 'transfers_page', 'sortAnchor' => 'transfersTable'])
                         <th>Sender</th>
                         <th>Receiver</th>
                         <th>Method</th>
@@ -241,6 +239,7 @@
                 <h2>{{ auth()->user()->isSuperAdmin() || auth()->user()->isAccountant() ? 'Cash in Hand by Staff' : 'My Cash in Hand' }}</h2>
                     <div class="head-actions">
                         <form method="GET" action="{{ route('expenses.index') }}#cashTable" class="recent-filters">
+                        @include('partials.keep-sort')
                             <label class="search-input recent-search">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                                 <input type="search" name="cash_search" placeholder="{{ $showZohoAccount ? 'Search by staff or Zoho account...' : 'Search by staff name...' }}" aria-label="Search cash holders" value="{{ request('cash_search') }}" onchange="this.form.submit()">
@@ -437,7 +436,15 @@
                 <table class="table" style="font-size: 11.5px;">
                     <thead>
                         <tr>
-                            <th>Date</th>
+                            <th class="th-sort" id="ledgerDateHead" aria-sort="ascending">
+                                <button type="button" onclick="turnLedgerRound()" title="Turn the date order round">
+                                    Date
+                                    <span class="sort-arrows" aria-hidden="true">
+                                        <svg class="ic sm sort-up" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg>
+                                        <svg class="ic sm sort-down" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg>
+                                    </span>
+                                </button>
+                            </th>
                             <th>Transaction</th>
                             <th>Reference</th>
                             <th>Description</th>
@@ -487,7 +494,16 @@
         document.getElementById('transferModal').style.display = 'none';
     }
 
+    /* the popup holds the whole ledger, so its rows are simply reversed */
+    function turnLedgerRound() {
+        var head = document.getElementById('ledgerDateHead');
+        var body = document.getElementById('ledgerBody');
+        head.setAttribute('aria-sort', head.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending');
+        Array.from(body.rows).reverse().forEach(function (row) { body.appendChild(row); });
+    }
+
     function showLedger(userId, userName) {
+        document.getElementById('ledgerDateHead').setAttribute('aria-sort', 'ascending');
         document.getElementById('ledgerModalTitle').textContent = 'Cash in Hand Ledger · ' + userName;
         document.getElementById('ledgerBody').innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 20px;">Loading ledger...</td></tr>';
         document.getElementById('ledgerModal').style.display = 'grid';

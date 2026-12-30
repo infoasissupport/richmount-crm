@@ -8,7 +8,10 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ReportService;
+use App\Support\ReportTableExport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
@@ -110,7 +113,7 @@ class ReportTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertSee($pageName.'=2', false);
+        $response->assertSee($pageName.'=1', false); // the pager's link back to page 1
         $response->assertViewHas('data', function ($ledgers) use ($engineer): bool {
             $ledger = $ledgers->first(fn (array $ledger): bool => $ledger['engineer']->id === $engineer->id);
 
@@ -346,5 +349,44 @@ class ReportTest extends TestCase
 
         $byCategory = $this->get(route('reports.project', ['project' => $project, 'expense_category' => $wageCategory]))->assertOk();
         $this->assertCount(1, $numbers($byCategory));
+    }
+
+    public function test_vat_return_and_each_cash_ledger_download_from_their_own_table(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $this->actingAs($accountant);
+
+        foreach ([['type' => 'vat'], ['type' => 'cash', 'engineer' => $engineer->id]] as $query) {
+            $this->get(route('reports.index', ['type' => $query['type']]))->assertOk()
+                ->assertSee([route('reports.export', $query), route('reports.pdf', $query)]);
+            $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', $query))->assertOk()->getContent());
+        }
+
+        $this->get(route('reports.export', ['type' => 'vat']))->assertOk()
+            ->assertDownload('vat_201_return_'.now()->format('Y-m-d').'.xlsx');
+        $this->get(route('reports.export', ['type' => 'cash', 'engineer' => $engineer->id]))->assertOk()
+            ->assertDownload(Str::slug("{$engineer->name}_Petty Cash", '_').'_'.now()->format('Y-m-d').'.xlsx');
+        $this->get(route('reports.export', ['type' => 'cash', 'engineer' => User::where('role_name', 'super_admin')->firstOrFail()->id]))->assertNotFound();
+
+        // an engineer can't reach another user's ledger or the VAT return
+        $this->actingAs($engineer)->get(route('reports.export', ['type' => 'cash', 'engineer' => $engineer->id]))->assertForbidden();
+        $this->get(route('reports.pdf', ['type' => 'vat']))->assertForbidden();
+    }
+
+    public function test_project_financial_report_downloads_as_pdf(): void
+    {
+        $this->actingAs(User::where('role_name', 'accountant')->firstOrFail())
+            ->get(route('reports.pdf', ['type' => 'profitability']))->assertOk()
+            ->assertDownload('Project_Financial_Report.pdf');
+    }
+
+    public function test_vat_excel_keeps_plain_numbers_and_text(): void
+    {
+        $rows = app(ReportService::class)->vatReport()['tables'][0];
+        $sheet = (new ReportTableExport($rows))->array();
+
+        $this->assertSame('Box 1: Standard Rated Supplies (Tax Invoices)', $sheet[0][0]);
+        $this->assertIsFloat($sheet[0][2]);
     }
 }

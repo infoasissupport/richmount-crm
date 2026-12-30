@@ -96,7 +96,7 @@
                 <thead>
                     <tr>
                         <th class="rl-no dt-no">Sl No</th>
-                        <th>Date</th>
+                        @include('partials.date-sort', ['sortKey' => 'income_sort', 'sortPage' => 'income_page', 'sortAnchor' => 'projectIncome'])
                         <th>Invoice Number</th>
                         <th>Description</th>
                         <th>Client</th>
@@ -170,7 +170,7 @@
                 <thead>
                     <tr>
                         <th class="rl-no dt-no">Sl No</th>
-                        <th>Date</th>
+                        @include('partials.date-sort', ['sortKey' => 'expense_sort', 'sortPage' => 'expense_page', 'sortAnchor' => 'projectExpenses'])
                         <th>Expense No</th>
                         <th>Category</th>
                         <th>Description</th>

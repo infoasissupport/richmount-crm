@@ -69,6 +69,14 @@ class Lead extends Model
     }
 
     /**
+     * Orders by the date shown in the lead tables: the lead date, or the day it was recorded when there is none.
+     */
+    public function scopeOrderByLeadDate(Builder $query, string $direction): Builder
+    {
+        return $query->orderByRaw('DATE(COALESCE(lead_date, created_at)) '.($direction === 'asc' ? 'asc' : 'desc'));
+    }
+
+    /**
      * Free-text search used by the dashboard's Recent Leads and Lead Management: matches the lead number, customer,
      * company, contact (name, phone, email), subject, RFQ number, source and assigned engineer's name.
      */

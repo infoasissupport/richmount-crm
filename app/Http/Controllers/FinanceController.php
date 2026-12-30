@@ -97,7 +97,7 @@ class FinanceController extends Controller
         // Accountants approve bills on the Expenses page and keep the expense history here instead.
         $accountantSections = $user->usesAccountantFinanceLayout()
             ? [
-                'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period'])),
+                'expenses' => $this->expenseService->expenseHistory($user, $request->only(['tab', 'branch_id', 'search', 'period', 'expense_sort'])),
                 'tab' => $request->get('tab', 'all'),
             ]
             : $this->expenseService->paginatedBillQueues($request->query('bill_search'), $request->query('bill_status'));
@@ -190,7 +190,7 @@ class FinanceController extends Controller
     }
 
     /**
-     * Confirm and verify an approved or rejected bill.
+     * Confirm and verify the bill of an approved expense.
      */
     public function verifyExpense(Expense $expense, Request $request): RedirectResponse|JsonResponse
     {
@@ -199,12 +199,10 @@ class FinanceController extends Controller
         $this->expenseService->verifyExpense($expense, $request->user());
 
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => $expense->status === 'approved' ? "Expense {$expense->expense_number} approved & bill received." : "Rejected bill {$expense->expense_number} closed."]);
+            return response()->json(['success' => true, 'message' => "Expense {$expense->expense_number} approved & bill received."]);
         }
 
-        return redirect()->back()->with('toast_success', $expense->status === 'approved'
-            ? "Expense {$expense->expense_number} approved & bill received."
-            : "Rejected bill {$expense->expense_number} closed.");
+        return redirect()->back()->with('toast_success', "Expense {$expense->expense_number} approved & bill received.");
     }
 
     /**

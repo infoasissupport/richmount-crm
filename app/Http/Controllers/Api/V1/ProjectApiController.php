@@ -133,7 +133,7 @@ class ProjectApiController extends Controller
                 'purchaseOrders',
                 'workCompletionCertificates.engineer',
                 'invoices.payments',
-                'expenses.user',
+                'expenses' => fn ($q) => $q->whereNotIn('status', ['rejected', 'void'])->with('user'),
             ]),
         ]);
     }

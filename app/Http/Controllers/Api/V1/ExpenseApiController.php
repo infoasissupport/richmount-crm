@@ -37,7 +37,7 @@ class ExpenseApiController extends Controller
         $expenses = (clone $baseQuery)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
             ->when(array_key_exists((string) $tab, Expense::PAYMENT_TYPES), fn ($q) => $q->where('type', $tab))
-            ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn ($q) => $q->where('status', $tab))
+            ->when(in_array($tab, ['pending', 'approved', 'rejected', 'void'], true), fn ($q) => $q->where('status', $tab))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->search.'%';
                 $q->where(fn ($sq) => $sq->where('expense_number', 'like', $term)
@@ -58,6 +58,7 @@ class ExpenseApiController extends Controller
         $expenses->getCollection()->transform(function (Expense $expense) use ($user, $isTransferLocked) {
             $arr = $expense->toArray();
             $arr['can_edit'] = ! $isTransferLocked && $user->can('update', $expense);
+            $arr['can_void'] = ! $isTransferLocked && $user->can('void', $expense);
             $arr['view_payload'] = $expense->viewPayload();
             $arr['edit_payload'] = $expense->editPayload();
 
@@ -202,8 +203,22 @@ class ExpenseApiController extends Controller
         return response()->json([
             'success' => true,
             'expense' => $expense,
+            'can_void' => ! request()->user()->hasOverduePendingTransfer() && request()->user()->can('void', $expense),
             'view_payload' => $expense->viewPayload(),
             'edit_payload' => $expense->editPayload(),
+        ]);
+    }
+
+    public function void(Request $request, Expense $expense): JsonResponse
+    {
+        $this->authorize('void', $expense);
+
+        $voided = $this->expenseService->voidExpense($expense, $request->user());
+
+        return response()->json([
+            'success' => true,
+            'message' => "Expense {$voided->expense_number} voided.",
+            'expense' => $voided->load(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy']),
         ]);
     }
 

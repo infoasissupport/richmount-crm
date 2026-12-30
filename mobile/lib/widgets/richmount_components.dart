@@ -43,6 +43,7 @@ class StatusPill extends StatelessWidget {
       case 'overdue':
         return 'red';
       case 'closed':
+      case 'void':
         return 'gray';
       case 'opened':
       case 'inprogress':

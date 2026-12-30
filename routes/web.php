@@ -146,6 +146,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::post('/expenses/scan-receipt', [ExpenseController::class, 'scanReceipt'])->name('expenses.scan');
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
     Route::put('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
+    Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void'])->name('expenses.void');
     Route::resource('vehicles', VehicleController::class)->only(['index', 'store', 'update']);
     Route::post('/company-cards', [CompanyCardController::class, 'store'])->name('company-cards.store');
     Route::get('/expenses/ledger/{user}', [ExpenseController::class, 'ledger'])->name('expenses.ledger');

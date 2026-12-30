@@ -360,4 +360,22 @@ class FinanceApprovalTest extends TestCase
         $this->actingAs($accountant)->get(route('finance.index', ['pending_transfer_search' => 'no-such-transfer']))
             ->assertSee('No pending transfers match your search.');
     }
+
+    public function test_accountant_approved_expense_bill_cards_open_detailed_view_modal(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $expense = Expense::where('status', 'pending')->firstOrFail();
+
+        $this->actingAs($accountant)
+            ->post(route('finance.expenses.approve', $expense), ['verify_bill' => 1])
+            ->assertRedirect();
+
+        $this->actingAs($accountant)
+            ->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="expenseViewModal"', false)
+            ->assertSee('onExpenseBillViewClick(event, this)', false)
+            ->assertSee('View Details')
+            ->assertSee('data-expense-view=', false);
+    }
 }

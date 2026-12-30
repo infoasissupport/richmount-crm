@@ -1,11 +1,14 @@
 @php
     $companyCards = $companyCards ?? \App\Models\CompanyCard::active()->orderBy('card_name')->get();
     $canManageVehiclesAndCards = auth()->user()?->isSuperAdmin() || auth()->user()?->isAccountant();
+    $canDeleteVehiclesAndCards = (bool) auth()->user()?->isSuperAdmin();
     $autoApprovesExpense = $canManageVehiclesAndCards || (bool) auth()->user()?->can('expenses.approve');
     $defaultSubmitLabel = $autoApprovesExpense ? 'Save Expense' : 'Submit for Approval';
+    $zohoVendorService = app(\App\Services\ZohoService::class);
+    $canSyncZohoVendors = (bool) auth()->user()?->can('expenses.approve') && $zohoVendorService->isConnected() && ! $zohoVendorService->isMockMode();
 @endphp
 
-<div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-card-store-url="{{ route('company-cards.store') }}" data-receipt-scan-url="{{ route('expenses.scan') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
+<div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-vehicle-destroy-url="{{ url('/vehicles/__ID__') }}" data-card-store-url="{{ route('company-cards.store') }}" data-card-destroy-url="{{ url('/company-cards/__ID__') }}" data-vendor-sync-url="{{ route('zoho.vendors.sync') }}" data-receipt-scan-url="{{ route('expenses.scan') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
     <div class="modal modal-lg project-expense-form" role="dialog" aria-modal="true" aria-labelledby="expenseModalTitle">
         <div class="modal-head">
             <div>
@@ -73,15 +76,22 @@
 
                     <div class="field" id="expVehicleField" hidden>
                         <label class="label req" for="expVehicle">Vehicle</label>
-                        <select class="select" id="expVehicle" name="vehicle_id" disabled>
-                            <option value="">Select Vehicle</option>
-                            @foreach($vehicles as $vehicle)
-                                <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
-                            @endforeach
-                            @if($canManageVehiclesAndCards)
-                                <option value="__add_new_vehicle__">+ Add New Vehicle...</option>
+                        <div class="field-inline">
+                            <select class="select" id="expVehicle" name="vehicle_id" style="flex: 1; min-width: 0;" disabled>
+                                <option value="">Select Vehicle</option>
+                                @foreach($vehicles as $vehicle)
+                                    <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
+                                @endforeach
+                                @if($canManageVehiclesAndCards)
+                                    <option value="__add_new_vehicle__">+ Add New Vehicle...</option>
+                                @endif
+                            </select>
+                            @if($canDeleteVehiclesAndCards)
+                                <button class="btn btn-danger btn-sm" id="deleteExpenseVehicleButton" type="button" hidden onclick="deleteVehicleFromExpense()" title="Delete selected vehicle">
+                                    Delete
+                                </button>
                             @endif
-                        </select>
+                        </div>
                         @if($canManageVehiclesAndCards)
                             <div class="vehicle-quick-add" id="expNewVehicleField" hidden>
                                 <label class="label" for="expNewVehicleRegistration">New Vehicle Number</label>
@@ -123,15 +133,22 @@
 
                     <div class="field span-2" id="expCompanyCardField" hidden>
                         <label class="label req" for="expCompanyCard">Select Company Card</label>
-                        <select class="select" id="expCompanyCard" name="company_card_id" disabled>
-                            <option value="">Select saved card</option>
-                            @foreach($companyCards as $card)
-                                <option value="{{ $card->id }}">{{ $card->displayLabel() }}</option>
-                            @endforeach
-                            @if($canManageVehiclesAndCards)
-                                <option value="__add_new_card__">+ Add New Card...</option>
+                        <div class="field-inline">
+                            <select class="select" id="expCompanyCard" name="company_card_id" style="flex: 1; min-width: 0;" disabled>
+                                <option value="">Select saved card</option>
+                                @foreach($companyCards as $card)
+                                    <option value="{{ $card->id }}">{{ $card->displayLabel() }}</option>
+                                @endforeach
+                                @if($canManageVehiclesAndCards)
+                                    <option value="__add_new_card__">+ Add New Card...</option>
+                                @endif
+                            </select>
+                            @if($canDeleteVehiclesAndCards)
+                                <button class="btn btn-danger btn-sm" id="deleteExpenseCardButton" type="button" hidden onclick="deleteCompanyCardFromExpense()" title="Delete selected card">
+                                    Delete
+                                </button>
                             @endif
-                        </select>
+                        </div>
                         @if($canManageVehiclesAndCards)
                             <div class="vehicle-quick-add" id="expNewCardField" hidden>
                                 <label class="label" for="expNewCardName">New Company Card</label>
@@ -180,13 +197,20 @@
                         {{-- Accounts: book the bill to a vendor-list entry (TRN and address then locked), or add a new vendor --}}
                         <div class="field span-2">
                             <label class="label" for="expVendorPick">Vendor List</label>
-                            <select class="select" id="expVendorPick" onchange="syncVendorPick(true)">
-                                <option value="">Not linked (keep vendor as entered)</option>
-                                @foreach($vendors ?? [] as $vendorOption)
-                                    <option value="{{ $vendorOption->id }}" data-name="{{ $vendorOption->name }}" data-trn="{{ $vendorOption->trn }}" data-address="{{ $vendorOption->address }}">{{ $vendorOption->name }}{{ $vendorOption->trn ? ' · TRN '.$vendorOption->trn : '' }}</option>
-                                @endforeach
-                                <option value="new">+ Create new vendor</option>
-                            </select>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <select class="select" id="expVendorPick" onchange="syncVendorPick(true)" style="flex: 1;">
+                                    <option value="">Not linked (keep vendor as entered)</option>
+                                    @foreach($vendors ?? [] as $vendorOption)
+                                        <option value="{{ $vendorOption->id }}" data-name="{{ $vendorOption->name }}" data-trn="{{ $vendorOption->trn }}" data-address="{{ $vendorOption->address }}">{{ $vendorOption->displayLabel() }}</option>
+                                    @endforeach
+                                    <option value="new">+ Create new vendor</option>
+                                </select>
+                                @if($canSyncZohoVendors)
+                                    <button class="btn btn-soft btn-sm" type="button" id="syncZohoVendorsBtn" onclick="syncZohoVendorsFromExpense(this)" title="Refresh vendors from Zoho Books" style="white-space: nowrap;">
+                                        Sync Zoho
+                                    </button>
+                                @endif
+                            </div>
                             <input type="hidden" name="vendor_id" id="expVendorId" value="">
                             <input type="hidden" name="create_vendor" id="expCreateVendor" value="">
                             <span class="hint" id="expVendorPickHint" aria-live="polite"></span>
@@ -397,6 +421,58 @@
         syncVendorRequired();
     }
 
+    async function syncZohoVendorsFromExpense(btn) {
+        const pick = document.getElementById('expVendorPick');
+        const hint = document.getElementById('expVendorPickHint');
+        const url = document.getElementById('expenseModal')?.dataset.vendorSyncUrl;
+        if (!pick || !url) return;
+
+        const prevLabel = btn ? btn.textContent : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Syncing...';
+        }
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !Array.isArray(result.vendors)) {
+                if (hint) hint.textContent = result.message || 'Could not sync vendors from Zoho Books.';
+                return;
+            }
+            const currentVal = pick.value;
+            pick.innerHTML = '';
+            const unlinked = new Option('Not linked (keep vendor as entered)', '');
+            pick.add(unlinked);
+            result.vendors.forEach(v => {
+                const opt = new Option(v.label || v.name, String(v.id));
+                opt.dataset.name = v.name || '';
+                opt.dataset.trn = v.trn || '';
+                opt.dataset.address = v.address || '';
+                pick.add(opt);
+            });
+            pick.add(new Option('+ Create new vendor', 'new'));
+            if (currentVal && Array.from(pick.options).some(o => o.value === currentVal)) {
+                pick.value = currentVal;
+                syncVendorPick(false);
+            }
+            if (hint) hint.textContent = result.message || 'Vendors synced from Zoho Books.';
+        } catch (error) {
+            if (hint) hint.textContent = 'Could not sync vendors from Zoho Books.';
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = prevLabel || 'Sync Zoho';
+            }
+        }
+    }
+
     // the vendor name is needed for a new vendor-list entry and for a credit bill (who it is owed to)
     function syncVendorRequired() {
         const required = document.getElementById('expVendorPick')?.value === 'new' || document.getElementById('expTypeCreditBill').checked;
@@ -427,6 +503,7 @@
         document.getElementById(expense.category === 'parking' && expense.vehicle_id ? 'expParkingForVehicle' : 'expParkingForProject').checked = true;
         syncFuelVehicleField();
         setSelectValue(document.getElementById('expVehicle'), expense.vehicle_id, expense.vehicle_label);
+        syncVehicleDeleteButton();
 
         setSelectValue(document.getElementById('expProject'), expense.project_id, expense.project_label);
 
@@ -434,6 +511,7 @@
         syncPaymentFields();
         document.getElementById('expPaymentDueDate').value = expense.payment_due_date || '';
         setSelectValue(document.getElementById('expCompanyCard'), expense.company_card_id, expense.company_card_label);
+        syncCompanyCardDeleteButton();
 
         document.getElementById('expVendor').value = expense.vendor_name || '';
         document.getElementById('expVendorTrn').value = expense.vendor_trn || '';
@@ -504,6 +582,7 @@
     const newVehicleInput = document.getElementById('expNewVehicleRegistration');
     const newVehicleMessage = document.getElementById('expNewVehicleMessage');
     const addExpenseVehicleButton = document.getElementById('addExpenseVehicleButton');
+    const deleteExpenseVehicleButton = document.getElementById('deleteExpenseVehicleButton');
 
     const companyCardField = document.getElementById('expCompanyCardField');
     const companyCardSelect = document.getElementById('expCompanyCard');
@@ -512,6 +591,7 @@
     const newCardLastFourInput = document.getElementById('expNewCardLastFour');
     const newCardMessage = document.getElementById('expNewCardMessage');
     const addExpenseCardButton = document.getElementById('addExpenseCardButton');
+    const deleteExpenseCardButton = document.getElementById('deleteExpenseCardButton');
 
     const projectField = document.getElementById('expProjectField');
     const projectSelect = document.getElementById('expProject');
@@ -552,6 +632,19 @@
         wagesPartyField.hidden = !isWages;
         wagesPartyInput.disabled = !isWages;
         wagesPartyInput.required = isWages;
+        syncVehicleDeleteButton();
+    }
+
+    function syncVehicleDeleteButton() {
+        if (!deleteExpenseVehicleButton || !vehicleSelect) return;
+        const val = vehicleSelect.value;
+        deleteExpenseVehicleButton.hidden = vehicleField.hidden || !val || val === '__add_new_vehicle__';
+    }
+
+    function syncCompanyCardDeleteButton() {
+        if (!deleteExpenseCardButton || !companyCardSelect) return;
+        const val = companyCardSelect.value;
+        deleteExpenseCardButton.hidden = companyCardField.hidden || !val || val === '__add_new_card__';
     }
 
     document.querySelectorAll('#expParkingForField input[name="parking_for"]').forEach(function (radio) {
@@ -582,6 +675,7 @@
             companyCardSelect.value = '';
             if (newCardField) newCardField.hidden = true;
         }
+        syncCompanyCardDeleteButton();
     }
 
     vehicleSelect.addEventListener('change', function () {
@@ -593,6 +687,7 @@
         } else if (newVehicleField) {
             newVehicleField.hidden = true;
         }
+        syncVehicleDeleteButton();
     });
 
     if (companyCardSelect) {
@@ -605,6 +700,7 @@
             } else if (newCardField) {
                 newCardField.hidden = true;
             }
+            syncCompanyCardDeleteButton();
         });
     }
 
@@ -661,6 +757,7 @@
             newVehicleField.hidden = true;
             newVehicleInput.value = '';
             ownershipSelect.value = '';
+            syncVehicleDeleteButton();
         } catch (error) {
             newVehicleMessage.textContent = 'Could not add this vehicle. Please try again.';
         } finally {
@@ -716,10 +813,77 @@
             newCardField.hidden = true;
             newCardNameInput.value = '';
             newCardLastFourInput.value = '';
+            syncCompanyCardDeleteButton();
         } catch (error) {
             newCardMessage.textContent = 'Could not add this card. Please try again.';
         } finally {
             addExpenseCardButton.disabled = false;
+        }
+    }
+
+    async function deleteVehicleFromExpense() {
+        const vehicleId = vehicleSelect?.value;
+        if (!vehicleId || vehicleId === '__add_new_vehicle__' || !deleteExpenseVehicleButton) return;
+        const label = vehicleSelect.selectedOptions[0]?.textContent || 'this vehicle';
+        if (!window.confirm('Delete vehicle "' + label + '"?')) return;
+
+        deleteExpenseVehicleButton.disabled = true;
+        try {
+            const url = (expenseModalEl.dataset.vehicleDestroyUrl || '').replace('__ID__', encodeURIComponent(vehicleId));
+            const response = await fetch(url, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                window.alert(result.message || 'Could not delete this vehicle.');
+                return;
+            }
+            const opt = vehicleSelect.querySelector('option[value="' + vehicleId + '"]');
+            if (opt) opt.remove();
+            vehicleSelect.value = '';
+            syncVehicleDeleteButton();
+        } catch (error) {
+            window.alert('Could not delete this vehicle. Please try again.');
+        } finally {
+            deleteExpenseVehicleButton.disabled = false;
+        }
+    }
+
+    async function deleteCompanyCardFromExpense() {
+        const cardId = companyCardSelect?.value;
+        if (!cardId || cardId === '__add_new_card__' || !deleteExpenseCardButton) return;
+        const label = companyCardSelect.selectedOptions[0]?.textContent || 'this card';
+        if (!window.confirm('Delete company card "' + label + '"?')) return;
+
+        deleteExpenseCardButton.disabled = true;
+        try {
+            const url = (expenseModalEl.dataset.cardDestroyUrl || '').replace('__ID__', encodeURIComponent(cardId));
+            const response = await fetch(url, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                window.alert(result.message || 'Could not delete this company card.');
+                return;
+            }
+            const opt = companyCardSelect.querySelector('option[value="' + cardId + '"]');
+            if (opt) opt.remove();
+            companyCardSelect.value = '';
+            syncCompanyCardDeleteButton();
+        } catch (error) {
+            window.alert('Could not delete this company card. Please try again.');
+        } finally {
+            deleteExpenseCardButton.disabled = false;
         }
     }
 

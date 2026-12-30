@@ -147,8 +147,9 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
     Route::put('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
     Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void'])->name('expenses.void');
-    Route::resource('vehicles', VehicleController::class)->only(['index', 'store', 'update']);
+    Route::resource('vehicles', VehicleController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::post('/company-cards', [CompanyCardController::class, 'store'])->name('company-cards.store');
+    Route::delete('/company-cards/{companyCard}', [CompanyCardController::class, 'destroy'])->name('company-cards.destroy');
     Route::get('/expenses/ledger/{user}', [ExpenseController::class, 'ledger'])->name('expenses.ledger');
     Route::post('/transfers', [TransferController::class, 'store'])->name('transfers.store');
     Route::put('/transfers/{transfer}', [TransferController::class, 'update'])->name('transfers.update');
@@ -177,6 +178,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::post('/zoho/organization', [ZohoController::class, 'selectOrganization'])->name('zoho.organization');
     Route::post('/zoho/disconnect', [ZohoController::class, 'disconnect'])->name('zoho.disconnect');
     Route::post('/zoho/sync', [ZohoController::class, 'syncNow'])->name('zoho.sync');
+    Route::post('/zoho/vendors/sync', [ZohoController::class, 'syncVendors'])->name('zoho.vendors.sync');
     Route::post('/zoho/logs/{log}/retry', [ZohoController::class, 'retry'])->name('zoho.retry');
 
     // Settings & Display Preferences

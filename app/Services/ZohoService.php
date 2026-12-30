@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\PurchaseOrder;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Models\Vendor;
 use App\Models\ZohoConnection;
 use App\Models\ZohoSyncLog;
 use App\Support\ExpenseCategory;
@@ -218,6 +219,7 @@ class ZohoService
         $conn->save();
 
         Cache::forget('zoho_access_token');
+        $this->forgetVendorPullCache();
         $this->cachedChartOfAccounts = null;
         $this->cachedTaxes = null;
 
@@ -237,21 +239,35 @@ class ZohoService
             throw new \RuntimeException('Selected organization was not found in this Zoho account.');
         }
 
+        $this->forgetVendorPullCache();
+
         $conn->update([
             'organization_id' => $matched['organization_id'],
             'organization_name' => $matched['name'],
         ]);
 
+        $this->forgetVendorPullCache();
         $this->cachedChartOfAccounts = null;
         $this->cachedTaxes = null;
     }
 
     public function disconnect(): void
     {
+        $this->forgetVendorPullCache();
         ZohoConnection::query()->delete();
         Cache::forget('zoho_access_token');
         $this->cachedChartOfAccounts = null;
         $this->cachedTaxes = null;
+    }
+
+    protected function vendorPullCacheKey(): string
+    {
+        return 'zoho_vendors_pulled_'.($this->getEffectiveOrganizationId() ?: 'default');
+    }
+
+    public function forgetVendorPullCache(): void
+    {
+        Cache::forget($this->vendorPullCacheKey());
     }
 
     /**
@@ -612,7 +628,12 @@ class ZohoService
         }
 
         if ($matched && ! empty($matched['contact_id'])) {
-            return (string) $matched['contact_id'];
+            $contactId = (string) $matched['contact_id'];
+            if ($type === 'vendor') {
+                $this->linkLocalVendorContactId($cleanName, $contactId, $meta['vendor_id'] ?? null);
+            }
+
+            return $contactId;
         }
 
         $payload = [
@@ -623,6 +644,15 @@ class ZohoService
 
         if ($type === 'customer') {
             $payload['customer_sub_type'] = 'business';
+        }
+
+        if ($type === 'vendor') {
+            if (! empty($meta['trn'])) {
+                $payload['tax_reg_no'] = mb_substr(trim((string) $meta['trn']), 0, 50);
+            }
+            if (! empty($meta['address'])) {
+                $payload['billing_address'] = ['address' => mb_substr(trim((string) $meta['address']), 0, 500)];
+            }
         }
 
         $contactPerson = array_filter([
@@ -642,7 +672,29 @@ class ZohoService
             throw new \RuntimeException("Could not create Zoho {$type} '{$cleanName}'.");
         }
 
+        if ($type === 'vendor') {
+            $this->linkLocalVendorContactId($cleanName, $contactId, $meta['vendor_id'] ?? null);
+        }
+
         return $contactId;
+    }
+
+    /**
+     * Store Zoho contact ID on a matching local Vendor record if not yet linked.
+     */
+    protected function linkLocalVendorContactId(string $vendorName, string $contactId, mixed $vendorId = null): void
+    {
+        if ($vendorId) {
+            Vendor::whereKey($vendorId)
+                ->where(fn ($q) => $q->whereNull('zoho_contact_id')->orWhere('zoho_contact_id', ''))
+                ->update(['zoho_contact_id' => $contactId]);
+
+            return;
+        }
+
+        Vendor::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($vendorName))])
+            ->where(fn ($q) => $q->whereNull('zoho_contact_id')->orWhere('zoho_contact_id', ''))
+            ->update(['zoho_contact_id' => $contactId]);
     }
 
     /**
@@ -928,31 +980,246 @@ class ZohoService
     }
 
     /**
-     * Ensure all distinct vendor names from Expenses (including pending) and Purchase Orders exist in Zoho Books.
+     * Pull active Vendor contacts from Zoho Books into the local vendors table.
+     */
+    public function pullVendorsFromZoho(bool $force = false): int
+    {
+        if ($this->isMock || ! $this->isConnected()) {
+            return 0;
+        }
+
+        $cacheKey = $this->vendorPullCacheKey();
+        if (! $force && Cache::has($cacheKey)) {
+            return 0;
+        }
+
+        $page = 1;
+        $hasMore = true;
+        $synced = 0;
+        $detailFetches = 0;
+        $maxDetailFetches = $force ? 50 : 20;
+
+        while ($hasMore && $page <= 20) {
+            $res = $this->zohoGet('contacts', [
+                'contact_type' => 'vendor',
+                'status' => 'active',
+                'page' => $page,
+                'per_page' => 200,
+            ]);
+
+            $contacts = $res['contacts'] ?? [];
+            foreach ($contacts as $contact) {
+                if (! is_array($contact)) {
+                    continue;
+                }
+
+                if (strtolower((string) ($contact['status'] ?? 'active')) !== 'active') {
+                    continue;
+                }
+
+                $zohoId = trim((string) ($contact['contact_id'] ?? ''));
+                $rawName = trim((string) ($contact['contact_name'] ?? ''))
+                    ?: trim((string) ($contact['company_name'] ?? ''));
+                $name = mb_substr($rawName, 0, 150);
+
+                if ($name === '') {
+                    continue;
+                }
+
+                $existing = $zohoId !== ''
+                    ? Vendor::where('zoho_contact_id', $zohoId)->first()
+                    : null;
+
+                if (! $existing) {
+                    $existing = Vendor::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
+                }
+
+                $trn = $this->extractContactTrn($contact);
+                $address = $this->formatContactAddress($contact['billing_address'] ?? null);
+
+                // Zoho Books /contacts list sometimes omits TRN and billing_address unless fetched by ID
+                $lacksTaxKeyInList = ! array_key_exists('tax_reg_no', $contact) && ! array_key_exists('trn', $contact);
+                if (
+                    $zohoId !== ''
+                    && $trn === null
+                    && $lacksTaxKeyInList
+                    && ($existing === null || $existing->trn === null)
+                    && $detailFetches < $maxDetailFetches
+                ) {
+                    $detailFetches++;
+                    try {
+                        $detailRes = $this->zohoGet("contacts/{$zohoId}");
+                        $detailContact = $detailRes['contact'] ?? null;
+                        if (is_array($detailContact)) {
+                            $trn = $this->extractContactTrn($detailContact) ?? $trn;
+                            $address = $this->formatContactAddress($detailContact['billing_address'] ?? null) ?? $address;
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning("Zoho vendor detail fetch skipped [{$zohoId}]: ".$e->getMessage());
+                    }
+                }
+
+                if ($existing) {
+                    $updates = [];
+                    if ($zohoId !== '' && ! $existing->zoho_contact_id) {
+                        $updates['zoho_contact_id'] = $zohoId;
+                    }
+                    if (
+                        $zohoId !== ''
+                        && $existing->zoho_contact_id === $zohoId
+                        && strcasecmp($existing->name, $name) !== 0
+                        && ! Vendor::where('id', '!=', $existing->id)->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->exists()
+                    ) {
+                        $updates['name'] = $name;
+                    }
+                    if ($trn !== null && $trn !== $existing->trn) {
+                        $updates['trn'] = $trn;
+                    }
+                    if ($address !== null && $address !== $existing->address) {
+                        $updates['address'] = $address;
+                    }
+                    if (! empty($updates)) {
+                        $existing->update($updates);
+                        $synced++;
+                    }
+                } else {
+                    Vendor::create([
+                        'zoho_contact_id' => $zohoId !== '' ? $zohoId : null,
+                        'name' => $name,
+                        'trn' => $trn,
+                        'address' => $address,
+                    ]);
+                    $synced++;
+                }
+            }
+
+            $pageContext = $res['page_context'] ?? [];
+            $hasMore = ! empty($pageContext['has_more_page']) && ! empty($contacts);
+            $page++;
+        }
+
+        Cache::put($cacheKey, now()->timestamp, 300);
+
+        return $synced;
+    }
+
+    /**
+     * Extract TRN / tax registration number from a Zoho contact payload.
+     *
+     * @param  array<string, mixed>  $contact
+     */
+    protected function extractContactTrn(array $contact): ?string
+    {
+        $candidates = [
+            $contact['tax_reg_no'] ?? null,
+            $contact['tax_info']['tax_reg_no'] ?? null,
+            $contact['tax_info_list'][0]['tax_reg_no'] ?? null,
+            $contact['trn'] ?? null,
+            $contact['gst_no'] ?? null,
+            $contact['vat_reg_no'] ?? null,
+        ];
+
+        foreach ($contact['custom_fields'] ?? [] as $cf) {
+            if (! is_array($cf)) {
+                continue;
+            }
+            $label = strtolower((string) ($cf['label'] ?? $cf['api_name'] ?? ''));
+            if (str_contains($label, 'trn') || str_contains($label, 'tax')) {
+                $candidates[] = $cf['value'] ?? null;
+            }
+        }
+
+        foreach ($candidates as $value) {
+            $clean = trim((string) $value);
+            if ($clean !== '') {
+                return mb_substr($clean, 0, 50);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Format Zoho contact billing address into a single string.
+     */
+    protected function formatContactAddress(mixed $billingAddress): ?string
+    {
+        if (is_string($billingAddress)) {
+            $clean = trim($billingAddress);
+
+            return $clean !== '' ? mb_substr($clean, 0, 500) : null;
+        }
+
+        if (! is_array($billingAddress)) {
+            return null;
+        }
+
+        $parts = collect([
+            $billingAddress['address'] ?? null,
+            $billingAddress['street2'] ?? null,
+            $billingAddress['city'] ?? null,
+            $billingAddress['state'] ?? null,
+            $billingAddress['country'] ?? null,
+            $billingAddress['zip'] ?? null,
+        ])
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn (string $v) => $v !== '')
+            ->unique(fn (string $v) => strtolower($v))
+            ->values();
+
+        if ($parts->isEmpty()) {
+            return null;
+        }
+
+        return mb_substr($parts->implode(', '), 0, 500);
+    }
+
+    /**
+     * Ensure all distinct vendor names from Vendors, Expenses (including pending), and Purchase Orders exist in Zoho Books.
      */
     public function syncVendors(): int
     {
+        $catalogVendors = Vendor::query()
+            ->where(fn ($q) => $q->whereNull('zoho_contact_id')->orWhere('zoho_contact_id', ''))
+            ->get(['id', 'name', 'trn', 'address'])
+            ->map(fn (Vendor $v) => [
+                'name' => trim((string) $v->name),
+                'entity_id' => $v->id,
+                'meta' => [
+                    'vendor_id' => $v->id,
+                    'trn' => $v->trn,
+                    'address' => $v->address,
+                ],
+            ]);
+
         $expenseVendors = Expense::query()
             ->whereNotNull('vendor_name')
             ->where('vendor_name', '!=', '')
-            ->get(['id', 'vendor_name', 'vendor_trn'])
+            ->get(['id', 'vendor_name', 'vendor_trn', 'vendor_address'])
             ->map(fn (Expense $e) => [
                 'name' => trim((string) $e->vendor_name),
                 'entity_id' => $e->id,
-                'meta' => [],
+                'meta' => [
+                    'trn' => $e->vendor_trn,
+                    'address' => $e->vendor_address,
+                ],
             ]);
 
         $poVendors = PurchaseOrder::query()
             ->whereNotNull('vendor_name')
             ->where('vendor_name', '!=', '')
-            ->get(['id', 'vendor_name', 'vendor_contact'])
+            ->get(['id', 'vendor_name', 'vendor_trn', 'vendor_contact'])
             ->map(fn (PurchaseOrder $po) => [
                 'name' => trim((string) $po->vendor_name),
                 'entity_id' => $po->id,
-                'meta' => ['phone' => $po->vendor_contact],
+                'meta' => [
+                    'phone' => $po->vendor_contact,
+                    'trn' => $po->vendor_trn,
+                ],
             ]);
 
-        $uniqueVendors = $expenseVendors
+        $uniqueVendors = $catalogVendors
+            ->concat($expenseVendors)
             ->concat($poVendors)
             ->filter(fn (array $v) => $v['name'] !== '')
             ->unique(fn (array $v) => strtolower($v['name']));
@@ -1551,8 +1818,9 @@ class ZohoService
 
         $count = 0;
 
-        // 1. Ensure engineer Petty Cash accounts and all Vendors exist in Zoho Books
+        // 1. Ensure engineer Petty Cash accounts and pull/sync Vendors with Zoho Books
         $count += $this->syncPettyCashAccounts();
+        $count += $this->pullVendorsFromZoho(true);
         $count += $this->syncVendors();
 
         // 2. Retry queued or failed sync logs

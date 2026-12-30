@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Vendor;
 use App\Models\ZohoSyncLog;
 use App\Services\ZohoService;
 use App\Support\DateSort;
@@ -206,5 +207,51 @@ class ZohoController extends Controller
         }
 
         return redirect()->back()->with('toast_success', "Item {$log->reference} re-queued and synchronized.");
+    }
+
+    /**
+     * Pull latest Vendor contacts from Zoho Books into the local vendor list.
+     */
+    public function syncVendors(Request $request): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('expenses.approve') && ! $user->can('zoho.sync'))) {
+            abort(403);
+        }
+
+        try {
+            $count = $this->zohoService->pullVendorsFromZoho(true);
+        } catch (\Throwable $e) {
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return redirect()->back()->with('toast_error', $e->getMessage());
+        }
+
+        $vendors = Vendor::orderBy('name')
+            ->get(['id', 'name', 'trn', 'address', 'zoho_contact_id'])
+            ->map(fn (Vendor $v) => [
+                'id' => $v->id,
+                'name' => $v->name,
+                'trn' => $v->trn,
+                'address' => $v->address,
+                'zoho_contact_id' => $v->zoho_contact_id,
+                'label' => $v->displayLabel(),
+            ])
+            ->values();
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'count' => $count,
+                'message' => $count > 0
+                    ? "Synced {$count} vendor(s) from Zoho Books."
+                    : 'Vendor list is up to date with Zoho Books.',
+                'vendors' => $vendors,
+            ]);
+        }
+
+        return redirect()->back()->with('toast_success', "Synced {$count} vendor(s) from Zoho Books.");
     }
 }

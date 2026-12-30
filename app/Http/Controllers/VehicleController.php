@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\VehicleRequest;
+use App\Models\CompanyCard;
 use App\Models\Vehicle;
 use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
@@ -21,8 +22,9 @@ class VehicleController extends Controller
         abort_unless($user && ($user->isSuperAdmin() || $user->isAccountant()), 403);
 
         $vehicles = Vehicle::orderBy('registration_number')->paginate(20);
+        $companyCards = CompanyCard::orderBy('card_name')->get();
 
-        return view('vehicles.index', compact('vehicles'));
+        return view('vehicles.index', compact('vehicles', 'companyCards'));
     }
 
     public function store(VehicleRequest $request): RedirectResponse|JsonResponse
@@ -55,5 +57,26 @@ class VehicleController extends Controller
         AuditService::log('updated', $vehicle, "Updated vehicle {$vehicle->registration_number}", $oldValues, $vehicle->fresh()->toArray());
 
         return redirect()->route('vehicles.index')->with('toast_success', "Vehicle {$vehicle->registration_number} updated.");
+    }
+
+    public function destroy(Request $request, Vehicle $vehicle): RedirectResponse|JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isSuperAdmin(), 403);
+
+        $oldValues = $vehicle->toArray();
+        $label = $vehicle->display_label;
+        $vehicle->delete();
+
+        AuditService::log('deleted', $vehicle, "Deleted vehicle {$label}", $oldValues, null);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Vehicle {$label} deleted.",
+            ]);
+        }
+
+        return redirect()->route('vehicles.index')->with('toast_success', "Vehicle {$label} deleted.");
     }
 }

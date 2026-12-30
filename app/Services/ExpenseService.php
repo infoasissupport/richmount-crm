@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -144,14 +145,50 @@ class ExpenseService
 
     /**
      * Vendor-list entries Accounts can pick in the expense form (empty for everyone else).
+     * Automatically pulls active Zoho Books vendors when Zoho is connected.
      *
      * @return Collection<int, Vendor>
      */
-    public function vendorOptionsFor(User $user): Collection
+    public function vendorOptionsFor(User $user, bool $forceZohoSync = false): Collection
     {
-        return $user->can('expenses.approve')
-            ? Vendor::orderBy('name')->get(['id', 'name', 'trn', 'address'])
-            : new Collection;
+        if (! $user->can('expenses.approve')) {
+            return new Collection;
+        }
+
+        $this->pullZohoVendorsSafely($forceZohoSync);
+
+        return Vendor::orderBy('name')->get(['id', 'name', 'trn', 'address', 'zoho_contact_id']);
+    }
+
+    /**
+     * Vendor-list entries for Project Purchase Orders.
+     *
+     * @return Collection<int, Vendor>
+     */
+    public function poVendorOptionsFor(User $user): Collection
+    {
+        if (! $user->can('projects.edit')) {
+            return new Collection;
+        }
+
+        $this->pullZohoVendorsSafely();
+
+        return Vendor::orderBy('name')->get(['id', 'name', 'trn', 'zoho_contact_id']);
+    }
+
+    /**
+     * Pull vendors from Zoho Books when live-connected without interrupting the page on transient API errors.
+     */
+    public function pullZohoVendorsSafely(bool $force = false): void
+    {
+        try {
+            $zoho = app(ZohoService::class);
+            if ($zoho->isConnected() && ! $zoho->isMockMode()) {
+                $zoho->pullVendorsFromZoho($force);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Zoho vendor list sync skipped: '.$e->getMessage());
+        }
     }
 
     /**
@@ -269,7 +306,11 @@ class ExpenseService
         });
 
         if (! empty($expense->vendor_name)) {
-            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id);
+            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id, [
+                'vendor_id' => $expense->vendor_id,
+                'trn' => $expense->vendor_trn,
+                'address' => $expense->vendor_address,
+            ]);
         }
 
         if ($expense->status === 'approved') {
@@ -451,7 +492,11 @@ class ExpenseService
         });
 
         if (! empty($expense->vendor_name)) {
-            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id);
+            ZohoService::syncVendorIfConnected($expense->vendor_name, $expense->id, [
+                'vendor_id' => $expense->vendor_id,
+                'trn' => $expense->vendor_trn,
+                'address' => $expense->vendor_address,
+            ]);
         }
 
         if ($wasRejected && $expense->status === 'pending') {

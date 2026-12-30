@@ -11,6 +11,8 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Support\DateSort;
+use App\Support\ExpenseCategory;
 use App\Support\ReportCell;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -915,6 +917,550 @@ class ReportService
                             default => 'red',
                         }),
                     ])->values()->all(),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Petty cash ledgers for all staff holding petty cash (engineers, estimation, accountants, and custom petty-cash roles).
+     *
+     * @param  array{search?: ?string, branch_id?: mixed}  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function accountantCashLedgers(array $filters = []): Collection
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+        $branchId = $filters['branch_id'] ?? null;
+
+        return User::query()
+            ->whereIn('role_name', User::pettyCashRoleNames())
+            ->with('branch')
+            ->when($search !== '', function (Builder $query) use ($search) {
+                $term = '%'.addcslashes($search, '%_\\').'%';
+                $query->where(fn (Builder $q) => $q
+                    ->where('name', 'like', $term)
+                    ->orWhere('email', 'like', $term)
+                    ->orWhere('role_name', 'like', $term));
+            })
+            ->when(filled($branchId), fn (Builder $query) => $query->where('branch_id', $branchId))
+            ->orderBy('name')
+            ->get()
+            ->map(function (User $user): array {
+                $ledger = $this->engineerCashLedger($user);
+                $ledger['role_label'] = $user->role_label;
+
+                return $ledger;
+            });
+    }
+
+    /**
+     * All-users Petty Cash summary workbook/PDF export for Accounts.
+     *
+     * @param  Collection<int, array<string, mixed>>  $ledgers
+     * @param  list<string>  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function pettyCashSummaryReport(Collection $ledgers, array $filters = []): array
+    {
+        $totalCredited = round((float) $ledgers->sum('total_credited'), 2);
+        $totalSpent = round((float) $ledgers->sum('total_spent'), 2);
+        $totalBalance = round((float) $ledgers->sum('current_cash_balance'), 2);
+
+        return [
+            'title' => 'All Users Petty Cash',
+            'filters' => $filters,
+            'summary' => [
+                'Users Shown' => number_format($ledgers->count()),
+                'Total Float Credited' => 'AED '.number_format($totalCredited, 2),
+                'Total Cash Spent' => 'AED '.number_format($totalSpent, 2),
+                'Total Cash in Hand' => 'AED '.number_format($totalBalance, 2),
+            ],
+            'tables' => [
+                [
+                    'title' => 'All Users Petty Cash',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Staff Member', 'type' => 'person'],
+                        ['label' => 'Role', 'type' => 'text'],
+                        ['label' => 'Branch', 'type' => 'text'],
+                        ['label' => 'Float Credited (AED)', 'type' => 'money_in'],
+                        ['label' => 'Cash Spent (AED)', 'type' => 'money_out'],
+                        ['label' => 'Cash in Hand (AED)', 'type' => 'balance'],
+                    ],
+                    'rows' => $ledgers->values()->map(fn (array $ledger, int $index): array => [
+                        $index + 1,
+                        $ledger['engineer_name'],
+                        $ledger['role_label'] ?? $ledger['engineer']->role_label,
+                        $ledger['branch'],
+                        (float) $ledger['total_credited'],
+                        (float) $ledger['total_spent'],
+                        (float) $ledger['current_cash_balance'],
+                    ])->all(),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Awarded quotations query for the Accountant Work Flow tab.
+     *
+     * @param  array{awarded_search?: ?string, awarded_branch?: mixed, awarded_sort?: ?string}  $filters
+     */
+    public function accountantAwardedQuotesQuery(array $filters = []): Builder
+    {
+        $search = trim((string) ($filters['awarded_search'] ?? ''));
+        $branchId = $filters['awarded_branch'] ?? null;
+        $direction = ($filters['awarded_sort'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
+        return Quotation::query()
+            ->with(['lead', 'branch', 'preparedBy', 'project'])
+            ->where('status', 'awarded')
+            ->when($search !== '', function (Builder $query) use ($search) {
+                $term = '%'.addcslashes($search, '%_\\').'%';
+                $query->where(fn (Builder $q) => $q
+                    ->where('quote_number', 'like', $term)
+                    ->orWhere('customer_name', 'like', $term)
+                    ->orWhere('subject', 'like', $term)
+                    ->orWhereHas('lead', fn (Builder $lq) => $lq
+                        ->where('lead_number', 'like', $term)
+                        ->orWhere('company_name', 'like', $term)
+                        ->orWhere('customer_name', 'like', $term)));
+            })
+            ->when(filled($branchId), fn (Builder $query) => $query->where('branch_id', $branchId))
+            ->orderByRaw('COALESCE(award_date, quote_date) '.$direction)
+            ->orderBy('id', $direction);
+    }
+
+    /**
+     * Payment totals (to receive vs to send) and line-by-line detail rows for Accountant Work Flow.
+     *
+     * @param  array{payment_direction?: ?string, payment_search?: ?string, payment_sort?: ?string}  $filters
+     * @return array{
+     *     summary: array{
+     *         total_invoiced: float,
+     *         total_received: float,
+     *         total_receivable: float,
+     *         credit_bills_total: float,
+     *         vendor_pos_total: float,
+     *         pending_transfers_total: float,
+     *         total_payable: float
+     *     },
+     *     rows: Collection<int, array<string, mixed>>
+     * }
+     */
+    public function accountantPaymentFlow(array $filters = []): array
+    {
+        $invoices = Invoice::query()
+            ->with(['project', 'payments'])
+            ->whereNotIn('status', ['draft', 'void'])
+            ->get();
+
+        $totalInvoiced = round((float) $invoices->sum('grand_total'), 2);
+        $totalReceived = 0.0;
+        $totalReceivable = 0.0;
+
+        $rows = collect();
+
+        foreach ($invoices as $invoice) {
+            $paid = round((float) $invoice->payments->sum('amount'), 2);
+            $grandTotal = round((float) $invoice->grand_total, 2);
+            $balance = max(0.0, round($grandTotal - $paid, 2));
+            $totalReceived += $paid;
+            $totalReceivable += $balance;
+
+            $isSettled = $balance <= 0.001;
+            $rows->push([
+                'direction' => 'receive',
+                'direction_label' => $isSettled ? 'Received' : 'To Receive',
+                'direction_tone' => $isSettled ? 'green' : 'blue',
+                'reference' => $invoice->invoice_number,
+                'kind' => 'Client Invoice',
+                'date' => $invoice->due_date ?? $invoice->invoice_date,
+                'date_label' => ($invoice->due_date ?? $invoice->invoice_date)?->format('d M Y') ?? '—',
+                'party' => $invoice->client_name ?: ($invoice->project?->client_name ?? '—'),
+                'project_id' => $invoice->project_id,
+                'project_number' => $invoice->project?->project_number,
+                'project_name' => $invoice->project?->name,
+                'total' => $grandTotal,
+                'settled' => $paid,
+                'balance' => $balance,
+                'status' => ucfirst(str_replace('_', ' ', $invoice->status)),
+                'status_tone' => $invoice->statusTone(),
+            ]);
+        }
+
+        $creditBills = Expense::query()
+            ->with(['project'])
+            ->where('type', Expense::TYPE_CREDIT_BILL)
+            ->whereIn('status', ['pending', 'approved'])
+            ->get();
+
+        $creditBillsTotal = 0.0;
+        foreach ($creditBills as $bill) {
+            $amount = round((float) $bill->grand_total, 2);
+            $creditBillsTotal += $amount;
+            $rows->push([
+                'direction' => 'send',
+                'direction_label' => 'To Send',
+                'direction_tone' => 'red',
+                'reference' => $bill->expense_number,
+                'kind' => 'Vendor Credit Bill',
+                'date' => $bill->payment_due_date ?? $bill->date,
+                'date_label' => ($bill->payment_due_date ?? $bill->date)?->format('d M Y') ?? '—',
+                'party' => $bill->vendor_name ?: '—',
+                'project_id' => $bill->project_id,
+                'project_number' => $bill->project?->project_number,
+                'project_name' => $bill->project?->name ?? 'General / Overhead',
+                'total' => $amount,
+                'settled' => 0.0,
+                'balance' => $amount,
+                'status' => ucfirst($bill->status),
+                'status_tone' => $bill->statusTone(),
+            ]);
+        }
+
+        $vendorPos = PurchaseOrder::query()
+            ->with(['project'])
+            ->whereIn('status', ['pending', 'approved'])
+            ->get();
+
+        $vendorPosTotal = 0.0;
+        foreach ($vendorPos as $po) {
+            $amount = round((float) $po->grand_total, 2);
+            $vendorPosTotal += $amount;
+            $rows->push([
+                'direction' => 'send',
+                'direction_label' => 'To Send',
+                'direction_tone' => 'amber',
+                'reference' => $po->po_number,
+                'kind' => 'Vendor PO',
+                'date' => $po->delivery_date ?? $po->po_date,
+                'date_label' => ($po->delivery_date ?? $po->po_date)?->format('d M Y') ?? '—',
+                'party' => $po->vendor_name ?: '—',
+                'project_id' => $po->project_id,
+                'project_number' => $po->project?->project_number,
+                'project_name' => $po->project?->name,
+                'total' => $amount,
+                'settled' => 0.0,
+                'balance' => $amount,
+                'status' => ucfirst($po->status),
+                'status_tone' => $po->status === 'approved' ? 'primary' : 'amber',
+            ]);
+        }
+
+        $pendingTransfers = Transfer::query()
+            ->with(['fromUser', 'toUser'])
+            ->whereIn('status', ['pending', Transfer::STATUS_RECEIVER_APPROVED])
+            ->get();
+
+        $pendingTransfersTotal = 0.0;
+        foreach ($pendingTransfers as $transfer) {
+            $amount = round((float) $transfer->amount, 2);
+            $pendingTransfersTotal += $amount;
+            $rows->push([
+                'direction' => 'send',
+                'direction_label' => 'Transfer Out',
+                'direction_tone' => 'amber',
+                'reference' => $transfer->transfer_number,
+                'kind' => 'Pending Transfer',
+                'date' => $transfer->date,
+                'date_label' => $transfer->date?->format('d M Y') ?? '—',
+                'party' => ($transfer->fromUser?->name ?? 'Main Float / Company').' → '.($transfer->toUser?->name ?? '—'),
+                'project_id' => null,
+                'project_number' => null,
+                'project_name' => 'Staff Petty Cash Transfer',
+                'total' => $amount,
+                'settled' => 0.0,
+                'balance' => $amount,
+                'status' => $transfer->statusLabel(),
+                'status_tone' => $transfer->statusTone(),
+            ]);
+        }
+
+        $directionFilter = (string) ($filters['payment_direction'] ?? '');
+        $search = mb_strtolower(trim((string) ($filters['payment_search'] ?? '')));
+        $sortAsc = ($filters['payment_sort'] ?? 'desc') === 'asc';
+
+        $filtered = $rows
+            ->when($directionFilter === 'receive', fn (Collection $c) => $c->where('direction', 'receive'))
+            ->when($directionFilter === 'outstanding', fn (Collection $c) => $c->where('direction', 'receive')->where('balance', '>', 0))
+            ->when($directionFilter === 'send', fn (Collection $c) => $c->where('direction', 'send'))
+            ->when($search !== '', fn (Collection $c) => $c->filter(fn (array $row) => str_contains(
+                mb_strtolower($row['reference'].' '.$row['kind'].' '.$row['party'].' '.($row['project_number'] ?? '').' '.($row['project_name'] ?? '')),
+                $search
+            )))
+            ->sortBy(fn (array $row) => ($row['date']?->timestamp ?? 0), SORT_REGULAR, ! $sortAsc)
+            ->values();
+
+        return [
+            'summary' => [
+                'total_invoiced' => round($totalInvoiced, 2),
+                'total_received' => round($totalReceived, 2),
+                'total_receivable' => round($totalReceivable, 2),
+                'credit_bills_total' => round($creditBillsTotal, 2),
+                'vendor_pos_total' => round($vendorPosTotal, 2),
+                'pending_transfers_total' => round($pendingTransfersTotal, 2),
+                'total_payable' => round($creditBillsTotal + $vendorPosTotal + $pendingTransfersTotal, 2),
+            ],
+            'rows' => $filtered,
+        ];
+    }
+
+    /**
+     * Full company Lead Report query for Accountant Work Flow.
+     *
+     * @param  array{lead_search?: ?string, lead_view?: ?string, lead_branch?: mixed, lead_date_from?: ?string, lead_date_to?: ?string, lead_sort?: ?string}  $filters
+     */
+    public function accountantLeadsQuery(array $filters = []): Builder
+    {
+        $search = trim((string) ($filters['lead_search'] ?? ''));
+        $view = in_array($filters['lead_view'] ?? null, self::ESTIMATION_LEAD_VIEWS, true)
+            ? (string) $filters['lead_view']
+            : 'all';
+        $branchId = $filters['lead_branch'] ?? null;
+        $direction = ($filters['lead_sort'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
+        $query = Lead::query()
+            ->with(['assignedEngineer', 'createdBy', 'latestQuotation', 'branch'])
+            ->when($search !== '', fn (Builder $q) => $q->where(fn (Builder $match) => $match
+                ->search($search)
+                ->orWhereHas('latestQuotation', fn (Builder $quote) => $quote->where('quote_number', 'like', '%'.addcslashes($search, '%_\\').'%'))))
+            ->when(filled($branchId), fn (Builder $q) => $q->where('branch_id', $branchId))
+            ->when($filters['lead_date_from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('lead_date', '>=', $from))
+            ->when($filters['lead_date_to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('lead_date', '<=', $to));
+
+        return $this->applyEstimationLeadView($query, $view)
+            ->orderBy('lead_date', $direction)
+            ->orderBy('id', $direction);
+    }
+
+    /**
+     * Full Expense Report query filterable by individual project for Accountant Work Flow.
+     *
+     * @param  array{exp_project_id?: mixed, exp_search?: ?string, exp_category?: ?string, exp_type?: ?string, exp_status?: ?string, exp_sort?: ?string}  $filters
+     */
+    public function accountantProjectExpensesQuery(array $filters = []): Builder
+    {
+        $projectFilter = $filters['exp_project_id'] ?? null;
+        $search = trim((string) ($filters['exp_search'] ?? ''));
+        $category = (string) ($filters['exp_category'] ?? '');
+        $type = (string) ($filters['exp_type'] ?? '');
+        $status = (string) ($filters['exp_status'] ?? '');
+        $direction = ($filters['exp_sort'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
+        return Expense::query()
+            ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy', 'verifiedBy'])
+            ->whereNotIn('status', ['rejected', 'void'])
+            ->when($projectFilter === 'overhead', fn (Builder $q) => $q->whereNull('project_id'))
+            ->when(filled($projectFilter) && $projectFilter !== 'overhead', fn (Builder $q) => $q->where('project_id', $projectFilter))
+            ->when($search !== '', function (Builder $query) use ($search) {
+                $term = '%'.addcslashes($search, '%_\\').'%';
+                $query->where(fn (Builder $q) => $q
+                    ->where('expense_number', 'like', $term)
+                    ->orWhere('vendor_name', 'like', $term)
+                    ->orWhere('bill_number', 'like', $term)
+                    ->orWhere('description', 'like', $term)
+                    ->orWhereHas('user', fn (Builder $uq) => $uq->where('name', 'like', $term))
+                    ->orWhereHas('project', fn (Builder $pq) => $pq->where('project_number', 'like', $term)->orWhere('name', 'like', $term)));
+            })
+            ->when(array_key_exists($category, ExpenseCategory::options()), fn (Builder $q) => $q->where('category', $category))
+            ->when(array_key_exists($type, Expense::PAYMENT_TYPES), fn (Builder $q) => $q->where('type', $type))
+            ->when(in_array($status, ['pending', 'approved'], true), fn (Builder $q) => $q->where('status', $status))
+            ->orderBy('date', $direction)
+            ->orderBy('id', $direction);
+    }
+
+    /**
+     * Totals across the matched Project Expense Report query.
+     *
+     * @return array{count: int, subtotal: float, vat_amount: float, grand_total: float}
+     */
+    public function accountantProjectExpenseTotals(Builder $query): array
+    {
+        $totals = (clone $query)
+            ->toBase()
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(subtotal), 0) as sub, COALESCE(SUM(vat_amount), 0) as vat, COALESCE(SUM(grand_total), 0) as grand')
+            ->first();
+
+        return [
+            'count' => (int) ($totals->cnt ?? 0),
+            'subtotal' => round((float) ($totals->sub ?? 0), 2),
+            'vat_amount' => round((float) ($totals->vat ?? 0), 2),
+            'grand_total' => round((float) ($totals->grand ?? 0), 2),
+        ];
+    }
+
+    /**
+     * Accountant Work Flow workbook/PDF export covering VAT, Awarded Quotations, Payments, Leads, Project Expenses, and Transfers Pending.
+     *
+     * @param  array{
+     *     vat: array<string, mixed>,
+     *     awarded_quotes: Collection<int, Quotation>,
+     *     payment_flow: array{summary: array<string, float>, rows: Collection<int, array<string, mixed>>},
+     *     leads: Collection<int, Lead>,
+     *     expenses: Collection<int, Expense>,
+     *     expense_totals: array{count: int, subtotal: float, vat_amount: float, grand_total: float},
+     *     pending_transfers: Collection<int, Transfer>
+     * }  $payload
+     * @param  list<string>  $filters
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    public function accountantWorkFlowReport(array $payload, array $filters = []): array
+    {
+        $vat = $payload['vat'];
+        $paySummary = $payload['payment_flow']['summary'];
+        $expTotals = $payload['expense_totals'];
+
+        return [
+            'title' => 'Accountant Work Flow',
+            'filters' => $filters,
+            'summary' => [
+                'Awarded Quotations' => number_format($payload['awarded_quotes']->count()),
+                'Payment to Receive' => 'AED '.number_format($paySummary['total_receivable'], 2),
+                'Payment Received' => 'AED '.number_format($paySummary['total_received'], 2),
+                'Payment to Send' => 'AED '.number_format($paySummary['total_payable'], 2),
+                'Project Expenses' => 'AED '.number_format($expTotals['grand_total'], 2),
+                'Transfers Pending' => number_format($payload['pending_transfers']->count()),
+            ],
+            'tables' => [
+                $this->vatReport()['tables'][0],
+                [
+                    'title' => 'Awarded Quotations',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Quote No', 'type' => 'code'],
+                        ['label' => 'Award Date', 'type' => 'date'],
+                        ['label' => 'Lead No', 'type' => 'code'],
+                        ['label' => 'Client Name', 'type' => 'person'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Branch', 'type' => 'text'],
+                        ['label' => 'Prepared By', 'type' => 'person'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
+                        ['label' => 'Project Status', 'type' => 'text'],
+                    ],
+                    'rows' => $payload['awarded_quotes']->values()->map(fn (Quotation $q, int $i): array => [
+                        $i + 1,
+                        $q->displayNumber(),
+                        $q->award_date ?? $q->quote_date,
+                        $q->lead?->lead_number,
+                        $q->customer_name ?: $q->lead?->company_name,
+                        $q->subject ?: $q->lead?->subject,
+                        $q->branch?->name,
+                        $q->preparedBy?->name,
+                        (float) $q->grand_total,
+                        $q->project
+                            ? ReportCell::pill($q->project->project_number, 'green')
+                            : ReportCell::pill('Awaiting Project', 'amber'),
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Payment Details',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Direction', 'type' => 'text'],
+                        ['label' => 'Reference No', 'type' => 'reference'],
+                        ['label' => 'Type', 'type' => 'text'],
+                        ['label' => 'Date / Due', 'type' => 'date'],
+                        ['label' => 'Party', 'type' => 'person'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Total (AED)', 'type' => 'money'],
+                        ['label' => 'Settled (AED)', 'type' => 'money_in'],
+                        ['label' => 'Balance Due (AED)', 'type' => 'amount'],
+                        ['label' => 'Status', 'type' => 'text'],
+                    ],
+                    'rows' => $payload['payment_flow']['rows']->values()->map(fn (array $row, int $i): array => [
+                        $i + 1,
+                        ReportCell::pill($row['direction_label'], $row['direction_tone']),
+                        $row['reference'],
+                        $row['kind'],
+                        $row['date'],
+                        $row['party'],
+                        $row['project_number'] ? "{$row['project_number']} · {$row['project_name']}" : ($row['project_name'] ?? '—'),
+                        (float) $row['total'],
+                        (float) $row['settled'],
+                        (float) $row['balance'],
+                        ReportCell::pill($row['status'], $row['status_tone']),
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Lead Report',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Lead No', 'type' => 'code'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Client Name', 'type' => 'person'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Branch', 'type' => 'text'],
+                        ['label' => 'Assigned Engineer', 'type' => 'person'],
+                        ['label' => 'Quotation', 'type' => 'code'],
+                        ['label' => 'Quote Status', 'type' => 'text'],
+                        ['label' => 'Quote Value (AED)', 'type' => 'amount'],
+                    ],
+                    'rows' => $payload['leads']->values()->map(fn (Lead $lead, int $i): array => [
+                        $i + 1,
+                        $lead->lead_number,
+                        $lead->lead_date,
+                        $lead->customer_name ?: $lead->company_name,
+                        $lead->subject,
+                        $lead->branch?->name,
+                        $lead->assignedEngineer?->name ?? ReportCell::pill('Not Assigned', 'red'),
+                        $lead->latestQuotation?->quote_number,
+                        ReportCell::pill($lead->latestQuotation?->statusLabel() ?? 'Not Quoted', $lead->latestQuotation?->statusTone() ?? 'gray'),
+                        $lead->latestQuotation ? (float) $lead->latestQuotation->grand_total : null,
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Project Expense Report',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Expense No', 'type' => 'reference'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Submitted By', 'type' => 'person'],
+                        ['label' => 'Category', 'type' => 'text'],
+                        ['label' => 'Vendor', 'type' => 'text'],
+                        ['label' => 'Paid By', 'type' => 'text'],
+                        ['label' => 'Subtotal (AED)', 'type' => 'money'],
+                        ['label' => 'VAT (AED)', 'type' => 'money'],
+                        ['label' => 'Total (AED)', 'type' => 'amount'],
+                        ['label' => 'Status', 'type' => 'text'],
+                    ],
+                    'rows' => $payload['expenses']->values()->map(fn (Expense $exp, int $i): array => [
+                        $i + 1,
+                        $exp->expense_number,
+                        $exp->date,
+                        $exp->project ? "{$exp->project->project_number} · {$exp->project->name}" : 'General / Overhead',
+                        $exp->user?->name,
+                        $exp->categoryLabel(),
+                        $exp->vendor_name ?: '—',
+                        ReportCell::pill($exp->paymentLabel(), ...$exp->paymentStyle()),
+                        (float) $exp->subtotal,
+                        (float) $exp->vat_amount,
+                        (float) $exp->grand_total,
+                        ReportCell::pill(ucfirst($exp->status), $exp->statusTone()),
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Transfers Pending',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Transfer No', 'type' => 'reference'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'From', 'type' => 'person'],
+                        ['label' => 'To', 'type' => 'person'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
+                        ['label' => 'Status', 'type' => 'text'],
+                    ],
+                    'rows' => $payload['pending_transfers']->values()->map(fn (Transfer $tr, int $i): array => [
+                        $i + 1,
+                        $tr->transfer_number,
+                        $tr->date,
+                        $tr->fromUser?->name ?? 'Main Float / Company',
+                        $tr->toUser?->name,
+                        (float) $tr->amount,
+                        ReportCell::pill($tr->statusLabel(), $tr->statusTone()),
+                    ])->all(),
                 ],
             ],
         ];

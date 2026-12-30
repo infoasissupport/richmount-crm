@@ -6,7 +6,11 @@ use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Models\Lead;
 use App\Models\Project;
+use App\Models\PurchaseOrder;
+use App\Models\Quotation;
+use App\Models\Transfer;
 use App\Models\User;
 use App\Services\ReportService;
 use App\Support\ReportTableExport;
@@ -388,5 +392,239 @@ class ReportTest extends TestCase
 
         $this->assertSame('Box 1: Standard Rated Supplies (Tax Invoices)', $sheet[0][0]);
         $this->assertIsFloat($sheet[0][2]);
+    }
+
+    public function test_accountant_reports_display_work_flow_and_petty_cash_tabs_across_all_users(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimation = User::where('role_name', 'estimation')->firstOrFail();
+
+        $this->actingAs($accountant)
+            ->get(route('reports.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['Work Flow', 'Petty Cash', 'Project Profitability', 'VAT 201']);
+
+        // Petty Cash shows all petty cash holders (engineer, estimation, accountant) + summary exports
+        $this->get(route('reports.index', ['type' => 'cash']))
+            ->assertOk()
+            ->assertSee('All Users Petty Cash')
+            ->assertSee($engineer->name)
+            ->assertSee($estimation->name)
+            ->assertSee($accountant->name)
+            ->assertSee(route('reports.export', ['type' => 'cash']), false)
+            ->assertSee(route('reports.pdf', ['type' => 'cash']), false);
+
+        $this->get(route('reports.export', ['type' => 'cash']))
+            ->assertOk()
+            ->assertDownload('all_users_petty_cash_'.now()->format('Y-m-d').'.xlsx');
+        $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', ['type' => 'cash']))->assertOk()->getContent());
+    }
+
+    public function test_accountant_work_flow_displays_all_six_sections_filters_and_exports(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $estimation = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        $lead = Lead::create([
+            'lead_number' => 'LD-WF-1001',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'WorkFlow Lead Co',
+            'customer_name' => 'WorkFlow Lead Co',
+            'subject' => 'WorkFlow MEP Works',
+            'branch_id' => $branch->id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $estimation->id,
+            'status' => 'Quoted',
+            'stage' => 'quoted',
+        ]);
+
+        Quotation::create([
+            'quote_number' => 'QTN-WF-1001',
+            'lead_id' => $lead->id,
+            'branch_id' => $branch->id,
+            'prepared_by_id' => $engineer->id,
+            'customer_name' => 'WorkFlow Awarded Client',
+            'subject' => 'Awarded Fitout Scope',
+            'quote_date' => now()->toDateString(),
+            'award_date' => now()->toDateString(),
+            'subtotal' => 5000,
+            'vat_rate' => 0.05,
+            'vat_amount' => 250,
+            'grand_total' => 5250,
+            'status' => 'awarded',
+        ]);
+
+        $projectA = Project::create([
+            'project_number' => 'PRJ-WF-A',
+            'name' => 'WorkFlow Project Alpha',
+            'branch_id' => $branch->id,
+            'client_name' => 'Alpha Client',
+            'contract_value' => 10000,
+            'status' => 'inprogress',
+        ]);
+
+        $projectB = Project::create([
+            'project_number' => 'PRJ-WF-B',
+            'name' => 'WorkFlow Project Beta',
+            'branch_id' => $branch->id,
+            'client_name' => 'Beta Client',
+            'contract_value' => 8000,
+            'status' => 'inprogress',
+        ]);
+
+        $invoice = Invoice::create([
+            'invoice_number' => 'INV-WF-1001',
+            'project_id' => $projectA->id,
+            'branch_id' => $branch->id,
+            'created_by_id' => $accountant->id,
+            'client_name' => 'Alpha Client',
+            'invoice_date' => now()->toDateString(),
+            'due_date' => now()->addDays(15)->toDateString(),
+            'subtotal' => 4000,
+            'vat_rate' => 0.05,
+            'vat_amount' => 200,
+            'grand_total' => 4200,
+            'status' => 'partially_paid',
+        ]);
+
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'recorded_by_id' => $accountant->id,
+            'payment_reference' => 'PAY-WF-1',
+            'payment_date' => now()->toDateString(),
+            'amount' => 1200,
+            'payment_method' => 'bank_transfer',
+        ]);
+
+        PurchaseOrder::create([
+            'po_number' => 'PO-WF-1001',
+            'project_id' => $projectA->id,
+            'branch_id' => $branch->id,
+            'vendor_name' => 'Steel Supply LLC',
+            'po_date' => now()->toDateString(),
+            'subtotal' => 500,
+            'vat_rate' => 0.05,
+            'vat_amount' => 25,
+            'grand_total' => 525,
+            'status' => 'approved',
+            'prepared_by_id' => $accountant->id,
+        ]);
+
+        Expense::create([
+            'expense_number' => 'EXP-WF-A',
+            'project_id' => $projectA->id,
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'vendor_name' => 'Alpha Credit Supplier',
+            'date' => now()->toDateString(),
+            'type' => Expense::TYPE_CREDIT_BILL,
+            'subtotal' => 1000,
+            'vat_rate' => 0.05,
+            'vat_amount' => 50,
+            'grand_total' => 1050,
+            'status' => 'approved',
+        ]);
+
+        Expense::create([
+            'expense_number' => 'EXP-WF-B',
+            'project_id' => $projectB->id,
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'vendor_name' => 'Beta Cash Supplier',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 200,
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'grand_total' => 200,
+            'status' => 'approved',
+        ]);
+
+        Expense::create([
+            'expense_number' => 'EXP-WF-VOID',
+            'project_id' => $projectA->id,
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'vendor_name' => 'Voided Supplier',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 999,
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'grand_total' => 999,
+            'status' => 'void',
+        ]);
+
+        Transfer::create([
+            'transfer_number' => 'TRF-WF-PENDING',
+            'from_user_id' => $accountant->id,
+            'to_user_id' => $engineer->id,
+            'branch_id' => $branch->id,
+            'amount' => 750,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($accountant);
+
+        $this->get(route('reports.index', ['type' => 'work']))
+            ->assertOk()
+            ->assertSee('VAT Report')
+            ->assertSee('Awarded Quotations')
+            ->assertSee('QTN-WF-1001')
+            ->assertSee('Payments — To Receive')
+            ->assertSee('INV-WF-1001')
+            ->assertSee('PO-WF-1001')
+            ->assertSee('Lead Report')
+            ->assertSee('LD-WF-1001')
+            ->assertSee('Project Expense Report')
+            ->assertSee('EXP-WF-A')
+            ->assertSee('EXP-WF-B')
+            ->assertDontSee('EXP-WF-VOID')
+            ->assertSee('Transfers Pending')
+            ->assertSee('TRF-WF-PENDING');
+
+        // Individual project filter on Project Expense Report
+        $this->get(route('reports.index', ['type' => 'work', 'exp_project_id' => $projectA->id]))
+            ->assertOk()
+            ->assertSee('EXP-WF-A')
+            ->assertDontSee('EXP-WF-B')
+            ->assertDontSee('EXP-WF-VOID');
+
+        // JSON response for mobile Accountant Work Flow
+        $this->getJson(route('reports.index', ['type' => 'work', 'exp_project_id' => $projectA->id]))
+            ->assertOk()
+            ->assertJsonPath('report_type', 'work')
+            ->assertJsonPath('data.project_expenses.totals.grand_total', 1050)
+            ->assertJsonStructure([
+                'success',
+                'report_type',
+                'data' => [
+                    'vat',
+                    'awarded_quotations',
+                    'payments' => ['summary', 'rows'],
+                    'leads',
+                    'project_expenses' => ['totals', 'items'],
+                    'pending_transfers',
+                ],
+            ]);
+
+        // Exports (whole Work Flow + individual table slugs)
+        $this->get(route('reports.export', ['type' => 'work']))
+            ->assertOk()
+            ->assertDownload('accountant_work_flow_'.now()->format('Y-m-d').'.xlsx');
+        $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', ['type' => 'work']))->assertOk()->getContent());
+
+        foreach (['vat-201-return', 'awarded-quotations', 'payment-details', 'lead-report', 'project-expense-report', 'transfers-pending'] as $tableSlug) {
+            $this->get(route('reports.export', ['type' => 'work', 'table' => $tableSlug]))->assertOk();
+            $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', ['type' => 'work', 'table' => $tableSlug]))->assertOk()->getContent());
+        }
     }
 }

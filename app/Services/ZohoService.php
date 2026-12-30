@@ -14,6 +14,8 @@ use App\Support\ExpenseCategory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ZohoService
 {
@@ -384,6 +386,88 @@ class ZohoService
         }
 
         return $json;
+    }
+
+    /**
+     * Upload a multipart file attachment to Zoho Books v3 with automatic token retry on 401.
+     *
+     * @return array<string, mixed>
+     */
+    protected function zohoAttachFile(string $path, string $fieldName, string $contents, string $filename, bool $retried = false): array
+    {
+        $orgId = $this->getEffectiveOrganizationId();
+        if ($orgId === '') {
+            throw new \RuntimeException('No Zoho Books organization selected.');
+        }
+
+        $token = $this->getAccessToken($retried);
+        $url = $this->getEffectiveApiBaseUrl().'/'.ltrim($path, '/');
+        $query = ['organization_id' => $orgId];
+
+        $response = Http::withHeaders([
+            'Authorization' => 'Zoho-oauthtoken '.$token,
+        ])->timeout(30)
+            ->attach($fieldName, $contents, $filename)
+            ->post($url.'?'.http_build_query($query));
+
+        if ($response->status() === 401 && ! $retried) {
+            return $this->zohoAttachFile($path, $fieldName, $contents, $filename, true);
+        }
+
+        $json = $response->json() ?? [];
+        if (! $response->successful() || (isset($json['code']) && (int) $json['code'] !== 0)) {
+            $message = $json['message'] ?? "Zoho attachment HTTP {$response->status()} error";
+            throw new \RuntimeException($message);
+        }
+
+        return $json;
+    }
+
+    /**
+     * Upload the CRM expense's stored receipt (and physical bill, if any) to the Zoho Bill or Expense.
+     *
+     * @param  list<string>|null  $onlyPaths
+     */
+    public function attachExpenseReceipts(Expense $expense, string $zohoId, bool $isBill, ?array $onlyPaths = null): void
+    {
+        if ($this->isMock || $zohoId === '') {
+            return;
+        }
+
+        $paths = collect($onlyPaths ?? [$expense->receipt_file, $expense->physical_bill_file])
+            ->filter(fn ($p) => is_string($p) && trim($p) !== '')
+            ->unique()
+            ->values();
+
+        if (! $isBill && $paths->count() > 1) {
+            // Zoho Expenses hold one receipt; upload the primary receipt first (or physical bill if provided).
+            $paths = collect([$expense->physical_bill_file ?: $expense->receipt_file]);
+        }
+
+        $endpoint = $isBill ? "bills/{$zohoId}/attachment" : "expenses/{$zohoId}/receipt";
+        $fieldName = $isBill ? 'attachment' : 'receipt';
+        $disk = Storage::disk('public');
+
+        foreach ($paths as $index => $diskPath) {
+            if (! $disk->exists($diskPath)) {
+                continue;
+            }
+
+            try {
+                $contents = $disk->get($diskPath);
+                $ext = pathinfo($diskPath, PATHINFO_EXTENSION);
+                $base = Str::slug(pathinfo($diskPath, PATHINFO_FILENAME))
+                    ?: Str::slug($expense->expense_number.'-'.$index)
+                    ?: 'receipt-'.$index;
+                // Zoho enforces filename length < 100 chars (Error 15).
+                $shortBase = Str::limit($base, 75, '');
+                $filename = $shortBase.($ext !== '' ? '.'.$ext : '');
+
+                $this->zohoAttachFile($endpoint, $fieldName, $contents, $filename);
+            } catch (\Throwable $e) {
+                Log::warning("Zoho receipt attachment failed [{$expense->expense_number} -> {$zohoId}]: ".$e->getMessage());
+            }
+        }
     }
 
     /**
@@ -1240,6 +1324,7 @@ class ZohoService
                         'zoho_expense_id' => $zohoId,
                         'zoho_status' => 'synced',
                     ]);
+                    $this->attachExpenseReceipts($expense, $zohoId, true);
 
                     return $res;
                 }
@@ -1267,6 +1352,7 @@ class ZohoService
                     'zoho_expense_id' => $zohoId,
                     'zoho_status' => 'synced',
                 ]);
+                $this->attachExpenseReceipts($expense, $zohoId, false);
 
                 return $res;
             }

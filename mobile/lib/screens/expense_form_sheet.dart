@@ -355,9 +355,16 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         _addressCtrl.text = data['vendor_address'].toString().trim();
         filled.add('address');
       }
-      if ((data['date'] ?? '').toString().trim().isNotEmpty) {
-        _dateCtrl.text = data['date'].toString().trim();
-        filled.add('date');
+      final scannedDate = (data['date'] ?? '').toString().trim();
+      final parsedDate = DateTime.tryParse(scannedDate);
+      if (parsedDate != null) {
+        final now = DateTime.now();
+        final yearStart = DateTime(now.year, 1, 1);
+        final today = DateTime(now.year, now.month, now.day);
+        if (!parsedDate.isBefore(yearStart) && !parsedDate.isAfter(today)) {
+          _dateCtrl.text = scannedDate;
+          filled.add('date');
+        }
       }
       if ((data['bill_number'] ?? '').toString().trim().isNotEmpty) {
         _billCtrl.text = data['bill_number'].toString().trim();
@@ -573,6 +580,40 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
 
       if (mounted) {
         showAppSnack(context, res['message']?.toString() ?? 'Expense saved.');
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) showAppSnack(context, e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _voidExpense() async {
+    if (_saving || !_isRejectedEdit) return;
+    final expNo = widget.existingExpense?['expense_number']?.toString() ?? 'this expense';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Void expense?'),
+        content: Text('$expNo will be marked as Void and can no longer be resubmitted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RmColors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Void'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _saving = true);
+    try {
+      final res = await ApiClient.instance.postJson('/expenses/${widget.existingExpense!['id']}/void');
+      if (mounted) {
+        showAppSnack(context, res['message']?.toString() ?? 'Expense voided.');
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -879,11 +920,18 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             suffixIcon: Icon(Icons.calendar_today_outlined, size: 16),
                           ),
                           onTap: () async {
+                            final now = DateTime.now();
+                            final yearStart = DateTime(now.year, 1, 1);
+                            final today = DateTime(now.year, now.month, now.day);
+                            final parsed = DateTime.tryParse(_dateCtrl.text);
+                            final initial = (parsed != null && !parsed.isBefore(yearStart) && !parsed.isAfter(today))
+                                ? parsed
+                                : today;
                             final picked = await showDatePicker(
                               context: context,
-                              firstDate: DateTime(2024),
-                              lastDate: DateTime(2032),
-                              initialDate: DateTime.tryParse(_dateCtrl.text) ?? DateTime.now(),
+                              firstDate: yearStart,
+                              lastDate: today,
+                              initialDate: initial,
                             );
                             if (picked != null) {
                               setState(() => _dateCtrl.text = DateFormat('yyyy-MM-dd').format(picked));
@@ -1093,22 +1141,64 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                     decoration: const InputDecoration(labelText: 'Description'),
                   ),
                   const SizedBox(height: 18),
-                  SizedBox(
-                    height: 46,
-                    child: ElevatedButton.icon(
-                      onPressed: _saving ? null : _submit,
-                      icon: const Icon(Icons.send_outlined, size: 18),
-                      label: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : Text(_isRejectedEdit
-                              ? 'Resubmit for Approval'
-                              : (_isEdit ? 'Save Changes' : 'Submit for Approval')),
+                  if (_isRejectedEdit && widget.existingExpense?['can_void'] == true)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: RmColors.red,
+                                side: const BorderSide(color: RmColors.red),
+                              ),
+                              onPressed: _saving ? null : _voidExpense,
+                              icon: const Icon(Icons.block_outlined, size: 18),
+                              label: const Text('Void'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 46,
+                            child: ElevatedButton.icon(
+                              onPressed: _saving ? null : _submit,
+                              icon: const Icon(Icons.send_outlined, size: 18),
+                              label: _saving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Text('Resubmit for Approval'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    SizedBox(
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        onPressed: _saving ? null : _submit,
+                        icon: const Icon(Icons.send_outlined, size: 18),
+                        label: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : Text(_isRejectedEdit
+                                ? 'Resubmit for Approval'
+                                : (_isEdit
+                                    ? 'Save Changes'
+                                    : (widget.auth.isSuperAdmin || widget.auth.isAccountant || widget.auth.can('expenses.approve')
+                                        ? 'Save Expense'
+                                        : 'Submit for Approval'))),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

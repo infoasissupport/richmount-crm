@@ -617,7 +617,7 @@ TXT;
             'vendor_name' => 'ENOC Retail LLC',
             'vendor_trn' => '100221692500003',
             'bill_number' => '593450',
-            'date' => '2026-10-21',
+            'date' => now()->toDateString(),
             'subtotal' => 171.43,
             'vat_rate' => 0.05,
             'description' => 'Fuel (Special) - 42.05 L @ AED 4.28 | Vehicle: 29980 | Card: •••• 1648',
@@ -659,7 +659,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => now()->toDateString(),
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_trn' => '100495802900003',
             'bill_number' => 'PLF-5783/2026', 'lpo_number' => '696', 'payment_terms' => '0', 'job_reference' => 'P-5445',
         ])->assertRedirect()->assertSessionHasNoErrors();
@@ -669,7 +669,7 @@ TXT;
         $this->assertSame('696', $expense->editPayload()['lpo_number']);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => now()->toDateString(),
             'lpo_number' => '700', 'payment_terms' => '30 days', 'job_reference' => '',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -683,7 +683,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0.05',
             'subtotal' => '1', // ignored: the lines decide the totals
             'items' => [
                 ['description' => 'PVC Cylindrical Vertical Tank', 'quantity' => '1', 'rate' => '1500'],
@@ -702,7 +702,7 @@ TXT;
 
         // editing replaces the lines; removing them all falls back to the typed amount
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0',
             'items' => [['description' => 'Tank only', 'quantity' => '1', 'rate' => '1500']],
         ])->assertSessionHasNoErrors();
         $expense->refresh();
@@ -710,7 +710,7 @@ TXT;
         $this->assertEquals(1500.00, (float) $expense->grand_total);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05', 'subtotal' => '200',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0.05', 'subtotal' => '200',
         ])->assertSessionHasNoErrors();
         $expense->refresh();
         $this->assertCount(0, $expense->items);
@@ -723,7 +723,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(),
             'items' => [['description' => '', 'quantity' => '1', 'rate' => '']],
         ])->assertSessionHasErrors('subtotal');
     }
@@ -743,7 +743,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => now()->toDateString(),
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_address' => $address,
         ])->assertSessionHasNoErrors();
 
@@ -1150,7 +1150,7 @@ TXT;
         $this->actingAs($accountant)->post(route('finance.transfers.approve', $allocation))->assertRedirect();
         $this->assertEquals(1500.00, (float) $accountant->fresh()->cash_balance);
 
-        // Accountant records a cash expense -> approved -> balance debits
+        // Accountant records a cash expense -> auto-approved immediately -> balance debits without manual approval
         $this->actingAs($accountant)->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'project_id' => $project->id,
@@ -1164,7 +1164,9 @@ TXT;
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $accExpense = Expense::where('vendor_name', 'Office Courier LLC')->firstOrFail();
-        $this->actingAs($superAdmin)->post(route('finance.expenses.approve', $accExpense))->assertRedirect();
+        $this->assertSame('approved', $accExpense->status);
+        $this->assertEquals($accountant->id, $accExpense->approved_by_id);
+        $this->assertEquals($accountant->id, $accExpense->verified_by_id);
         $this->assertEquals(1395.00, (float) $accountant->fresh()->cash_balance);
 
         // Accountant transfers AED 300 from My Petty Cash to Estimation -> Estimation accepts -> balances update immediately
@@ -1289,5 +1291,274 @@ TXT;
 
         $this->assertSame(['EXP-PERIOD-NEW'], $history(['period' => '30']));
         $this->assertEqualsCanonicalizing(['EXP-PERIOD-NEW', 'EXP-PERIOD-OLD'], $history(['period' => 'all']));
+    }
+
+    public function test_expense_invoice_date_must_be_in_current_year_and_not_in_the_future(): void
+    {
+        Storage::fake('public');
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $yearStart = now()->startOfYear()->toDateString();
+        $today = now()->toDateString();
+        $previousYearDate = now()->startOfYear()->subDay()->toDateString();
+        $futureDate = now()->addDay()->toDateString();
+
+        $this->actingAs($engineer);
+
+        $indexResponse = $this->get('/expenses');
+        $indexResponse->assertOk();
+        $indexResponse->assertSee('min="'.$yearStart.'"', false);
+        $indexResponse->assertSee('max="'.$today.'"', false);
+
+        $basePayload = [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+        ];
+
+        $this->post('/expenses', $basePayload + ['date' => $previousYearDate])
+            ->assertSessionHasErrors('date');
+
+        $this->post('/expenses', $basePayload + ['date' => $futureDate])
+            ->assertSessionHasErrors('date');
+
+        $this->post('/expenses', $basePayload + ['date' => $yearStart])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $expense = Expense::where('vendor_name', 'Date Guard Vendor')->latest('id')->firstOrFail();
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $futureDate,
+        ])->assertSessionHasErrors('date');
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $previousYearDate,
+        ])->assertSessionHasErrors('date');
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $today,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+    }
+
+    public function test_rejected_expense_view_payload_shows_rejected_by_instead_of_approved_by(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        $expense = Expense::create([
+            'expense_number' => 'EXP-REJECT-VIEW-1',
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'fuel',
+            'vendor_name' => 'ENOC Retail LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 100,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5,
+            'grand_total' => 105,
+            'status' => 'pending',
+        ]);
+
+        app(ExpenseService::class)->rejectExpense($expense, 'Missing receipt image', $accountant);
+        $expense->refresh()->load(['approvedBy', 'branch', 'user']);
+
+        $rejectedPayload = $expense->viewPayload();
+        $expectedActor = $accountant->name.' · '.now()->format('d M Y');
+
+        $this->assertNull($rejectedPayload['summary']['approval']);
+        $this->assertSame($expectedActor, $rejectedPayload['summary']['rejection']);
+        $this->assertSame(['Rejected By', $expectedActor], collect($rejectedPayload['sections']['Expense'])->firstWhere(0, 'Rejected By'));
+        $this->assertNull(collect($rejectedPayload['sections']['Expense'])->firstWhere(0, 'Approved By'));
+
+        $this->actingAs($engineer)
+            ->get('/expenses?tab=rejected')
+            ->assertOk()
+            ->assertSee('Rejected by ', false)
+            ->assertDontSee('"approval":"'.$expectedActor.'"', false);
+
+        app(ExpenseService::class)->approveExpense($expense, $accountant);
+        $expense->refresh()->load(['approvedBy', 'branch', 'user']);
+
+        $approvedPayload = $expense->viewPayload();
+        $this->assertSame($expectedActor, $approvedPayload['summary']['approval']);
+        $this->assertNull($approvedPayload['summary']['rejection']);
+        $this->assertSame(['Approved By', $expectedActor], collect($approvedPayload['sections']['Expense'])->firstWhere(0, 'Approved By'));
+        $this->assertNull(collect($approvedPayload['sections']['Expense'])->firstWhere(0, 'Rejected By'));
+    }
+
+    public function test_rejected_expense_can_be_voided_via_web_and_mobile_api(): void
+    {
+        $engineers = User::where('role_name', 'engineer')->get();
+        $engineer = $engineers->firstOrFail();
+        $otherEngineer = $engineers->count() > 1 ? $engineers->last() : null;
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $branch = Branch::firstOrFail();
+        $initialBalance = (float) $engineer->cash_balance;
+
+        $expense = Expense::create([
+            'expense_number' => 'EXP-VOID-1',
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'fuel',
+            'vendor_name' => 'ENOC Retail LLC',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 100,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5,
+            'grand_total' => 105,
+            'status' => 'pending',
+        ]);
+
+        // Pending expense cannot be voided
+        $this->actingAs($engineer)
+            ->post("/expenses/{$expense->id}/void")
+            ->assertForbidden();
+
+        app(ExpenseService::class)->rejectExpense($expense, 'Duplicate invoice', $accountant);
+        $expense->refresh();
+
+        if ($otherEngineer && $otherEngineer->id !== $engineer->id) {
+            $this->actingAs($otherEngineer)
+                ->post("/expenses/{$expense->id}/void")
+                ->assertForbidden();
+        }
+
+        // Edit & View payloads expose void_url for rejected expenses
+        $this->actingAs($engineer)
+            ->get('/expenses?tab=rejected')
+            ->assertOk()
+            ->assertSee(trim(json_encode(route('expenses.void', $expense)), '"'), false)
+            ->assertSee('id="expVoidBtn"', false);
+
+        // Submitter voids the rejected expense
+        $this->actingAs($engineer)
+            ->post("/expenses/{$expense->id}/void")
+            ->assertRedirect()
+            ->assertSessionHas('toast_success');
+
+        $expense->refresh();
+        $engineer->refresh();
+        $this->assertSame('void', $expense->status);
+        $this->assertEquals($initialBalance, (float) $engineer->cash_balance);
+
+        // Voided expense cannot be resubmitted or voided again, and shows in the Voided tab
+        $this->actingAs($engineer)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'fuel',
+                'type' => 'cash',
+                'subtotal' => 100,
+                'date' => now()->toDateString(),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($engineer)
+            ->post("/expenses/{$expense->id}/void")
+            ->assertForbidden();
+
+        $this->actingAs($engineer)
+            ->get('/expenses?tab=void')
+            ->assertOk()
+            ->assertSee('EXP-VOID-1')
+            ->assertSee('Void');
+
+        // Mobile API: rejected expense can be voided and appears under tab=void with can_void/can_edit false
+        $apiExpense = Expense::create([
+            'expense_number' => 'EXP-VOID-API-1',
+            'branch_id' => $branch->id,
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'vendor_name' => 'Void API Vendor',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'subtotal' => 200,
+            'vat_rate' => 0,
+            'vat_amount' => 0,
+            'grand_total' => 200,
+            'status' => 'rejected',
+            'rejection_reason' => 'Wrong project',
+        ]);
+
+        $token = $engineer->createToken('test')->plainTextToken;
+        $headers = ['Authorization' => "Bearer {$token}"];
+
+        $this->withHeaders($headers)
+            ->postJson("/api/v1/expenses/{$apiExpense->id}/void")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('expense.status', 'void');
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/expenses?tab=void')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.expense_number', 'EXP-VOID-API-1')
+            ->assertJsonPath('data.data.0.can_void', false)
+            ->assertJsonPath('data.data.0.can_edit', false);
+    }
+
+    public function test_expenses_entered_by_accountant_do_not_require_approval(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        // Modal button says "Save Expense" for Accountant, "Submit for Approval" for Engineer
+        $this->actingAs($accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('data-default-label="Save Expense"', false)
+            ->assertSee('>Save Expense</span>', false);
+
+        $this->actingAs($engineer)->get('/expenses')
+            ->assertOk()
+            ->assertSee('data-default-label="Submit for Approval"', false)
+            ->assertSee('>Submit for Approval</span>', false);
+
+        // Accountant web expense creation is approved & verified immediately
+        $this->actingAs($accountant)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+            'category' => 'purchase',
+            'type' => 'credit_bill',
+            'vendor_name' => 'Accountant Direct Vendor',
+            'date' => now()->toDateString(),
+            'grand_total' => 250,
+            'vat_rate' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $webExpense = Expense::where('vendor_name', 'Accountant Direct Vendor')->firstOrFail();
+        $this->assertSame('approved', $webExpense->status);
+        $this->assertSame($accountant->id, $webExpense->approved_by_id);
+        $this->assertSame($accountant->id, $webExpense->verified_by_id);
+
+        // Accountant mobile API expense creation is also auto-approved immediately
+        $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+            'category' => 'purchase',
+            'type' => 'credit_bill',
+            'vendor_name' => 'Accountant Mobile Vendor',
+            'date' => now()->toDateString(),
+            'grand_total' => 300,
+            'vat_rate' => '0',
+        ])->assertCreated()
+            ->assertJsonPath('expense.status', 'approved');
     }
 }

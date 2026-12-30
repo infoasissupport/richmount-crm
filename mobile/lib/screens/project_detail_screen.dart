@@ -170,7 +170,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     final pos = (p?['purchase_orders'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     final wccs = (p?['work_completion_certificates'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     final invoices = (p?['invoices'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-    final expenses = (p?['expenses'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final expenses = (p?['expenses'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((e) => !['rejected', 'void'].contains((e['status'] ?? '').toString().toLowerCase()))
+        .toList();
     final activities = (p?['activities'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
 
     return Scaffold(

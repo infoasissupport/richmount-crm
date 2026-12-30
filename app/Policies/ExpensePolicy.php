@@ -80,6 +80,22 @@ class ExpensePolicy
         return false;
     }
 
+    /**
+     * Rejected expenses can be voided by the submitter, an expense approver, or Super Admin.
+     */
+    public function void(User $user, Expense $expense): bool
+    {
+        if ($expense->status !== 'rejected') {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->can('expenses.approve')) {
+            return true;
+        }
+
+        return $user->can('expenses.create') && $expense->user_id === $user->id;
+    }
+
     public function delete(User $user, Expense $expense): bool
     {
         if ($user->isSuperAdmin()) {

@@ -319,7 +319,7 @@ class ProjectController extends Controller
                 'purchaseOrders.preparedBy',
                 'invoices.lineItems',
                 'invoices.payments',
-                'expenses.user',
+                'expenses' => fn ($q) => $q->whereNotIn('status', ['rejected', 'void'])->with('user'),
             ]);
 
             return response()->json($project);
@@ -339,11 +339,12 @@ class ProjectController extends Controller
         $expenseSearch = $request->query('expense_search');
         $expenseSearch = is_string($expenseSearch) ? trim($expenseSearch) : '';
         $expenseStatus = $request->query('expense_status');
-        $expenseStatus = is_string($expenseStatus) && in_array($expenseStatus, ['pending', 'approved', 'rejected'], true)
+        $expenseStatus = is_string($expenseStatus) && in_array($expenseStatus, ['pending', 'approved'], true)
             ? $expenseStatus
             : '';
 
         $projectExpensesQuery = $project->expenses()
+            ->whereNotIn('status', ['rejected', 'void'])
             ->with(['user', 'vehicle'])
             ->when($expenseStatus !== '', fn ($query) => $query->where('status', $expenseStatus))
             ->when($expenseSearch !== '', function ($query) use ($expenseSearch) {

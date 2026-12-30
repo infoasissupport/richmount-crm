@@ -1,6 +1,8 @@
 @php
     $companyCards = $companyCards ?? \App\Models\CompanyCard::active()->orderBy('card_name')->get();
     $canManageVehiclesAndCards = auth()->user()?->isSuperAdmin() || auth()->user()?->isAccountant();
+    $autoApprovesExpense = $canManageVehiclesAndCards || (bool) auth()->user()?->can('expenses.approve');
+    $defaultSubmitLabel = $autoApprovesExpense ? 'Save Expense' : 'Submit for Approval';
 @endphp
 
 <div class="modal-wrap expense-modal" id="expenseModal" data-auto-open="{{ $autoOpen ? '1' : '0' }}" data-selected-project-id="{{ $selectedProjectId ?? '' }}" data-vehicle-store-url="{{ route('vehicles.store') }}" data-card-store-url="{{ route('company-cards.store') }}" data-receipt-scan-url="{{ route('expenses.scan') }}" aria-hidden="true" onclick="if(event.target === this) closeExpenseModal()">
@@ -208,7 +210,7 @@
 
                     <div class="field">
                         <label class="label req" for="expDate">Invoice Date</label>
-                        <input class="input" id="expDate" name="date" type="date" required value="{{ date('Y-m-d') }}">
+                        <input class="input" id="expDate" name="date" type="date" required value="{{ now()->toDateString() }}" min="{{ now()->startOfYear()->toDateString() }}" max="{{ now()->toDateString() }}">
                     </div>
 
                     <div class="field">
@@ -294,12 +296,16 @@
             </div>
 
             <div class="modal-foot">
+                <button class="btn btn-danger" type="button" id="expVoidBtn" hidden style="margin-right: auto;" onclick="voidExpenseFromModal()">Void</button>
                 <button class="btn btn-ghost" type="button" onclick="closeExpenseModal()">Cancel</button>
                 <button class="btn btn-primary" type="submit">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
-                    <span id="expSubmitLabel">Submit for Approval</span>
+                    <span id="expSubmitLabel" data-default-label="{{ $defaultSubmitLabel }}">{{ $defaultSubmitLabel }}</span>
                 </button>
             </div>
+        </form>
+        <form id="expenseVoidForm" method="POST" style="display: none;" data-confirm="This rejected expense will be marked as Void and can no longer be resubmitted." data-confirm-title="Void expense?" data-confirm-ok="Void" data-confirm-tone="danger">
+            @csrf
         </form>
     </div>
 </div>
@@ -320,9 +326,18 @@
             : (isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense');
         const subtitle = document.getElementById('expenseModalSubtitle'); // project page only
         if (subtitle) subtitle.hidden = isEdit;
-        document.getElementById('expSubmitLabel').textContent = isResubmit
+        const submitLabelEl = document.getElementById('expSubmitLabel');
+        submitLabelEl.textContent = isResubmit
             ? 'Resubmit for Approval'
-            : (isEdit ? 'Save Changes' : 'Submit for Approval');
+            : (isEdit ? 'Save Changes' : (submitLabelEl.dataset.defaultLabel || 'Submit for Approval'));
+
+        const voidBtn = document.getElementById('expVoidBtn');
+        if (voidBtn) {
+            const canVoid = isResubmit && !!expense.void_url;
+            voidBtn.hidden = !canVoid;
+            voidBtn.dataset.voidUrl = canVoid ? expense.void_url : '';
+            voidBtn.dataset.expenseNumber = expense?.expense_number || '';
+        }
 
         const rejectBanner = document.getElementById('expRejectBanner');
         if (rejectBanner) {
@@ -1179,8 +1194,12 @@
 
         // 5. Date & Receipt Reference & Description
         if (data.date && expDateInput) {
-            expDateInput.value = data.date;
-            markFilled(expDateInput, 'date');
+            const minDate = expDateInput.min || '';
+            const maxDate = expDateInput.max || '';
+            if ((!minDate || data.date >= minDate) && (!maxDate || data.date <= maxDate)) {
+                expDateInput.value = data.date;
+                markFilled(expDateInput, 'date');
+            }
         }
         if (data.bill_number && expBillNumberInput) {
             expBillNumberInput.value = data.bill_number;
@@ -1341,5 +1360,19 @@
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') closeExpenseModal();
     });
+
+    window.submitExpenseVoid = function (voidUrl, expenseNumber) {
+        const voidForm = document.getElementById('expenseVoidForm');
+        if (!voidForm || !voidUrl) return;
+        voidForm.action = voidUrl;
+        voidForm.dataset.confirm = (expenseNumber ? expenseNumber : 'This expense') + ' will be marked as Void and can no longer be resubmitted.';
+        voidForm.requestSubmit();
+    };
+
+    function voidExpenseFromModal() {
+        const voidBtn = document.getElementById('expVoidBtn');
+        if (!voidBtn || !voidBtn.dataset.voidUrl) return;
+        window.submitExpenseVoid(voidBtn.dataset.voidUrl, voidBtn.dataset.expenseNumber);
+    }
 </script>
 @endpush

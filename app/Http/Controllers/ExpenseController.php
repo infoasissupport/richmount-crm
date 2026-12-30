@@ -281,6 +281,27 @@ class ExpenseController extends Controller
     }
 
     /**
+     * Void a rejected expense instead of resubmitting it.
+     */
+    public function void(Request $request, Expense $expense): RedirectResponse|JsonResponse
+    {
+        $this->authorize('void', $expense);
+
+        $voided = $this->expenseService->voidExpense($expense, $request->user());
+        $message = "Expense {$voided->expense_number} voided.";
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'expense' => $voided,
+            ]);
+        }
+
+        return redirect()->back()->with('toast_success', $message);
+    }
+
+    /**
      * Get Cash Ledger for an engineer (JSON).
      */
     public function ledger(User $user): JsonResponse

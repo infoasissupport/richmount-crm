@@ -166,9 +166,9 @@ class DashboardService
                         ->count(),
                     false, route('projects.index'), 'Open and in progress'),
                 $kpi('expenses', 'Total Expenses', 'wallet',
-                    fn ($a, $b) => (float) (clone $expenseQuery)->where('status', '!=', 'rejected')->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
+                    fn ($a, $b) => (float) (clone $expenseQuery)->whereNotIn('status', ['rejected', 'void'])->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
                     // the expense history sits on Finance for super admins (as for accountants)
-                    true, route('finance.index').'#expensesTable', 'Excluding rejected claims'),
+                    true, route('finance.index').'#expensesTable', 'Excluding rejected & voided claims'),
                 $kpi('invoiced', 'Total Invoiced', 'invoice',
                     fn ($a, $b) => (float) Invoice::accessibleBy($user)->whereNotIn('status', ['draft', 'void'])->whereBetween('invoice_date', $this->dateBounds($a, $b))->sum('grand_total'),
                     true, route('finance.index'), 'Client billings issued'),
@@ -252,8 +252,8 @@ class DashboardService
         }
         if ($user->can('expenses.view')) {
             $cards[] = $kpi('expenses', 'Total Expenses', 'wallet',
-                fn ($a, $b) => (float) (clone $expenseQuery)->where('status', '!=', 'rejected')->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
-                true, route('expenses.index'), 'Excluding rejected claims');
+                fn ($a, $b) => (float) (clone $expenseQuery)->whereNotIn('status', ['rejected', 'void'])->whereBetween('date', $this->dateBounds($a, $b))->sum('grand_total'),
+                true, route('expenses.index'), 'Excluding rejected & voided claims');
         }
         if ($user->can('transfers.view')) {
             $cards[] = [

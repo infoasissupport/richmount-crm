@@ -92,6 +92,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/expenses', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'store']);
         Route::get('/expenses/{expense}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'show']);
         Route::put('/expenses/{expense}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'update']);
+        Route::post('/expenses/{expense}/void', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'void']);
 
         // Transfers Mobile API
         Route::get('/transfers', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'index']);

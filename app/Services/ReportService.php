@@ -435,7 +435,7 @@ class ReportService
     public function engineerSpendByProject(User $engineer): array
     {
         $expenses = Expense::where('user_id', $engineer->id)
-            ->where('status', '!=', 'rejected')
+            ->whereNotIn('status', ['rejected', 'void'])
             ->with('project')
             ->get();
 

@@ -14,7 +14,9 @@ use App\Services\ProjectService;
 use App\Services\ZohoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ZohoSyncTest extends TestCase
@@ -24,6 +26,7 @@ class ZohoSyncTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
     }
 
@@ -335,6 +338,7 @@ class ZohoSyncTest extends TestCase
 
         // 1. Creating a pending expense syncs its vendor to Zoho Books
         $this->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'branch_id' => $engineer->branch_id,
             'category' => 'purchase',
             'vendor_name' => 'Ambuja Cement Trading',

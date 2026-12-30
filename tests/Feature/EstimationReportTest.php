@@ -77,25 +77,33 @@ class EstimationReportTest extends TestCase
         $this->travel(1)->minutes();
         $this->quote($revised, 'draft');
 
+        // checked on the lead table itself: other tables on the tab can list the same leads
+        $lists = fn (string $wanted, array $hidden) => fn ($leads) => $leads->contains('company_name', $wanted)
+            && $leads->whereIn('company_name', $hidden)->isEmpty();
         $this->actingAs($this->estimator);
 
         $this->get(route('reports.index', ['view' => 'open']))->assertOk()
-            ->assertSee('Zeta Unassigned Co')->assertDontSee('Zeta Sent Co')
+            ->assertViewHas('leads', $lists('Zeta Unassigned Co', ['Zeta Sent Co']))
             ->assertSeeInOrder(['Estimation User', 'Zeta Unassigned Co', $this->estimator->name]);
 
         $this->get(route('reports.index', ['view' => 'sent']))->assertOk()
-            ->assertSee('Zeta Sent Co')->assertDontSee('Zeta Awarded Co')->assertDontSee('Zeta Revised Co');
+            ->assertViewHas('leads', $lists('Zeta Sent Co', ['Zeta Awarded Co', 'Zeta Revised Co']));
 
         $this->get(route('reports.index', ['view' => 'awarded']))->assertOk()
-            ->assertSee('Zeta Awarded Co')->assertDontSee('Zeta Sent Co');
+            ->assertViewHas('leads', $lists('Zeta Awarded Co', ['Zeta Sent Co']));
 
         // the revised lead's current quotation is the newer draft, so it is still pending to send
         $this->get(route('reports.index', ['view' => 'pending']))->assertOk()
-            ->assertSee('Zeta Revised Co')->assertDontSee('Zeta Sent Co');
+            ->assertViewHas('leads', $lists('Zeta Revised Co', ['Zeta Sent Co']));
 
+        // old links to the removed Leads & Quotations tab open the Work Flow tab
         $this->get(route('reports.index', ['type' => 'leads']))->assertOk()
-            ->assertViewHas('counts', fn (array $counts) => $counts['all'] === Lead::count()
-                && $counts['open'] >= 1 && $counts['sent'] >= 1 && $counts['awarded'] >= 1 && $counts['pending'] >= 1);
+            ->assertViewHas('reportType', 'work')
+            ->assertDontSee('kpi-grid', false);
+
+        $counts = $this->getJson(route('reports.index'))->assertOk()->json('counts');
+        $this->assertSame(Lead::count(), $counts['all']);
+        $this->assertGreaterThanOrEqual(1, min($counts));
     }
 
     public function test_work_flow_is_the_first_tab_with_branch_leads_and_only_own_transfers_and_expenses(): void
@@ -140,14 +148,19 @@ class EstimationReportTest extends TestCase
         $this->actingAs($this->estimator)->get(route('reports.index'))->assertOk()
             ->assertViewIs('reports.estimation')
             ->assertViewHas('reportType', 'work')
-            ->assertSeeInOrder(['Work Flow', 'Leads & Quotations', 'My Petty Cash'])
-            ->assertSee(['Zeta Unquoted Co', 'TRF-WF-OWN', 'EXP-WF-OWN'])
-            ->assertDontSee(['Zeta Quoted Co', 'Zeta Closed Co', 'Zeta Other Branch Co', 'TRF-WF-OTHER', 'EXP-WF-OTHER'])
-            ->assertViewHas('counts', fn (array $counts) => $counts['leads'] === Lead::where('branch_id', $this->branch->id)->count()
-                && $counts['quotes'] === Quotation::where('branch_id', $this->branch->id)->count());
+            ->assertSeeInOrder(['Work Flow', 'My Petty Cash', 'Detailed Lead Report', 'Leads Pending to Quote'])
+            ->assertDontSee('Leads & Quotations')
+            ->assertSee(['Zeta Unquoted Co', 'Zeta Quoted Co', 'TRF-WF-OWN', 'EXP-WF-OWN'])
+            ->assertViewHas('pendingToQuote', fn ($leads) => $leads->contains('company_name', 'Zeta Unquoted Co')
+                && $leads->whereIn('company_name', ['Zeta Quoted Co', 'Zeta Closed Co'])->isEmpty())
+            ->assertDontSee(['Zeta Other Branch Co', 'TRF-WF-OTHER', 'EXP-WF-OTHER']);
+
+        $this->getJson(route('reports.index', ['type' => 'work']))->assertOk()
+            ->assertJsonPath('counts.leads', Lead::where('branch_id', $this->branch->id)->count())
+            ->assertJsonPath('counts.quotes', Quotation::where('branch_id', $this->branch->id)->count());
 
         $this->get(route('reports.index', ['type' => 'work', 'quote_search' => 'no such lead']))->assertOk()
-            ->assertDontSee('Zeta Unquoted Co')
+            ->assertViewHas('pendingToQuote', fn ($leads) => $leads->isEmpty())
             ->assertSee('No leads match your search.');
 
         $workbook = IOFactory::load($this->get(route('reports.export', ['type' => 'work']))->assertOk()->baseResponse->getFile()->getPathname());
@@ -228,6 +241,7 @@ class EstimationReportTest extends TestCase
 
         $this->actingAs($this->estimator)->get(route('reports.index', ['type' => 'cash']))
             ->assertOk()
+            ->assertSee("{$this->estimator->name}_Petty Cash")
             ->assertSee('TRF-EST-OWN')
             ->assertSee("Cash transferred from {$superAdmin->name}")
             ->assertDontSee('TRF-EST-OTHER')
@@ -296,7 +310,7 @@ class EstimationReportTest extends TestCase
         $references = array_column($sheet->toArray(), 2);
         $this->assertContains('TRF-XL-OWN', $references);
         $this->assertNotContains('TRF-XL-OTHER', $references);
-        $this->assertEquals(750, $sheet->getCell('F'.(array_search('TRF-XL-OWN', $references, true) + 1))->getValue());
+        $this->assertEquals(750, $sheet->getCell('G'.(array_search('TRF-XL-OWN', $references, true) + 1))->getValue());
     }
 
     public function test_every_report_downloads_as_pdf_and_the_page_links_keep_the_filters(): void

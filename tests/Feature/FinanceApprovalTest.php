@@ -193,7 +193,7 @@ class FinanceApprovalTest extends TestCase
         $this->assertNull($pendingExpense->fresh()->physical_bill_file);
     }
 
-    public function test_accountant_can_confirm_decided_bill_and_it_moves_to_confirmed_bills(): void
+    public function test_rejected_bill_leaves_the_bill_tabs_and_cannot_be_confirmed(): void
     {
         $accountant = User::where('role_name', 'accountant')->first();
         $this->actingAs($accountant);
@@ -201,17 +201,18 @@ class FinanceApprovalTest extends TestCase
         $expense = Expense::where('status', 'pending')->first();
         $this->post(route('finance.expenses.reject', $expense), ['reason' => 'Duplicate bill.']);
 
-        $this->get('/expenses')->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense));
-
-        $this->post(route('finance.expenses.verify', $expense))->assertRedirect();
-
-        $expense->refresh();
-        $this->assertEquals($accountant->id, $expense->verified_by_id);
-        $this->assertNotNull($expense->verified_at);
-
         $this->get('/expenses')
+            ->assertViewHas('pendingExpenses', fn ($bills) => ! $bills->contains($expense))
             ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => ! $bills->contains($expense))
-            ->assertViewHas('verifiedExpenses', fn ($bills) => $bills->contains($expense));
+            ->assertViewHas('verifiedExpenses', fn ($bills) => ! $bills->contains($expense));
+
+        $this->post(route('finance.expenses.verify', $expense))->assertForbidden();
+        $this->assertNull($expense->fresh()->verified_at);
+
+        // still listed in the accountant's expense history
+        $this->get(route('finance.index', ['tab' => 'rejected']))
+            ->assertOk()
+            ->assertViewHas('expenses', fn ($rows) => $rows->contains($expense));
     }
 
     public function test_approve_with_bill_in_hand_moves_it_straight_to_bills_received(): void
@@ -276,13 +277,13 @@ class FinanceApprovalTest extends TestCase
     {
         $accountant = User::where('role_name', 'accountant')->first();
         $expense = Expense::where('status', 'pending')->first();
-        $this->actingAs($accountant)->post(route('finance.expenses.reject', $expense), ['reason' => 'Duplicate bill.']);
+        $this->actingAs($accountant)->post(route('finance.expenses.approve', $expense));
 
-        $this->get('/expenses?bill_status=rejected')
+        $this->get('/expenses?bill_status=approved')
             ->assertOk()
             ->assertViewHas('pendingExpenses', fn ($bills) => $bills->isEmpty())
             ->assertViewHas('awaitingVerificationExpenses', fn ($bills) => $bills->contains($expense)
-                && $bills->every(fn ($bill) => $bill->status === 'rejected'));
+                && $bills->every(fn ($bill) => $bill->status === 'approved'));
     }
 
     public function test_pending_or_already_confirmed_bills_cannot_be_confirmed(): void

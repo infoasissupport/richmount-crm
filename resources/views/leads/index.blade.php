@@ -35,6 +35,7 @@
             <div class="head-actions">
                 {{-- same filter bar design as the dashboard's Recent Leads --}}
                 <form method="GET" action="{{ route('leads.index') }}" class="recent-filters">
+                    @include('partials.keep-sort')
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="search" value="{{ request('search') }}" placeholder="Search leads by name, company, subject..." aria-label="Search leads" data-live-search autocomplete="off">

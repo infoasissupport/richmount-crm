@@ -50,12 +50,12 @@ class ExpensePolicy
     }
 
     /**
-     * Accounts confirms the bill once it has been approved or rejected.
+     * Accounts confirms the bill once the expense has been approved.
      */
     public function verify(User $user, Expense $expense): bool
     {
         return $user->can('expenses.approve')
-            && in_array($expense->status, ['approved', 'rejected'], true)
+            && $expense->status === 'approved'
             && $expense->verified_at === null;
     }
 

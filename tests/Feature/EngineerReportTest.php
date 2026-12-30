@@ -98,8 +98,11 @@ class EngineerReportTest extends TestCase
             ->assertSee('EXP-MINE-REJECTED')
             ->assertSee('Bill photo is blurred')
             ->assertDontSee('EXP-OTHER-REJECTED')
-            ->assertViewHas('counts', fn (array $counts) => $counts['pending_quote'] >= 1
-                && $counts['leads'] === Lead::where('assigned_engineer_id', $this->engineer->id)->count());
+            ->assertDontSee('kpi-grid', false);
+
+        $counts = $this->getJson(route('reports.index', ['type' => 'work']))->assertOk()->json('counts');
+        $this->assertGreaterThanOrEqual(1, $counts['pending_quote']);
+        $this->assertSame(Lead::where('assigned_engineer_id', $this->engineer->id)->count(), $counts['leads']);
     }
 
     public function test_cash_book_shows_own_cash_in_and_out_only(): void
@@ -322,10 +325,38 @@ class EngineerReportTest extends TestCase
 
     public function test_page_export_links_keep_the_filters(): void
     {
-        $query = ['bill_status' => 'pending', 'type' => 'spend'];
+        $bills = ['bill_status' => 'pending', 'type' => 'spend', 'table' => 'recorded-bills'];
+        $projects = ['type' => 'spend', 'table' => 'spend-by-project'];
 
-        $this->actingAs($this->engineer)->get(route('reports.index', $query))->assertOk()
-            ->assertSee(route('reports.export', $query))
-            ->assertSee(route('reports.pdf', $query));
+        $this->actingAs($this->engineer)->get(route('reports.index', ['type' => 'spend', 'bill_status' => 'pending']))->assertOk()
+            ->assertSee([route('reports.export', $bills), route('reports.pdf', $bills), route('reports.export', $projects), route('reports.pdf', $projects)]);
+    }
+
+    public function test_each_table_downloads_on_its_own(): void
+    {
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-ONE-TABLE', 321);
+        $tables = [
+            'work' => ['leads-pending-to-quote' => 'Leads Pending to Quote', 'transfers-pending' => 'Transfers Pending', 'rejected-expenses' => 'Rejected Expenses'],
+            'spend' => ['spend-by-project' => 'Spend by Project', 'recorded-bills' => 'Recorded Bills'],
+        ];
+        $this->actingAs($this->engineer);
+
+        foreach ($tables as $type => $names) {
+            $page = $this->get(route('reports.index', ['type' => $type]))->assertOk();
+            foreach ($names as $key => $name) {
+                $query = ['type' => $type, 'table' => $key];
+                $page->assertSee([route('reports.export', $query), route('reports.pdf', $query)]);
+
+                $workbook = $this->workbook($this->get(route('reports.export', $query))->assertOk()
+                    ->assertDownload(str_replace('-', '_', $key).'_'.now()->format('Y-m-d').'.xlsx'));
+                $this->assertSame([$name], $workbook->getSheetNames());
+                if ($key === 'transfers-pending') {
+                    $this->assertContains('TRF-ONE-TABLE', array_column($workbook->getActiveSheet()->toArray(), 1));
+                }
+                $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', $query))->assertOk()->getContent());
+            }
+        }
+
+        $this->get(route('reports.export', ['type' => 'work', 'table' => 'no-such-table']))->assertNotFound();
     }
 }

@@ -6,6 +6,7 @@
         <h2>Expense History</h2>
         <div class="head-actions">
             <form method="GET" action="{{ url()->current() }}#expensesTable" id="expenseFilterForm" class="recent-filters">
+                @include('partials.keep-sort')
                 <label class="search-input recent-search">
                     <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                     <input type="search" name="search" id="expenseSearch" placeholder="Search by expense no, vendor, engineer..." aria-label="Search expenses" value="{{ request('search') }}" onchange="document.getElementById('expenseFilterForm').submit()">
@@ -64,10 +65,7 @@
                     <th>Type</th>
                     <th class="num">Amount (AED)</th>
                     <th>Status</th>
-                    <th>
-                        Date
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                    </th>
+                    @include('partials.date-sort', ['sortKey' => 'expense_sort', 'sortPage' => 'page', 'sortAnchor' => 'expensesTable'])
                     <th class="ta-c">Action</th>
                 </tr>
             </thead>

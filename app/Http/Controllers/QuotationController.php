@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\DashboardService;
 use App\Services\PdfService;
 use App\Services\QuotationService;
+use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,6 +68,7 @@ class QuotationController extends Controller
                         ->orWhereHas('preparedBy', fn ($pq) => $pq->where('name', 'like', $term));
                 });
             })
+            ->when(DateSort::direction('quote_sort', null), fn ($q, string $direction) => $q->orderBy('quote_date', $direction))
             ->latest()
             ->orderByDesc('quotations.id'); // stable order for rows created in the same second
 

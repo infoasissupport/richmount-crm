@@ -12,6 +12,8 @@ use App\Models\Quotation;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\WorkCompletionCertificate;
+use App\Models\WorkCompletionPhoto;
+use App\Services\PdfService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -25,6 +27,7 @@ class ProjectTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
     }
 
@@ -430,6 +433,7 @@ class ProjectTest extends TestCase
             'project_id' => $project->id,
             'category' => 'fuel',
             'type' => 'cash',
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'subtotal' => 80,
             'date' => now()->toDateString(),
         ];
@@ -467,6 +471,7 @@ class ProjectTest extends TestCase
 
         $this->from(route('projects.show', $project))
             ->post(route('expenses.store'), [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'project_id' => $project->id,
                 'vehicle_id' => $vehicle->id,
                 'category' => 'fuel',
@@ -923,6 +928,30 @@ class ProjectTest extends TestCase
         $pdfResponse->assertHeader('content-type', 'application/pdf');
     }
 
+    public function test_work_completion_report_is_one_page_with_a_few_photos(): void
+    {
+        $wcc = WorkCompletionCertificate::query()->first() ?? new WorkCompletionCertificate(['certificate_number' => 'WCC-ONE-PAGE']);
+        $wcc->fill([
+            'certificate_date' => '2026-10-26',
+            'completion_date' => '2026-10-26',
+            'photo_layout' => 'grid',
+            'scope_items' => array_fill(0, 6, 'Supply and installation of polycarbonate sheets for balcony grills'),
+        ]);
+        $wcc->setRelation('project', Project::firstOrFail());
+        $wcc->setRelation('engineer', null);
+        $photos = fn (int $count) => WorkCompletionPhoto::hydrate(array_fill(0, $count, ['position' => 'photo', 'file_path' => 'missing.jpg']));
+        $pages = fn (): int => app(PdfService::class)->workCompletionPdf($wcc)->getDomPDF()->getCanvas()->get_page_count();
+
+        foreach ([0, 4] as $count) {
+            $wcc->setRelation('photos', $photos($count));
+            $this->assertSame(1, $pages());
+        }
+
+        // too many photos for one page: three rows of two on each page after the form
+        $wcc->setRelation('photos', $photos(10));
+        $this->assertSame(3, $pages());
+    }
+
     public function test_work_completion_certificate_pdf_download(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();
@@ -1163,6 +1192,7 @@ class ProjectTest extends TestCase
 
         $this->from(route('projects.show', $project))
             ->post(route('expenses.store'), [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'project_id' => $project->id,
                 'vehicle_id' => $vehicleId,
                 'category' => 'fuel',
@@ -1188,6 +1218,7 @@ class ProjectTest extends TestCase
 
         $this->actingAs($engineer)
             ->post(route('expenses.store'), [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'category' => 'purchase',
                 'type' => 'card',
                 'subtotal' => 75,
@@ -1225,6 +1256,7 @@ class ProjectTest extends TestCase
 
         $this->from(route('projects.show', $project))
             ->post(route('expenses.store'), [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'project_id' => $project->id,
                 'category' => 'purchase',
                 'type' => 'card',

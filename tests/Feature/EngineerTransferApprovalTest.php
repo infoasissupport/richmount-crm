@@ -8,7 +8,11 @@ use App\Notifications\TransferApprovalRequestedNotification;
 use App\Notifications\TransferDecidedNotification;
 use App\Notifications\TransferVerificationRequestedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\ChannelManager;
+use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class EngineerTransferApprovalTest extends TestCase
@@ -24,6 +28,7 @@ class EngineerTransferApprovalTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
 
         $this->sender = User::where('name', 'Ali Khan')->firstOrFail();
@@ -581,6 +586,7 @@ class EngineerTransferApprovalTest extends TestCase
 
         // Mutations (web & API) return 423 Locked while overdue transfer is pending
         $this->actingAs($estimator)->post('/expenses', [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
             'branch_id' => $estimator->branch_id,
             'vendor_name' => 'Blocked Vendor',
             'date' => now()->toDateString(),
@@ -604,6 +610,7 @@ class EngineerTransferApprovalTest extends TestCase
 
         $this->actingAs($estimator, 'sanctum')
             ->postJson('/api/v1/expenses', [
+                'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
                 'branch_id' => $estimator->branch_id,
                 'vendor_name' => 'Blocked Mobile Vendor',
                 'date' => now()->toDateString(),
@@ -667,8 +674,8 @@ class EngineerTransferApprovalTest extends TestCase
     public function test_notifications_endpoint_updates_transfer_sig_and_delivers_transfer_status_for_live_sender_sync(): void
     {
         Notification::fake(); // parent setUp enables fake; reset to real database notifications for this test
-        \Illuminate\Support\Facades\Facade::clearResolvedInstance(\Illuminate\Notifications\ChannelManager::class);
-        $this->app->forgetInstance(\Illuminate\Notifications\ChannelManager::class);
+        Facade::clearResolvedInstance(ChannelManager::class);
+        $this->app->forgetInstance(ChannelManager::class);
 
         $transfer = $this->sendTransfer(100);
 

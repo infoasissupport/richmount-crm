@@ -828,7 +828,7 @@ a.pop-item { text-decoration: none; }
 .table th .ic { width: 13px; height: 13px; vertical-align: -2px; color: var(--muted); }
 .table td { padding: 10px 8px; border-bottom: 1px solid var(--line-soft); color: var(--text-2); vertical-align: middle; }
 .table th:first-child, .table td:first-child { padding-left: 12px; }
-.table .pill { height: 30px; padding: 0 10px; font-size: 11.5px; gap: 6px; }
+.table .pill {  padding: 0 10px; font-size: 11.5px; gap: 6px; }
 .table tr:last-child td { border-bottom: 0; }
 .table td.strong { color: var(--text); font-weight: 600; }
 .table .num { font-variant-numeric: tabular-nums; }
@@ -949,6 +949,7 @@ body.fp-lock { overflow: hidden; }
 .pill-red     { background: var(--red-soft);    color: var(--red); }
 .pill-pink    { background: var(--pink-soft);   color: var(--pink); }
 .pill-primary { background: var(--primary-soft); color: var(--primary); }
+.pill-teal    { background: #D9F2F5; color: #0B7485; }
 .pill-gray    { background: var(--gray-soft);   color: #5D636C; }
 /* semantic aliases used by some pages */
 .pill-info    { background: var(--blue-soft);   color: var(--blue); }
@@ -1053,8 +1054,13 @@ body.fp-lock { overflow: hidden; }
 /* serial number column: heading and numbers centred */
 .table th.dt-no, .table td.dt-no, .table th.rl-no, .table td.rl-no { text-align: center; }
 .table th.dt-no, .table th.rl-no { color: inherit; }
-.th-sort button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
-.th-sort[aria-sort=ascending] .ic, .th-sort[aria-sort=descending] .ic { color: var(--primary); }
+/* date headings with up / down arrows; the arrow in use is coloured (partials/date-sort) */
+.th-sort :is(a, button) { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: none; cursor: pointer; }
+.th-sort :is(a, button):hover { color: var(--primary); }
+.sort-arrows { display: inline-flex; }
+.table .sort-arrows .ic { vertical-align: 0; stroke-width: 2.4; opacity: .55; }
+.table .sort-arrows .ic + .ic { margin-left: -3px; }
+.table .th-sort[aria-sort=ascending] .sort-up, .table .th-sort[aria-sort=descending] .sort-down { color: var(--primary); opacity: 1; }
 .code-chip { display: inline-block; padding: 4px 9px; border-radius: 6px; background: var(--gray-soft); color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .branch-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 12.5px; font-weight: 500; }
 .cell-contact { color: var(--text); font-weight: 500; }
@@ -2913,7 +2919,6 @@ textarea:focus, textarea:focus-visible,
 .table td.rep-neg { color: var(--red); font-weight: 600; }
 .rep-warn { color: var(--amber); }
 .rep-primary { color: var(--primary); }
-.rep-kpis .kpi.is-loss { --kpi-c: var(--red); --kpi-soft: var(--red-soft); }
 .rep-note { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .rep-empty { padding: 24px; text-align: center; color: var(--muted); }
 
@@ -3004,15 +3009,11 @@ textarea:focus, textarea:focus-visible,
 .ledger-stat b { display: block; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .ledger-stat.is-balance { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #F8F9FB; }
 .ledger-stat.is-balance b { font-size: 14px; font-weight: 700; color: var(--primary); }
-.ledger-table .l-notes { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
-.ledger-table .l-amount { font-weight: 600; white-space: nowrap; }
 
 @media (max-width: 1199px) {
   /* tabs stay on one row and slide sideways */
   .rep-tabs { overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px 2px; }
   .rep-tabs::-webkit-scrollbar { display: none; }
-  .kpi-grid.five.rep-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .rep-kpis .kpi-value { white-space: normal; overflow-wrap: anywhere; font-size: 21px; }
 
 
   /* cash ledgers: entries become small cards */
@@ -3026,34 +3027,12 @@ textarea:focus, textarea:focus-visible,
     padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
   }
   .ledger-table tbody tr:hover td { background: transparent; }
-  .ledger-table td.l-idx { display: none; }
-  .ledger-table td.l-notes { max-width: none; }
   .ledger-table td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; }
-  .ledger-table td.l-type { grid-area: type; }
-  .ledger-table td.l-amount { grid-area: amount; justify-self: end; font-size: 13.5px; }
-  .ledger-table td.l-ref { grid-area: ref; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ledger-table td.l-date { grid-area: date; justify-self: end; font-size: 11.5px; color: var(--muted); }
-  .ledger-table td.l-notes { grid-area: notes; padding-top: 6px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--text-2); line-height: 1.4; white-space: normal; }
-  .ledger-table td.l-notes:empty { display: none; }
   .ledger-table td.empty { grid-column: 1 / -1; text-align: center; padding: 16px; }
   .ledger-table tr:has(td.empty) { display: block; }
-
-  /* estimation user's own petty cash (Reports): entry + amount, reference + date, where spent, notes, running balance */
-  .table-wrap.page:has(> #estCashLedger) { max-height: none; overflow: visible; border: 0; }
-  #estCashLedger tr { grid-template-areas: "type amount" "ref date" "desc desc" "notes notes" "bal bal"; }
-  #estCashLedger td.l-in, #estCashLedger td.l-out { grid-area: amount; justify-self: end; font-size: 13.5px; }
-  #estCashLedger td.l-in:empty, #estCashLedger td.l-out:empty { display: none; }
-  #estCashLedger td.l-in::before { content: "+ "; }
-  #estCashLedger td.l-out::before { content: "- "; }
-  #estCashLedger td.l-desc { grid-area: desc; font-size: 12.5px; color: var(--text); }
-  #estCashLedger td.l-bal { grid-area: bal; display: flex; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--line-soft); font-size: 12px; }
-  #estCashLedger td.l-bal::before { content: "Balance (AED)"; color: var(--muted); font-weight: 500; }
 }
 
 @media (max-width: 768px) {
-  .kpi-grid.five.rep-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rep-kpis .kpi-value { font-size: 17px; }
-  .rep-kpis .kpi-label { white-space: normal; }
   .rep-tab { padding: 7px 12px; font-size: 12px; }
 
   /* VAT return: each box is a card with its two amounts side by side */
@@ -3134,6 +3113,37 @@ textarea:focus, textarea:focus-visible,
 
 @media (max-width: 380px) {
   .rep-head h1 { font-size: 15.5px; letter-spacing: -.4px; }
+}
+
+/* Excel / PDF buttons in each report table's header; on small screens they sit beside the title and the filters
+   take the row below. The longer wording (.lbl-wide) shows where there is room */
+.table-export { display: flex; align-items: center; gap: 8px; flex: none; }
+.table-export > .btn { position: relative; height: 38px; min-height: 0; padding: 0 12px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.table-export > .btn .ic { width: 16px; height: 16px; }
+.ledger-head .ledger-stats { margin-left: auto; }
+@media (max-width: 1499px) {
+  .table-export .lbl-wide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 1199px) {
+  .card-head:has(> .table-export) { flex-flow: row wrap; align-items: center; }
+  .card-head:has(> .table-export) > :first-child { flex: 1 1 0; min-width: 0; }
+  .card-head:has(> .table-export) > .table-export { order: 1; }
+  .card-head:has(> .table-export) > :not(:first-child, .table-export) { order: 2; flex: 1 1 100%; }
+  .card-head:has(> .table-export) > .pill { order: 0; flex: none; }
+  .ledger-head .ledger-stats { margin-left: 0; }
+}
+/* tables with filters: title on its own line, then the filters on the left and the two buttons on the right */
+@media (min-width: 769px) {
+  .card-head.recent-head:has(> .table-export) { flex-flow: row wrap; row-gap: 12px; }
+  .card-head.recent-head:has(> .table-export) > h2:first-child { flex: 1 1 100%; }
+  .card-head.recent-head:has(> .table-export) > :is(.head-actions, .recent-filters) { order: 1; flex: 1 1 0; min-width: 0; justify-content: flex-start; }
+  .card-head.recent-head:has(> .table-export) .table-filters { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-start; }
+  .card-head.recent-head:has(> .table-export) > .table-export { order: 2; align-self: flex-start; }
+}
+@media (max-width: 560px) {
+  .table-export { gap: 6px; }
+  .card-head:has(> .table-export) > .pill { order: 2; }
+  .table-export > .btn { height: 34px; padding: 0 8px; gap: 5px; font-size: 12.5px; }
 }
 
 /* toggle row in popups (branch active, user access/active): text on the left, switch on the right */
@@ -3827,8 +3837,7 @@ textarea:focus, textarea:focus-visible,
 .lc-meta time { font-size: 11.5px; color: var(--muted); }
 .lc-body p { margin: 4px 0 0; font-size: 13px; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 
-/* estimation reports: clickable lead/quote figures that filter the list below, and the filter row */
-.est-kpis .kpi.is-active { border-color: var(--kpi-c, var(--primary)); box-shadow: 0 0 0 2px var(--kpi-soft, var(--primary-soft)); }
+/* estimation reports: the lead table's filter row */
 .est-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* search, dates and buttons share one height, corner and border so the row reads as one bar */
 .est-filters .recent-search { height: 36px; flex: 1 1 220px; max-width: 300px; }
@@ -3852,7 +3861,9 @@ textarea:focus, textarea:focus-visible,
 #estLeadReport .cell-text { overflow: hidden; text-overflow: ellipsis; }
 .eng-report-table td a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .eng-report-table .cell-text { overflow: hidden; text-overflow: ellipsis; }
-.eng-report-table .eng-reject-reason { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.eng-report-table .eng-reject-reason { max-width: 260px; vertical-align: middle; }
+.eng-report-table .eng-reject-reason i { flex: none; }
+.eng-report-table .eng-reject-reason span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Confirm popup (partials/confirm-modal) ---------- */
 .confirm-wrap { z-index: 300; }

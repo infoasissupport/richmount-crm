@@ -26,6 +26,7 @@
             <h2>Quotations</h2>
             <div class="head-actions">
                 <form method="GET" action="{{ route('quotations.index') }}" class="recent-filters">
+                    @include('partials.keep-sort')
                     <label class="search-input recent-search">
                         <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
                         <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by quote no, client, subject..." aria-label="Search quotations" onchange="this.form.submit()">
@@ -92,10 +93,7 @@
                         <th class="num">Total (AED)</th>
                         @endunless
                         <th>Status</th>
-                        <th>
-                            Date
-                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down"/></svg>
-                        </th>
+                        @include('partials.date-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'page', 'sortDefault' => 'none'])
                         <th class="ta-r">Action</th>
                     </tr>
                 </thead>
@@ -105,15 +103,7 @@
                             $qLead = $q->lead;
                             $client = $qLead?->company_name ?: '—';
                             $engineerName = $qLead?->assignedEngineer?->name ?? $q->preparedBy?->name;
-                            $qTone = match ($q->status) {
-                                'draft' => 'amber',
-                                'pending' => 'purple',
-                                'approved' => 'blue',
-                                'rejected' => 'red',
-                                'sent' => 'pink',
-                                'awarded' => 'primary',
-                                default => 'gray',
-                            };
+                            $qTone = $q->statusTone();
                             $qLabel = match ($q->status) {
                                 'pending' => 'Pending Approval',
                                 'rejected' => 'Revision Req.',

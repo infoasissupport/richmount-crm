@@ -13,12 +13,7 @@
                 <th>Assigned To</th>
                 <th>Source</th>
                 <th>Status</th>
-                <th>
-                    Date 
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-                        <use href="#i-arrow-down"/>
-                    </svg>
-                </th>
+                @include('partials.date-sort', ['sortKey' => 'lead_sort', 'sortPage' => 'page', 'sortDefault' => 'none'])
                 <th>Recorded By</th>
                 <th class="ta-c">Action</th>
             </tr>

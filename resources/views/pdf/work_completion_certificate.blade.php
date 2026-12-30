@@ -4,9 +4,10 @@
 
     /*
      * Work Completion Report (company form RMC-WCR), rendered by dompdf.
-     * Page 1: details, job type, inspection check points, scope, comments, signatories.
-     * Next pages: site photos, three rows per page — a plain two-column grid,
-     * or Before (left) / After (right) pairs when photo_layout = before_after.
+     * One page: letterhead, details, check points, scope, comments, signatories, address band at the bottom.
+     * $density (0 normal, 1 compact, 2 tight) is raised by PdfService until it all fits.
+     * A few site photos go on the same page ($photosInline); more follow on their own pages, three rows per page —
+     * a plain two-column grid, or Before (left) / After (right) pairs when photo_layout = before_after.
      */
     $docNumber = $wcc->certificate_number . ' [' . $project->project_number . ']';
     $jobTypes = $wcc->job_types ?? [];
@@ -28,7 +29,20 @@
     $photoRows = $isPairs
         ? collect($wcc->photoPairs())
         : $wcc->photos->where('position', 'photo')->values()->chunk(2)->map(fn ($c) => $c->values());
-    $photoPages = $photoRows->chunk(3);
+    $photoPages = $photosInline ? collect() : $photoRows->chunk(3);
+
+    // photos on the form's own page: four small ones in a row (two Before / After pairs)
+    $inlinePhotos = match (true) {
+        ! $photosInline => collect(),
+        $isPairs => $photoRows->flatMap(fn (array $pair) => [$pair['before'], $pair['after']])->values(),
+        default => $wcc->photos->where('position', 'photo')->values(),
+    };
+
+    $fontSize = [10.5, 10, 9][$density];
+    $cellPad = [4, 3, 2][$density];
+    $gap = [12, 8, 6][$density];
+    $signHeight = [40, 30, 22][$density];
+    $photoHeight = [120, 95, 72][$density];
 @endphp
 <!DOCTYPE html>
 <html>
@@ -36,35 +50,40 @@
     <meta charset="utf-8">
     <title>{{ $wcc->certificate_number }} - Work Completion Report</title>
     <style>
-        @page { margin: 262px 42px 60px 42px; }
-        body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
+        @page { margin: 34px 42px 64px 42px; }
+        body { font-family: Helvetica, Arial, sans-serif; font-size: {{ $fontSize }}px; color: #111; margin: 0; }
         .box-glyph { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; }
 
-        /* repeated on every page */
-        #page-head { position: fixed; top: -214px; left: 0; right: 0; height: 206px; }
-        #page-head .doc-meta { position: absolute; top: 160px; left: 0; }
-        #page-head .doc-meta td { font-size: 8.5px; color: #444; padding: 0 10px 0 0; }
-        #page-head h1 { position: absolute; top: 166px; left: 0; right: 0; margin: 0; text-align: center; color: #C00000; font-size: 20px; font-weight: bold; letter-spacing: .3px; }
+        /* letterhead and address band are printed once: at the top and the bottom of the first page */
+        .report-title { width: 100%; border-collapse: collapse; margin: 8px 0 {{ $gap }}px; }
+        .report-title td { padding: 0; vertical-align: middle; }
+        .report-title .doc-meta td { font-size: 8.5px; color: #444; padding: 0 8px 0 0; white-space: nowrap; }
+        .report-title h1 { margin: 0; text-align: center; color: #C00000; font-size: 20px; font-weight: bold; letter-spacing: .3px; white-space: nowrap; }
+        /* A4 is 1123px high; the page starts 34px down, so this lands inside the bottom margin */
+        .page-footer { position: absolute; top: 1023px; left: 0; right: 0; height: 28px; }
 
-        table.grid { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+        table.grid { width: 100%; border-collapse: collapse; margin-bottom: {{ $gap }}px; }
         table.grid.fixed { table-layout: fixed; }
         table.inner { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        table.grid table.inner td { border: 0; border-right: 1px solid #111; padding: 4px 8px; }
+        table.grid table.inner td { border: 0; border-right: 1px solid #111; padding: {{ $cellPad }}px 8px; }
         table.grid table.inner td.last { border-right: 0; }
         table.grid table.inner tr.top td { border-bottom: 1px solid #111; }
-        table.grid td, table.grid th { border: 1px solid #111; padding: 4px 8px; vertical-align: middle; }
+        table.grid td, table.grid th { border: 1px solid #111; padding: {{ $cellPad }}px 8px; vertical-align: middle; }
         table.grid th, table.grid td.lbl { background: #0B2259; color: #fff; font-weight: normal; text-align: left; }
 
         table.grid td.c { text-align: center; }
         .sn { text-align: center; }
         .red { color: #C00000; font-weight: bold; }
 
-        table.sign { width: 100%; border-collapse: separate; border-spacing: 0; margin-bottom: 12px; page-break-inside: avoid; }
+        table.sign { width: 100%; border-collapse: separate; border-spacing: 0; margin-bottom: {{ $gap }}px; page-break-inside: avoid; }
         table.sign td.gap { width: 4%; }
         table.sign .sbox { width: 48%; border: 1px solid #111; vertical-align: top; padding: 0; }
-        table.sign .sbox .h { background: #0B2259; color: #fff; padding: 6px 8px; }
-        table.sign .sbox .b { height: 44px; padding: 8px 14px; font-size: 10.5px; }
+        table.sign .sbox .h { background: #0B2259; color: #fff; padding: {{ $cellPad + 1 }}px 8px; }
+        table.sign .sbox .b { height: {{ $signHeight }}px; padding: 6px 14px; }
 
+        table.inline-photos td { width: 25%; height: {{ $photoHeight + 6 }}px; padding: 3px; text-align: center; }
+        table.inline-photos th { text-align: center; }
+        table.inline-photos small { display: block; font-size: 8px; color: #444; }
         table.photos { width: 100%; border-collapse: collapse; }
         table.photos th { background: #0B2259; color: #fff; font-weight: normal; padding: 6px; border: 1px solid #111; text-align: center; }
         table.photos td { width: 50%; height: 248px; page-break-inside: avoid; border: 1px solid #111; text-align: center; vertical-align: middle; padding: 6px; }
@@ -74,15 +93,22 @@
     </style>
 </head>
 <body>
-    <div id="page-head">
-        @include('pdf.partials.letterhead')
-        <table class="doc-meta">
-            <tr><td>Document No.:</td><td>{{ $docNumber }}</td></tr>
-            <tr><td>Version No.:</td><td>{{ WCC::FORM_VERSION }}</td></tr>
-            <tr><td>Effective Date:</td><td>{{ WCC::FORM_EFFECTIVE }}</td></tr>
-        </table>
-        <h1>WORK COMPLETION REPORT</h1>
-    </div>
+    <div class="page-footer">@include('pdf.partials.address-band', ['bandMargin' => 0])</div>
+
+    @include('pdf.partials.letterhead')
+    <table class="report-title">
+        <tr>
+            <td style="width: 30%;">
+                <table class="doc-meta">
+                    <tr><td>Document No.:</td><td>{{ $docNumber }}</td></tr>
+                    <tr><td>Version No.:</td><td>{{ WCC::FORM_VERSION }}</td></tr>
+                    <tr><td>Effective Date:</td><td>{{ WCC::FORM_EFFECTIVE }}</td></tr>
+                </table>
+            </td>
+            <td><h1>WORK COMPLETION REPORT</h1></td>
+            <td style="width: 28%;"></td>
+        </tr>
+    </table>
 
     {{-- Report details --}}
     <table class="grid fixed">
@@ -155,11 +181,33 @@
     <table class="grid">
         <tr><th class="sn" style="width: 4%;">Sn.</th><th>Description of Scope as Per Contract/Po</th></tr>
         @foreach($wcc->scopeLines() as $i => $line)
-            <tr><td class="sn">{{ $i + 1 }}.</td><td style="height: 28px;">{{ strtoupper($line) }}</td></tr>
+            <tr><td class="sn">{{ $i + 1 }}.</td><td>{{ strtoupper($line) }}</td></tr>
         @endforeach
         <tr><th class="sn">Sn.</th><th>Inspector’s Comments</th></tr>
-        <tr><td class="sn"></td><td style="height: 46px; vertical-align: top;">{!! nl2br(e($wcc->inspector_comments)) !!}</td></tr>
+        <tr><td class="sn"></td><td style="height: {{ $signHeight }}px; vertical-align: top;">{!! nl2br(e($wcc->inspector_comments)) !!}</td></tr>
     </table>
+
+    {{-- A few site photos --}}
+    @if($inlinePhotos->isNotEmpty())
+        <table class="grid fixed inline-photos">
+            @if($isPairs)
+                <tr><th>Before</th><th>After</th><th>Before</th><th>After</th></tr>
+            @else
+                <tr><th colspan="4">Photos</th></tr>
+            @endif
+            @foreach($inlinePhotos->chunk(4) as $photoRow)
+                <tr>
+                    @foreach($photoRow->values()->pad(4, null) as $photo)
+                        @php $img = $fit($photo, 165, $photoHeight - ($photo?->caption ? 12 : 0)); @endphp
+                        <td>
+                            @if($img)<img src="{{ $img['src'] }}" width="{{ $img['w'] }}" height="{{ $img['h'] }}" alt="">@endif
+                            @if($photo?->caption)<small>{{ \Illuminate\Support\Str::limit($photo->caption, 34) }}</small>@endif
+                        </td>
+                    @endforeach
+                </tr>
+            @endforeach
+        </table>
+    @endif
 
     {{-- Signatories --}}
     <table class="sign">
@@ -210,7 +258,5 @@
             @endforeach
         </table>
     @endforeach
-
-    @include('pdf.partials.address-band')
 </body>
 </html>

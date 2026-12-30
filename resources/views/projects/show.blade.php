@@ -381,7 +381,7 @@
                     @if($project->client_po_file)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $project->client_po_file) }}" target="_blank" rel="noopener" data-attachment-window style="color: var(--primary); text-decoration: none;">
                                 Client PO Attachment ({{ $project->client_po_number }})
                             </a>
                         </li>
@@ -390,7 +390,7 @@
                     @forelse($project->documents as $doc)
                         <li style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);">
                             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" rel="noopener" style="color: var(--text); text-decoration: none;">
+                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" rel="noopener" data-attachment-window style="color: var(--text); text-decoration: none;">
                                 {{ $doc->file_name }}
                             </a>
                             <small style="color: var(--muted);">({{ $doc->kind }})</small>
@@ -531,7 +531,7 @@
                                 @if($exp->description)<div class="px-sub">{{ $exp->description }}</div>@endif
                             </td>
                             <td class="px-type">
-                                <span class="pill pill-{{ $exp->type === 'cash' ? 'primary' : 'purple' }}">{{ ucfirst($exp->type) }}</span>
+                                <span class="pill pill-{{ match ($exp->type) { 'cash' => 'primary', 'credit_bill' => 'amber', default => 'purple' } }}">{{ $exp->paymentLabel() }}</span>
                             </td>
                             <td class="px-vehicle" data-label="Vehicle">{{ $exp->vehicle?->display_label ?? '—' }}</td>
                             <td class="px-status">
@@ -547,7 +547,7 @@
                             <td class="num px-amt"><b>{{ number_format($exp->grand_total, 2) }}</b></td>
                             <td class="ta-c px-act">
                                 @if($exp->receipt_file)
-                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" title="View receipt">
+                                    <a class="act view" href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" data-attachment-window title="View receipt">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
                                     </a>
                                 @else

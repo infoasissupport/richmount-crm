@@ -668,9 +668,9 @@
                         @foreach($existingAttachments as $att)
                             <li>
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-                                <span><a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener" title="View {{ $att->file_name }}">{{ $att->file_name }}</a></span>
+                                <span><a href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener" data-attachment-window title="View {{ $att->file_name }}">{{ $att->file_name }}</a></span>
                                 <small>{{ $att->file_size >= 1048576 ? number_format($att->file_size / 1048576, 1) . ' MB' : max(1, round($att->file_size / 1024)) . ' KB' }}</small>
-                                <a class="fd-view" href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener" title="View" aria-label="View {{ $att->file_name }}">
+                                <a class="fd-view" href="{{ asset('storage/' . $att->file_path) }}" target="_blank" rel="noopener" data-attachment-window title="View" aria-label="View {{ $att->file_name }}">
                                     <svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                 </a>
                                 @unless($isReadOnly)
@@ -2333,8 +2333,8 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
         var key = 'n' + Date.now() + Math.floor(Math.random() * 1000);
         var li = document.createElement('li');
         li.innerHTML = '<svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>'
-            + '<span><a target="_blank" rel="noopener"></a></span><small></small>'
-            + '<a class="fd-view" target="_blank" rel="noopener" title="View"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg></a>'
+            + '<span><a target="_blank" rel="noopener" data-attachment-window></a></span><small></small>'
+            + '<a class="fd-view" target="_blank" rel="noopener" data-attachment-window title="View"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg></a>'
             + '<button type="button" class="att-remove" data-att-remove title="Remove attachment"><svg class="ic xs" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>';
         var link = li.querySelector('a');
         link.href = data.url;

@@ -91,11 +91,17 @@ class ReportController extends Controller
     }
 
     /**
-     * Estimation users' report: their leads and quotations, and only their own petty cash.
+     * Estimation users' report: their work flow, leads and quotations, and only their own petty cash.
      * Project profit, VAT and other users' ledgers are not part of it.
      */
     private function estimationReport(Request $request, User $user): View|JsonResponse
     {
+        // Work Flow opens first; a lead list link without a type, and the mobile app's default, stay on the leads
+        $opensWorkFlow = $request->get('type') === null && ! $request->wantsJson() && ! $request->hasAny(['view', 'search', 'date_from', 'date_to']);
+        if ($request->get('type') === 'work' || $opensWorkFlow) {
+            return $this->workFlowReport($request, $user);
+        }
+
         $reportType = $request->get('type') === 'cash' ? 'cash' : 'leads';
         $filters = [
             'search' => $request->get('search'),
@@ -172,8 +178,19 @@ class ReportController extends Controller
             return view('reports.engineer', compact('reportType', 'spend', 'expenses', 'spendProjects'));
         }
 
-        $counts = $this->reportService->engineerWorkCounts($user);
-        $quoteStatuses = $this->engineerQuoteStatuses($user);
+        return $this->workFlowReport($request, $user);
+    }
+
+    /**
+     * Work Flow tab of the project engineer and estimation reports: figures, leads pending to quote,
+     * and the user's own pending transfers and rejected expenses.
+     */
+    private function workFlowReport(Request $request, User $user): View|JsonResponse
+    {
+        $reportType = 'work';
+        $counts = $this->reportService->workFlowCounts($user);
+        $workLabels = $this->reportService->workFlowLabels($user);
+        $quoteStatuses = $this->pendingQuoteStatuses($user);
         $pendingToQuote = $this->pendingToQuoteQuery($request, $user)
             ->paginate(10, ['*'], 'quote_page')
             ->withQueryString()
@@ -191,17 +208,17 @@ class ReportController extends Controller
             return response()->json(['success' => true, 'report_type' => 'work', 'counts' => $counts]);
         }
 
-        return view('reports.engineer', compact('reportType', 'counts', 'pendingToQuote', 'quoteStatuses', 'pendingTransfers', 'rejectedExpenses'));
+        return view($user->isEstimation() ? 'reports.estimation' : 'reports.engineer', compact('reportType', 'counts', 'workLabels', 'pendingToQuote', 'quoteStatuses', 'pendingTransfers', 'rejectedExpenses'));
     }
 
     /**
-     * Statuses of the engineer's leads that are still to be quoted, for the status filter.
+     * Statuses of the user's leads that are still to be quoted, for the status filter.
      *
      * @return Collection<int, string>
      */
-    private function engineerQuoteStatuses(User $user): Collection
+    private function pendingQuoteStatuses(User $user): Collection
     {
-        return $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+        return $this->reportService->leadsPendingToQuoteQuery($user)
             ->distinct()
             ->orderBy('status')
             ->pluck('status')
@@ -219,13 +236,13 @@ class ReportController extends Controller
         $search = trim((string) $request->query('quote_search'));
         $status = (string) $request->query('quote_status');
 
-        return $this->reportService->engineerLeadsPendingToQuoteQuery($user)
+        return $this->reportService->leadsPendingToQuoteQuery($user)
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
                 ->where('lead_number', 'like', "%{$search}%")
                 ->orWhere('customer_name', 'like', "%{$search}%")
                 ->orWhere('company_name', 'like', "%{$search}%")
                 ->orWhere('subject', 'like', "%{$search}%")))
-            ->when($status !== '' && $this->engineerQuoteStatuses($user)->contains($status), fn (Builder $query) => $query->where('status', $status))
+            ->when($status !== '' && $this->pendingQuoteStatuses($user)->contains($status), fn (Builder $query) => $query->where('status', $status))
             ->orderByDesc('lead_date');
     }
 
@@ -291,8 +308,8 @@ class ReportController extends Controller
     /**
      * Spend by Project rows matching the table's search (project number / name / client) and cash or card filter.
      *
-     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $projects
-     * @return Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, credit: float, total: float, count: int}>  $projects
+     * @return Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, credit: float, total: float, count: int}>
      */
     private function filterSpendProjects(Request $request, Collection $projects): Collection
     {
@@ -305,13 +322,14 @@ class ReportController extends Controller
             ))
             ->when($paidBy === 'cash', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['cash'] > 0))
             ->when($paidBy === 'card', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['card'] > 0))
+            ->when($paidBy === 'credit', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['credit'] > 0))
             ->values();
     }
 
     /**
      * Spend by Project table, 10 rows a page.
      *
-     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, total: float, count: int}>  $rows
+     * @param  Collection<int, array{project_number: string, name: string, client: ?string, cash: float, card: float, credit: float, total: float, count: int}>  $rows
      */
     private function paginateSpendProjects(Request $request, Collection $rows): LengthAwarePaginator
     {
@@ -508,7 +526,7 @@ class ReportController extends Controller
                 in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all'
             ),
             'estimation:cash', 'engineer:cashbook' => $this->reportService->pettyCashReport($user),
-            'engineer:work' => $this->reportService->engineerWorkReport(
+            'estimation:work', 'engineer:work' => $this->reportService->workFlowReport(
                 $user,
                 $this->pendingToQuoteQuery($request, $user)->get(),
                 $this->pendingTransfersQuery($request, $user)->get(),

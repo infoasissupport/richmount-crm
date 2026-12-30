@@ -36,8 +36,7 @@ class ExpenseApiController extends Controller
 
         $expenses = (clone $baseQuery)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
-            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
-            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
+            ->when(array_key_exists((string) $tab, Expense::PAYMENT_TYPES), fn ($q) => $q->where('type', $tab))
             ->when(in_array($tab, ['pending', 'approved', 'rejected']), fn ($q) => $q->where('status', $tab))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->search.'%';

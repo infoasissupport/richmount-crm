@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Quotation\AutosaveQuotationRequest;
+use App\Http\Requests\Quotation\DeleteQuotationRequest;
 use App\Http\Requests\Quotation\PreviewQuotationRequest;
 use App\Http\Requests\Quotation\SendQuotationRequest;
 use App\Http\Requests\Quotation\StoreQuotationRequest;
@@ -497,6 +498,20 @@ class QuotationController extends Controller
         }
 
         return redirect()->back()->with('toast_info', "{$quoteLabel} returned for revision.");
+    }
+
+    /**
+     * Delete a draft quotation.
+     */
+    public function destroy(DeleteQuotationRequest $request, Quotation $quotation): RedirectResponse|JsonResponse
+    {
+        $this->quotationService->deleteDraft($quotation, trim($request->validated('delete_reason')), $request->user());
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'message' => 'Draft quotation deleted.']);
+        }
+
+        return redirect()->back()->with('toast_success', 'Draft quotation deleted.');
     }
 
     /**

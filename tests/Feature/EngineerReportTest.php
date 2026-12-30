@@ -129,6 +129,7 @@ class EngineerReportTest extends TestCase
         ]);
         $this->expense($this->engineer, 'EXP-SPEND-CASH', 'approved', 'cash', $project, 200);
         $this->expense($this->engineer, 'EXP-SPEND-CARD', 'pending', 'card', $project, 300);
+        $this->expense($this->engineer, 'EXP-SPEND-CREDIT', 'approved', 'credit_bill', $project, 150);
         $this->expense($this->engineer, 'EXP-SPEND-REJECTED', 'rejected', 'cash', $project, 999);
         $this->expense($this->otherEngineer, 'EXP-SPEND-OTHER', 'approved', 'cash', $project, 444);
 
@@ -140,9 +141,10 @@ class EngineerReportTest extends TestCase
             ->assertDontSee('EXP-SPEND-OTHER');
 
         $projectRow = $response->viewData('spend')['projects']->firstWhere('project_number', 'PRJ-SPEND-001');
-        $this->assertSame(['cash' => 200.0, 'card' => 300.0, 'total' => 500.0, 'count' => 2], [
+        $this->assertSame(['cash' => 200.0, 'card' => 300.0, 'credit' => 150.0, 'total' => 650.0, 'count' => 3], [
             'cash' => $projectRow['cash'],
             'card' => $projectRow['card'],
+            'credit' => $projectRow['credit'],
             'total' => $projectRow['total'],
             'count' => $projectRow['count'],
         ]);

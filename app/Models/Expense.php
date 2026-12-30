@@ -15,6 +15,20 @@ class Expense extends Model
 {
     use HasFactory, SoftDeletes;
 
+    /** Bought from the vendor on credit: nothing is paid yet, so petty cash and cards are not charged. */
+    public const TYPE_CREDIT_BILL = 'credit_bill';
+
+    /**
+     * Payment methods, keyed by the type column.
+     *
+     * @var array<string, string>
+     */
+    public const PAYMENT_TYPES = [
+        'cash' => 'Cash',
+        'card' => 'Card',
+        self::TYPE_CREDIT_BILL => 'Credit Bill',
+    ];
+
     protected $fillable = [
         'expense_number',
         'vehicle_id',
@@ -30,6 +44,7 @@ class Expense extends Model
         'bill_number',
         'lpo_number',
         'payment_terms',
+        'payment_due_date',
         'job_reference',
         'date',
         'type',
@@ -54,6 +69,7 @@ class Expense extends Model
 
     protected $casts = [
         'date' => 'date',
+        'payment_due_date' => 'date',
         'approved_at' => 'datetime',
         'verified_at' => 'datetime',
         'subtotal' => 'decimal:2',
@@ -170,6 +186,33 @@ class Expense extends Model
         return ExpenseCategory::tryFrom($normalized)?->syncsAsZohoBill() ?? false;
     }
 
+    /**
+     * Credit bills are owed to the vendor whatever they were for, so they are Zoho Bills too.
+     */
+    public function syncsAsZohoBill(): bool
+    {
+        return $this->type === self::TYPE_CREDIT_BILL || $this->isZohoBillCategory();
+    }
+
+    public function paymentLabel(): string
+    {
+        return self::PAYMENT_TYPES[$this->type] ?? ucfirst((string) $this->type);
+    }
+
+    /**
+     * Pill colour and icon for the payment method.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function paymentStyle(): array
+    {
+        return match ($this->type) {
+            'card' => ['purple', 'credit-card'],
+            self::TYPE_CREDIT_BILL => ['amber', 'file-text'],
+            default => ['blue', 'wallet'],
+        };
+    }
+
     public function statusTone(): string
     {
         return match ($this->status) {
@@ -213,6 +256,7 @@ class Expense extends Model
             'bill_number' => $this->bill_number,
             'lpo_number' => $this->lpo_number,
             'payment_terms' => $this->payment_terms,
+            'payment_due_date' => $this->payment_due_date?->format('Y-m-d'),
             'job_reference' => $this->job_reference,
             'items' => $this->items->map(fn (ExpenseItem $item) => [
                 'description' => $item->description,
@@ -241,7 +285,12 @@ class Expense extends Model
             ['Wages Party', $this->wages_party],
             ['Project', $this->project ? $this->project->project_number.' · '.$this->project->name : null],
             ['Vehicle', $this->vehicle?->display_label],
-            ['Payment', $this->type === 'card' ? 'Company Card'.($this->companyCard ? ' · '.$this->companyCard->displayLabel() : '') : 'Cash (Petty Cash)'],
+            ['Payment', match ($this->type) {
+                'card' => 'Company Card'.($this->companyCard ? ' · '.$this->companyCard->displayLabel() : ''),
+                self::TYPE_CREDIT_BILL => 'Credit Bill',
+                default => 'Cash (Petty Cash)',
+            }],
+            ['Payment Due', $this->payment_due_date?->format('d M Y')],
             ['Approved By', $this->approvedBy ? $this->approvedBy->name.($this->approved_at ? ' · '.$this->approved_at->format('d M Y') : '') : null],
         ], fn ($row) => filled($row[1]));
 

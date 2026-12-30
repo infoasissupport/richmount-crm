@@ -10,8 +10,6 @@
                 <h3 id="expenseModalTitle">Add Expense</h3>
                 @if($projectContext)
                     <p id="expenseModalSubtitle">Project expenses need an officially opened project. Fuel and vehicle maintenance are booked to a vehicle.</p>
-                @else
-                    <p id="expenseModalSubtitle">Log petty cash or card expense with receipt verification</p>
                 @endif
             </div>
             <button class="icon-btn" type="button" onclick="closeExpenseModal()" aria-label="Close">
@@ -114,6 +112,10 @@
                                 <input id="expTypeCard" name="type" type="radio" value="card">
                                 <span><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-credit-card"/></svg>Company Card</span>
                             </label>
+                            <label>
+                                <input id="expTypeCreditBill" name="type" type="radio" value="credit_bill">
+                                <span><svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>Credit Bill</span>
+                            </label>
                         </div>
                     </div>
 
@@ -142,6 +144,13 @@
                                 <span class="hint" id="expNewCardMessage" aria-live="polite"></span>
                             </div>
                         @endif
+                    </div>
+
+                    {{-- Credit Bill: bought from the vendor now, paid later; petty cash and cards are not charged --}}
+                    <div class="field span-2" id="expCreditBillField" hidden>
+                        <label class="label" for="expPaymentDueDate">Payment Due Date</label>
+                        <input class="input" id="expPaymentDueDate" name="payment_due_date" type="date" disabled>
+                        <span class="hint">Not paid yet: petty cash is not deducted. Enter the vendor this bill is owed to below.</span>
                     </div>
 
                     <div class="field span-2">
@@ -183,7 +192,7 @@
                     @endcan
 
                     <div class="field">
-                        <label class="label" for="expVendor">Vendor</label>
+                        <label class="label" id="expVendorLabel" for="expVendor">Vendor</label>
                         <input class="input" id="expVendor" name="vendor_name" type="text" placeholder="e.g. Danube Building Materials, Emarat, ENOC">
                     </div>
 
@@ -308,7 +317,8 @@
         document.getElementById('expenseModalTitle').textContent = isResubmit
             ? 'Edit & Resubmit ' + expense.expense_number
             : (isEdit ? 'Edit Expense ' + expense.expense_number : 'Add Expense');
-        document.getElementById('expenseModalSubtitle').hidden = isEdit;
+        const subtitle = document.getElementById('expenseModalSubtitle'); // project page only
+        if (subtitle) subtitle.hidden = isEdit;
         document.getElementById('expSubmitLabel').textContent = isResubmit
             ? 'Resubmit for Approval'
             : (isEdit ? 'Save Changes' : 'Submit for Approval');
@@ -323,7 +333,7 @@
         const receiptNote = document.getElementById('expReceiptCurrent');
         receiptNote.hidden = !(isEdit && expense.receipt_url);
         receiptNote.innerHTML = isEdit && expense.receipt_url
-            ? 'Current receipt: <a href="' + expense.receipt_url + '" target="_blank">view</a>. Upload a file only to replace it.'
+            ? 'Current receipt: <a href="' + expense.receipt_url + '" target="_blank" rel="noopener" data-attachment-window>view</a>. Upload a file only to replace it.'
             : '';
         syncVendorPick(false);
     }
@@ -352,7 +362,6 @@
             }
             document.getElementById('expVendorId').value = locked ? value : '';
             document.getElementById('expCreateVendor').value = value === 'new' ? '1' : '';
-            nameInput.required = value === 'new';
             pick.dataset.locked = locked ? '1' : '';
             document.getElementById('expVendorPickHint').textContent = locked
                 ? 'Name, TRN and address come from the vendor list and cannot be changed here.'
@@ -365,6 +374,14 @@
             el.readOnly = locked;
             el.classList.toggle('is-locked', locked);
         });
+        syncVendorRequired();
+    }
+
+    // the vendor name is needed for a new vendor-list entry and for a credit bill (who it is owed to)
+    function syncVendorRequired() {
+        const required = document.getElementById('expVendorPick')?.value === 'new' || document.getElementById('expTypeCreditBill').checked;
+        document.getElementById('expVendor').required = required;
+        document.getElementById('expVendorLabel').classList.toggle('req', required);
     }
 
     function setSelectValue(select, value, label) {
@@ -393,8 +410,9 @@
 
         setSelectValue(document.getElementById('expProject'), expense.project_id, expense.project_label);
 
-        document.getElementById(expense.type === 'card' ? 'expTypeCard' : 'expTypeCash').checked = true;
-        syncCompanyCardField();
+        document.getElementById({ card: 'expTypeCard', credit_bill: 'expTypeCreditBill' }[expense.type] || 'expTypeCash').checked = true;
+        syncPaymentFields();
+        document.getElementById('expPaymentDueDate').value = expense.payment_due_date || '';
         setSelectValue(document.getElementById('expCompanyCard'), expense.company_card_id, expense.company_card_label);
 
         document.getElementById('expVendor').value = expense.vendor_name || '';
@@ -436,7 +454,7 @@
             document.getElementById('expenseForm').reset();
             setExpenseFormMode(null);
             syncFuelVehicleField();
-            syncCompanyCardField();
+            syncPaymentFields();
             clearExpenseItems();
         }
 
@@ -520,6 +538,18 @@
         radio.addEventListener('change', syncFuelVehicleField);
     });
 
+    // fields that belong to one payment method only: the company card, or a credit bill's due date and vendor
+    function syncPaymentFields() {
+        syncCompanyCardField();
+
+        const isCreditBill = document.getElementById('expTypeCreditBill').checked;
+        const dueDateInput = document.getElementById('expPaymentDueDate');
+        document.getElementById('expCreditBillField').hidden = !isCreditBill;
+        dueDateInput.disabled = !isCreditBill;
+        if (!isCreditBill) dueDateInput.value = '';
+        syncVendorRequired();
+    }
+
     function syncCompanyCardField() {
         const isCard = document.querySelector('#expenseModal input[name="type"]:checked')?.value === 'card';
         if (!companyCardField || !companyCardSelect) return;
@@ -559,12 +589,12 @@
     }
 
     document.querySelectorAll('#expenseModal input[name="type"]').forEach(function (radio) {
-        radio.addEventListener('change', syncCompanyCardField);
+        radio.addEventListener('change', syncPaymentFields);
     });
 
     expenseCategorySelect.addEventListener('change', syncFuelVehicleField);
     syncFuelVehicleField();
-    syncCompanyCardField();
+    syncPaymentFields();
 
     async function addVehicleFromExpense() {
         const registrationNumber = newVehicleInput.value.trim();
@@ -1084,16 +1114,18 @@
         }
 
         // 2. Payment Method (Cash / Company Card) & Saved Card matching
-        if (data.type === 'card' || data.type === 'cash') {
+        // a receipt can't tell a credit bill from cash, so a chosen Credit Bill is kept
+        const isCreditBill = document.getElementById('expTypeCreditBill').checked;
+        if (!isCreditBill && (data.type === 'card' || data.type === 'cash')) {
             const radio = document.querySelector('#expenseModal input[name="type"][value="' + data.type + '"]');
             if (radio) {
                 radio.checked = true;
-                syncCompanyCardField();
+                syncPaymentFields();
                 filledLabels.push('payment method (' + (data.type === 'card' ? 'Company Card' : 'Cash') + ')');
             }
         }
 
-        if (data.type === 'card' && companyCardSelect) {
+        if (!isCreditBill && data.type === 'card' && companyCardSelect) {
             if (data.company_card_id) {
                 companyCardSelect.value = String(data.company_card_id);
                 if (newCardField) newCardField.hidden = true;

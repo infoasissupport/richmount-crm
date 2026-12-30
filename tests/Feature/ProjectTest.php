@@ -15,6 +15,7 @@ use App\Models\WorkCompletionCertificate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class ProjectTest extends TestCase
@@ -334,7 +335,7 @@ class ProjectTest extends TestCase
         $response->assertViewHas('projectInvoices', fn ($rows) => $rows->total() === 11 && $rows->currentPage() === 2 && $rows->count() === 1);
     }
 
-    public function test_project_expense_receipt_opens_in_a_new_tab(): void
+    public function test_project_expense_receipt_opens_in_its_own_window(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
         $project = Project::firstOrFail();
@@ -357,7 +358,8 @@ class ProjectTest extends TestCase
 
         $this->actingAs($superAdmin)->get(route('projects.show', $project))
             ->assertOk()
-            ->assertSee('href="'.asset('storage/receipts/bill.pdf').'" target="_blank"', false)
+            ->assertSee('href="'.asset('storage/receipts/bill.pdf').'" target="_blank" rel="noopener" data-attachment-window', false)
+            ->assertSee('js/attachment-window.js', false)
             ->assertDontSee('data-preview-title="Receipt', false);
     }
 
@@ -532,7 +534,7 @@ class ProjectTest extends TestCase
         $this->assertDatabaseHas('vehicles', ['registration_number' => 'DXB M 22222', 'ownership' => 'company']);
 
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
-        \Laravel\Sanctum\Sanctum::actingAs($engineer);
+        Sanctum::actingAs($engineer);
         $this->postJson('/api/v1/vehicles', ['registration_number' => 'DXB M 33333'])
             ->assertForbidden();
     }

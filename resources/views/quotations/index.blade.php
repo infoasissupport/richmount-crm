@@ -87,7 +87,10 @@
                         <th>Client</th>
                         <th>Project</th>
                         <th>Engineer</th>
+                        {{-- project engineers don't get pricing in the list --}}
+                        @unless(auth()->user()->isEngineer())
                         <th class="num">Total (AED)</th>
+                        @endunless
                         <th>Status</th>
                         <th>
                             Date
@@ -124,11 +127,15 @@
                                 'pdf' => route('quotations.pdf', $q),
                                 'output' => $q->output_type ?: 'tax',
                             ];
+                            // clicking the row opens the edit popup; for project engineers only while they can edit the quotation (not once awarded)
+                            $rowOpensEdit = ! auth()->user()->isEngineer() || auth()->user()->can('update', $q);
                         @endphp
-                        <tr class="quote-row clickable"
+                        <tr class="quote-row {{ $rowOpensEdit ? 'clickable' : '' }}"
+                            @if($rowOpensEdit)
                             data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}"
                             data-quote-number="{{ $quoteDisplay }}"
-                            data-quote-href="{{ route('quotations.builder', ['id' => $q->id]) }}">
+                            data-quote-href="{{ route('quotations.builder', ['id' => $q->id]) }}"
+                            @endif>
                             <td class="dt-no" data-label="Sl No">{{ $quotations->firstItem() + $loop->index }}</td>
                             <td data-label="Quote No">
                                 @if($q->quote_number)
@@ -165,7 +172,9 @@
                                     <span style="color: var(--muted); font-size: 11px;">Unassigned</span>
                                 @endif
                             </td>
+                            @unless(auth()->user()->isEngineer())
                             <td class="num" data-label="Total (AED)"><b>{{ number_format($q->grand_total, 2) }}</b></td>
+                            @endunless
                             <td data-label="Status">
                                 <span class="pill pill-{{ $qTone }}" title="{{ $q->rejection_reason }}"><i></i>{{ $qLabel }}</span>
                             </td>
@@ -181,7 +190,8 @@
                                        aria-label="View {{ $quoteDisplay }}" data-quote-preview='@json($quotePreview)'>
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
                                     </a>
-                                    @if(auth()->user()->can('update', $q) || auth()->user()->can('reopen', $q))
+                                    {{-- project engineers edit from "Open in builder" or by clicking the row --}}
+                                    @if(! auth()->user()->isEngineer() && (auth()->user()->can('update', $q) || auth()->user()->can('reopen', $q)))
                                     <a class="act edit" href="{{ route('quotations.builder', ['id' => $q->id]) }}" title="Edit Quotation" aria-label="Edit {{ $quoteDisplay }}"
                                        data-edit-quote="{{ route('quotations.builder', ['id' => $q->id, 'embed' => 1]) }}" data-quote-number="{{ $quoteDisplay }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
@@ -196,6 +206,12 @@
                                     <a class="act download" href="{{ route('quotations.pdf', $q) }}" title="Download PDF" aria-label="Download PDF of {{ $quoteDisplay }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
                                     </a>
+                                    @can('delete', $q)
+                                    @php $deleteQuote = ['url' => route('quotations.destroy', $q), 'client' => $client]; @endphp
+                                    <button type="button" class="act delete" title="Delete Draft" aria-label="Delete draft quotation for {{ $client }}" data-delete-quote='@json($deleteQuote)'>
+                                        <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                                    </button>
+                                    @endcan
                                     @else
                                     <button type="button" class="act more" data-row-menu title="More" aria-label="More actions for {{ $quoteDisplay }}" aria-haspopup="menu" aria-expanded="false">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more-vertical"/></svg>
@@ -263,7 +279,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="empty">No quotations found for these filters.</td>
+                            <td colspan="{{ auth()->user()->isEngineer() ? 8 : 9 }}" class="empty">No quotations found for these filters.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -278,6 +294,10 @@
 @include('leads.partials.row-tools')
 
 @include('quotations.partials.create-modal')
+
+@if(auth()->user()->isEngineer())
+    @include('quotations.partials.delete-modal')
+@endif
 
 {{-- Edit Quotation popup: the full builder (?embed=1) in a frame; the list refreshes on close if anything was saved --}}
 <div class="modal-wrap" id="quoteEditModal" style="display: none;" onclick="if (event.target === this) closeQuoteEdit()">

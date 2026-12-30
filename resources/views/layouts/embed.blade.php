@@ -31,6 +31,7 @@
 
     <script src="{{ asset('js/icons.js') }}?v={{ @filemtime(public_path('js/icons.js')) }}"></script>
     <script src="{{ asset('js/file-drop.js') }}?v={{ @filemtime(public_path('js/file-drop.js')) }}"></script>
+    <script src="{{ asset('js/attachment-window.js') }}?v={{ @filemtime(public_path('js/attachment-window.js')) }}"></script>
     <script>
         window.csrfToken = '{{ csrf_token() }}';
     </script>

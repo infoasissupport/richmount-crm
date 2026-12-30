@@ -2,7 +2,7 @@
      Both files open in a new tab. --}}
 <div class="bill-files">
     @if($exp->receipt_file)
-        <a href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="View receipt uploaded by {{ $exp->user?->name ?? 'submitter' }}">
+        <a href="{{ asset('storage/' . $exp->receipt_file) }}" target="_blank" rel="noopener" data-attachment-window class="btn btn-ghost btn-sm" title="View receipt uploaded by {{ $exp->user?->name ?? 'submitter' }}">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
             Receipt
         </a>
@@ -14,7 +14,7 @@
     @endif
 
     @if($exp->physical_bill_file)
-        <a href="{{ asset('storage/' . $exp->physical_bill_file) }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="View attached physical bill" style="color: var(--green); border-color: var(--green);">
+        <a href="{{ asset('storage/' . $exp->physical_bill_file) }}" target="_blank" rel="noopener" data-attachment-window class="btn btn-ghost btn-sm" title="View attached physical bill" style="color: var(--green); border-color: var(--green);">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
             View Bill
         </a>

@@ -11,7 +11,7 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head rep-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>{{ $project->project_number }}</h1>
@@ -20,11 +20,11 @@
     <div class="page-actions">
         <a class="btn btn-ghost" href="{{ route('reports.index') }}">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-left"/></svg>
-            Back to Reports
+            <span>Back<span class="lbl-wide"> to Reports</span></span>
         </a>
         <button class="btn btn-primary" type="button" onclick="window.print()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-printer"/></svg>
-            Print Report
+            <span>Print<span class="lbl-wide"> Report</span></span>
         </button>
     </div>
 </section>
@@ -195,14 +195,14 @@
                             <td data-label="Amount (AED)" class="num"><b>{{ number_format($row['amount'], 2) }}</b></td>
                             <td data-label="Tax (AED)" class="num">{{ number_format($row['tax'], 2) }}</td>
                             <td data-label="Payment Method">
-                                <span class="pill pill-{{ $row['payment_method'] === 'Card' ? 'purple' : 'blue' }} src-pill">
-                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $row['payment_method'] === 'Card' ? 'credit-card' : 'wallet' }}"/></svg>
+                                <span class="pill pill-{{ $row['payment_style'][0] }} src-pill">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $row['payment_style'][1] }}"/></svg>
                                     {{ $row['payment_method'] }}
                                 </span>
                             </td>
                             <td data-label="Receipt">
                                 @if($row['receipt'])
-                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
+                                    <a href="{{ $row['receipt'] }}" target="_blank" rel="noopener" data-attachment-window class="act attach" title="View receipt" aria-label="View receipt for {{ $row['expense_number'] }}">
                                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-paperclip"/></svg>
                                     </a>
                                 @else

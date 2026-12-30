@@ -52,4 +52,31 @@ class CompanyCardController extends Controller
 
         return back()->with('success', 'Company card added.');
     }
+
+    public function destroy(Request $request, CompanyCard $companyCard): JsonResponse|RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isSuperAdmin(), 403);
+
+        $oldValues = $companyCard->toArray();
+        $label = $companyCard->displayLabel();
+        $companyCard->delete();
+
+        AuditService::log(
+            'deleted',
+            $companyCard,
+            'Deleted company card '.$label.'.',
+            $oldValues,
+            null
+        );
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Company card {$label} deleted.",
+            ]);
+        }
+
+        return back()->with('toast_success', "Company card {$label} deleted.");
+    }
 }

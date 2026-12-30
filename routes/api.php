@@ -87,7 +87,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/expenses/ledger', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'ledger']);
         Route::post('/expenses/scan-receipt', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'scanReceipt']);
         Route::post('/vehicles', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'storeVehicle']);
+        Route::delete('/vehicles/{vehicle}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'destroyVehicle']);
         Route::post('/company-cards', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'storeCompanyCard']);
+        Route::delete('/company-cards/{companyCard}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'destroyCompanyCard']);
         Route::get('/expenses', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'index']);
         Route::post('/expenses', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'store']);
         Route::get('/expenses/{expense}', [\App\Http\Controllers\Api\V1\ExpenseApiController::class, 'show']);

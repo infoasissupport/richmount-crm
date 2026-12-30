@@ -17,11 +17,22 @@ class Vendor extends Model
     use HasFactory;
 
     protected $fillable = [
+        'zoho_contact_id',
         'name',
         'trn',
         'address',
         'created_by_id',
     ];
+
+    /**
+     * Format vendor name with optional TRN: "Al Futtaim L.L C (TRN: xxxxx)".
+     */
+    public function displayLabel(): string
+    {
+        $trn = trim((string) $this->trn);
+
+        return $trn !== '' ? "{$this->name} (TRN: {$trn})" : $this->name;
+    }
 
     public function createdBy(): BelongsTo
     {

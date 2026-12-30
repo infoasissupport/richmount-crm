@@ -100,6 +100,12 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
   late List<Map<String, dynamic>> _projects;
   late List<Map<String, dynamic>> _vehicles;
   late List<Map<String, dynamic>> _cards;
+  late List<Map<String, dynamic>> _vendors;
+  int? _vendorId;
+  bool _createVendor = false;
+
+  bool get _canUseVendorList => widget.auth.can('expenses.approve');
+  bool get _vendorLocked => _canUseVendorList && _vendorId != null && !_createVendor;
 
   final _vendorCtrl = TextEditingController();
   final _trnCtrl = TextEditingController();
@@ -137,6 +143,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    _vendors = (widget.meta['vendors'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
 
     if (_isEdit) {
       final e = widget.existingExpense!;
@@ -147,6 +157,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
       _wagesPartyCtrl.text = (e['wages_party'] ?? '').toString();
       _type = (e['type'] ?? 'cash').toString();
       _cardId = e['company_card_id'] != null ? asInt(e['company_card_id']) : null;
+      _vendorId = e['vendor_id'] != null ? asInt(e['vendor_id']) : null;
       _vatRate = asDouble(e['vat_rate'], 0.05) == 0 ? 0.0 : 0.05;
       _vendorCtrl.text = (e['vendor_name'] ?? '').toString();
       _trnCtrl.text = (e['vendor_trn'] ?? '').toString();
@@ -507,6 +518,82 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
     }
   }
 
+  Future<void> _deleteSelectedVehicle() async {
+    final vehicleId = _vehicleId;
+    if (!widget.auth.isSuperAdmin || vehicleId == null) return;
+    final vehicle = _vehicles.cast<Map<String, dynamic>?>().firstWhere(
+          (v) => asInt(v?['id']) == vehicleId,
+          orElse: () => null,
+        );
+    final label = (vehicle?['display_label'] ?? vehicle?['registration_number'] ?? 'this vehicle').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete vehicle?'),
+        content: Text('Delete vehicle "$label"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RmColors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final res = await ApiClient.instance.deleteJson('/vehicles/$vehicleId');
+      if (mounted) {
+        setState(() {
+          _vehicles.removeWhere((v) => asInt(v['id']) == vehicleId);
+          _vehicleId = null;
+        });
+        showAppSnack(context, res['message']?.toString() ?? 'Vehicle deleted.');
+      }
+    } catch (e) {
+      if (mounted) showAppSnack(context, e.toString(), isError: true);
+    }
+  }
+
+  Future<void> _deleteSelectedCard() async {
+    final cardId = _cardId;
+    if (!widget.auth.isSuperAdmin || cardId == null) return;
+    final card = _cards.cast<Map<String, dynamic>?>().firstWhere(
+          (c) => asInt(c?['id']) == cardId,
+          orElse: () => null,
+        );
+    final label = (card?['label'] ?? card?['card_name'] ?? 'this card').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete company card?'),
+        content: Text('Delete company card "$label"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: RmColors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final res = await ApiClient.instance.deleteJson('/company-cards/$cardId');
+      if (mounted) {
+        setState(() {
+          _cards.removeWhere((c) => asInt(c['id']) == cardId);
+          _cardId = null;
+        });
+        showAppSnack(context, res['message']?.toString() ?? 'Company card deleted.');
+      }
+    } catch (e) {
+      if (mounted) showAppSnack(context, e.toString(), isError: true);
+    }
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     if (_category == 'fuel' && _vehicleId == null) {
@@ -533,6 +620,10 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
       showAppSnack(context, 'Attach the receipt or bill for this expense.', isError: true);
       return;
     }
+    if (_canUseVendorList && _createVendor && _vendorCtrl.text.trim().isEmpty) {
+      showAppSnack(context, "Enter the new vendor's name.", isError: true);
+      return;
+    }
     if (_type == 'credit_bill' && _vendorCtrl.text.trim().isEmpty) {
       showAppSnack(context, 'Enter the vendor this credit bill is owed to.', isError: true);
       return;
@@ -547,6 +638,8 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
         if (_category == 'wages') 'wages_party': _wagesPartyCtrl.text.trim(),
         'type': _type,
         if (_type == 'card' && _cardId != null) 'company_card_id': _cardId.toString(),
+        if (_canUseVendorList && _createVendor) 'create_vendor': '1',
+        if (_canUseVendorList && !_createVendor && _vendorId != null) 'vendor_id': _vendorId.toString(),
         'vendor_name': _vendorCtrl.text.trim(),
         'vendor_trn': _trnCtrl.text.trim(),
         'vendor_address': _addressCtrl.text.trim(),
@@ -850,6 +943,12 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             onPressed: _addQuickVehicle,
                           ),
                         ],
+                        if (widget.auth.isSuperAdmin && _vehicleId != null)
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, color: RmColors.red),
+                            tooltip: 'Delete Vehicle',
+                            onPressed: _deleteSelectedVehicle,
+                          ),
                       ],
                     ),
                   ],
@@ -880,7 +979,64 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             onPressed: _addQuickCard,
                           ),
                         ],
+                        if (widget.auth.isSuperAdmin && _cardId != null)
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, color: RmColors.red),
+                            tooltip: 'Delete Card',
+                            onPressed: _deleteSelectedCard,
+                          ),
                       ],
+                    ),
+                  ],
+                  if (_canUseVendorList) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _createVendor
+                          ? 'new'
+                          : (_vendorId != null && _vendors.any((v) => asInt(v['id']) == _vendorId)
+                              ? 'v_$_vendorId'
+                              : ''),
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Vendor List'),
+                      items: [
+                        const DropdownMenuItem<String>(value: '', child: Text('Not linked (keep vendor as entered)')),
+                        ..._vendors.map((v) => DropdownMenuItem<String>(
+                              value: 'v_${asInt(v['id'])}',
+                              child: Text((v['label'] ?? v['name'] ?? '').toString(), overflow: TextOverflow.ellipsis),
+                            )),
+                        const DropdownMenuItem<String>(value: 'new', child: Text('+ Create new vendor')),
+                      ],
+                      onChanged: (val) {
+                        setState(() {
+                          if (val == 'new') {
+                            if (_vendorLocked) {
+                              _vendorCtrl.clear();
+                              _trnCtrl.clear();
+                              _addressCtrl.clear();
+                            }
+                            _vendorId = null;
+                            _createVendor = true;
+                          } else if (val != null && val.startsWith('v_')) {
+                            final pickedId = int.tryParse(val.substring(2));
+                            final found = _vendors.where((v) => asInt(v['id']) == pickedId).firstOrNull;
+                            _vendorId = pickedId;
+                            _createVendor = false;
+                            if (found != null) {
+                              _vendorCtrl.text = (found['name'] ?? '').toString();
+                              _trnCtrl.text = (found['trn'] ?? '').toString();
+                              _addressCtrl.text = (found['address'] ?? '').toString();
+                            }
+                          } else {
+                            if (_vendorLocked) {
+                              _vendorCtrl.clear();
+                              _trnCtrl.clear();
+                              _addressCtrl.clear();
+                            }
+                            _vendorId = null;
+                            _createVendor = false;
+                          }
+                        });
+                      },
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -889,6 +1045,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                       Expanded(
                         child: TextFormField(
                           controller: _vendorCtrl,
+                          readOnly: _vendorLocked,
                           decoration: const InputDecoration(labelText: 'Vendor'),
                         ),
                       ),
@@ -896,6 +1053,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                       Expanded(
                         child: TextFormField(
                           controller: _trnCtrl,
+                          readOnly: _vendorLocked,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(labelText: 'Vendor TRN'),
                         ),
@@ -905,6 +1063,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _addressCtrl,
+                    readOnly: _vendorLocked,
                     maxLines: 2,
                     decoration: const InputDecoration(labelText: 'Vendor Address'),
                   ),

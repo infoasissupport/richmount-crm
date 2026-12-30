@@ -367,9 +367,7 @@ class ProjectController extends Controller
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
         $vendors = $this->expenseService->vendorOptionsFor($request->user());
         // vendor list for the Create Vendor PO popup
-        $poVendors = $request->user()->can('projects.edit')
-            ? Vendor::orderBy('name')->get(['id', 'name', 'trn'])
-            : collect();
+        $poVendors = $this->expenseService->poVendorOptionsFor($request->user());
 
         return view('projects.show', compact(
             'project',

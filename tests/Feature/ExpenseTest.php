@@ -1561,4 +1561,139 @@ TXT;
         ])->assertCreated()
             ->assertJsonPath('expense.status', 'approved');
     }
+
+    public function test_only_super_admin_can_delete_vehicles_and_company_cards(): void
+    {
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        $vehicleWebJson = Vehicle::create([
+            'name' => 'DXB-AA-1111',
+            'registration_number' => 'DXB-AA-1111',
+            'ownership' => 'company',
+            'is_active' => true,
+        ]);
+
+        $vehicleWebRedirect = Vehicle::create([
+            'name' => 'DXB-BB-2222',
+            'registration_number' => 'DXB-BB-2222',
+            'ownership' => 'non_company',
+            'is_active' => true,
+        ]);
+
+        $vehicleApi = Vehicle::create([
+            'name' => 'DXB-CC-3333',
+            'registration_number' => 'DXB-CC-3333',
+            'ownership' => 'company',
+            'is_active' => true,
+        ]);
+
+        $cardWeb = CompanyCard::create([
+            'card_name' => 'Emirates NBD Corporate',
+            'last_four' => '4242',
+            'is_active' => true,
+        ]);
+
+        $cardApi = CompanyCard::create([
+            'card_name' => 'ADCB Fuel Card',
+            'last_four' => '8899',
+            'is_active' => true,
+        ]);
+
+        $branch = Branch::firstOrFail();
+
+        $linkedVehicleExpense = Expense::create([
+            'branch_id' => $branch->id,
+            'expense_number' => 'RMC-EXP-9901-27',
+            'user_id' => $accountant->id,
+            'category' => 'fuel',
+            'type' => 'cash',
+            'vehicle_id' => $vehicleWebJson->id,
+            'vendor_name' => 'ENOC',
+            'date' => now()->toDateString(),
+            'amount' => 100,
+            'vat_amount' => 0,
+            'grand_total' => 100,
+            'status' => 'approved',
+        ]);
+
+        $linkedCardExpense = Expense::create([
+            'branch_id' => $branch->id,
+            'expense_number' => 'RMC-EXP-9902-27',
+            'user_id' => $accountant->id,
+            'category' => 'purchase',
+            'type' => 'company_card',
+            'company_card_id' => $cardApi->id,
+            'vendor_name' => 'Danube',
+            'date' => now()->toDateString(),
+            'amount' => 200,
+            'vat_amount' => 0,
+            'grand_total' => 200,
+            'status' => 'approved',
+        ]);
+
+        // Only Super Admin sees delete controls on /expenses and /vehicles
+        $this->actingAs($superAdmin)->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="deleteExpenseVehicleButton"', false)
+            ->assertSee('id="deleteExpenseCardButton"', false);
+
+        $this->actingAs($superAdmin)->get('/vehicles')
+            ->assertOk()
+            ->assertSee('DXB-AA-1111')
+            ->assertSee('Emirates NBD Corporate')
+            ->assertSee(route('vehicles.destroy', $vehicleWebJson), false)
+            ->assertSee(route('company-cards.destroy', $cardWeb), false);
+
+        foreach ([$accountant, $engineer] as $nonAdmin) {
+            $this->actingAs($nonAdmin)->get('/expenses')
+                ->assertOk()
+                ->assertDontSee('id="deleteExpenseVehicleButton"', false)
+                ->assertDontSee('id="deleteExpenseCardButton"', false);
+
+            $this->actingAs($nonAdmin)->delete("/vehicles/{$vehicleWebJson->id}")->assertForbidden();
+            $this->actingAs($nonAdmin)->delete("/company-cards/{$cardWeb->id}")->assertForbidden();
+            $this->actingAs($nonAdmin, 'sanctum')->deleteJson("/api/v1/vehicles/{$vehicleApi->id}")->assertForbidden();
+            $this->actingAs($nonAdmin, 'sanctum')->deleteJson("/api/v1/company-cards/{$cardApi->id}")->assertForbidden();
+        }
+
+        $this->assertDatabaseHas('vehicles', ['id' => $vehicleWebJson->id]);
+        $this->assertDatabaseHas('company_cards', ['id' => $cardWeb->id]);
+
+        // Super Admin deletes via Web (AJAX JSON & form redirect) and Mobile API
+        $this->actingAs($superAdmin)
+            ->deleteJson("/vehicles/{$vehicleWebJson->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($superAdmin)
+            ->delete("/vehicles/{$vehicleWebRedirect->id}")
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin)
+            ->deleteJson("/company-cards/{$cardWeb->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->deleteJson("/api/v1/vehicles/{$vehicleApi->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->deleteJson("/api/v1/company-cards/{$cardApi->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseMissing('vehicles', ['id' => $vehicleWebJson->id]);
+        $this->assertDatabaseMissing('vehicles', ['id' => $vehicleWebRedirect->id]);
+        $this->assertDatabaseMissing('vehicles', ['id' => $vehicleApi->id]);
+        $this->assertDatabaseMissing('company_cards', ['id' => $cardWeb->id]);
+        $this->assertDatabaseMissing('company_cards', ['id' => $cardApi->id]);
+
+        // Linked expenses remain intact with nullified references
+        $this->assertNull($linkedVehicleExpense->fresh()->vehicle_id);
+        $this->assertNull($linkedCardExpense->fresh()->company_card_id);
+    }
 }

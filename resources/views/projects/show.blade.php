@@ -1214,7 +1214,7 @@
                         <select class="select" id="vVendorPick" name="vendor_id" required onchange="syncPoVendorPick()">
                             <option value="">Select vendor</option>
                             @foreach($poVendors as $poVendor)
-                                <option value="{{ $poVendor->id }}" data-trn="{{ $poVendor->trn }}" @selected((string) old('vendor_id') === (string) $poVendor->id)>{{ $poVendor->name }}</option>
+                                <option value="{{ $poVendor->id }}" data-trn="{{ $poVendor->trn }}" @selected((string) old('vendor_id') === (string) $poVendor->id)>{{ $poVendor->displayLabel() }}</option>
                             @endforeach
                             <option value="new" @selected(old('create_vendor'))>+ Add new vendor</option>
                         </select>

@@ -3,10 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Expense;
+use App\Models\Project;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\ZohoConnection;
 use App\Services\ExpenseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class VendorTest extends TestCase
@@ -156,5 +160,130 @@ class VendorTest extends TestCase
             ->assertOk()
             ->assertDontSee('id="expVendorPick"', false)
             ->assertDontSee('Listed Vendor LLC');
+    }
+
+    public function test_vendor_list_displays_name_with_trn_in_brackets_on_web_and_mobile_api(): void
+    {
+        $withTrn = Vendor::factory()->create([
+            'name' => 'Al Futtaim L.L C',
+            'trn' => '100200300400500',
+            'address' => 'Festival City, Dubai',
+        ]);
+        $withoutTrn = Vendor::factory()->create([
+            'name' => 'No TRN Supplier',
+            'trn' => null,
+        ]);
+
+        $this->assertSame('Al Futtaim L.L C (TRN: 100200300400500)', $withTrn->displayLabel());
+        $this->assertSame('No TRN Supplier', $withoutTrn->displayLabel());
+
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('Al Futtaim L.L C (TRN: 100200300400500)')
+            ->assertSee('No TRN Supplier');
+
+        $project = Project::where('status', 'inprogress')->firstOrFail();
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $this->actingAs($superAdmin)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('Al Futtaim L.L C (TRN: 100200300400500)');
+
+        $this->actingAs($this->accountant, 'sanctum')->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $withTrn->id,
+                'name' => 'Al Futtaim L.L C',
+                'trn' => '100200300400500',
+                'label' => 'Al Futtaim L.L C (TRN: 100200300400500)',
+            ]);
+
+        $this->actingAs($this->engineer, 'sanctum')->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->assertJsonPath('vendors', []);
+    }
+
+    public function test_vendor_list_automatically_pulls_zoho_vendors_and_supports_manual_sync(): void
+    {
+        config(['zoho.mock_driver' => false]);
+        Cache::flush();
+
+        ZohoConnection::create([
+            'client_id' => 'client_123',
+            'client_secret' => 'secret_123',
+            'access_token' => 'live_token',
+            'refresh_token' => 'refresh_token',
+            'organization_id' => 'org_999',
+            'organization_name' => 'Rich Mount UAE',
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'token_expires_at' => now()->addHour(),
+        ]);
+
+        Http::fake([
+            'https://www.zohoapis.com/books/v3/contacts/zc_102*' => Http::response([
+                'code' => 0,
+                'contact' => [
+                    'contact_id' => 'zc_102',
+                    'contact_name' => 'Danube Hardware LLC',
+                    'tax_reg_no' => '100999888777666',
+                    'billing_address' => ['address' => 'Al Quoz Industrial 2', 'city' => 'Dubai'],
+                ],
+            ]),
+            'https://www.zohoapis.com/books/v3/contacts*' => Http::response([
+                'code' => 0,
+                'contacts' => [
+                    [
+                        'contact_id' => 'zc_101',
+                        'contact_name' => 'Al Futtaim L.L C',
+                        'company_name' => 'Al Futtaim L.L C',
+                        'status' => 'active',
+                        'tax_reg_no' => '100555666777888',
+                        'billing_address' => [
+                            'address' => 'Festival Tower',
+                            'city' => 'Dubai',
+                            'country' => 'UAE',
+                        ],
+                    ],
+                    [
+                        'contact_id' => 'zc_102',
+                        'contact_name' => 'Danube Hardware LLC',
+                        'status' => 'active',
+                        // No tax_reg_no key on list item -> triggers contact detail lookup
+                    ],
+                ],
+                'page_context' => ['has_more_page' => false],
+            ]),
+        ]);
+
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="syncZohoVendorsBtn"', false)
+            ->assertSee('Al Futtaim L.L C (TRN: 100555666777888)')
+            ->assertSee('Danube Hardware LLC (TRN: 100999888777666)');
+
+        $this->assertDatabaseHas('vendors', [
+            'zoho_contact_id' => 'zc_101',
+            'name' => 'Al Futtaim L.L C',
+            'trn' => '100555666777888',
+            'address' => 'Festival Tower, Dubai, UAE',
+        ]);
+
+        $this->assertDatabaseHas('vendors', [
+            'zoho_contact_id' => 'zc_102',
+            'name' => 'Danube Hardware LLC',
+            'trn' => '100999888777666',
+            'address' => 'Al Quoz Industrial 2, Dubai',
+        ]);
+
+        // Manual sync endpoint works for Accountant and denies Engineer
+        $this->actingAs($this->engineer)->postJson('/zoho/vendors/sync')->assertForbidden();
+
+        $this->actingAs($this->accountant)->postJson('/zoho/vendors/sync')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonFragment([
+                'name' => 'Al Futtaim L.L C',
+                'label' => 'Al Futtaim L.L C (TRN: 100555666777888)',
+            ]);
     }
 }

@@ -12,6 +12,7 @@ use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\Vendor;
 use App\Services\AuditService;
 use App\Services\ExpenseService;
 use App\Services\ReceiptScannerService;
@@ -108,12 +109,24 @@ class ExpenseApiController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 
+        $vendors = $this->expenseService->vendorOptionsFor($user, $request->boolean('sync_vendors'))
+            ->map(fn (Vendor $v) => [
+                'id' => $v->id,
+                'name' => $v->name,
+                'trn' => $v->trn,
+                'address' => $v->address,
+                'zoho_contact_id' => $v->zoho_contact_id,
+                'label' => $v->displayLabel(),
+            ])
+            ->values();
+
         return response()->json([
             'success' => true,
             'projects' => $projects,
             'vehicles' => $vehicles,
             'company_cards' => $cards,
             'transfer_recipients' => $recipients,
+            'vendors' => $vendors,
         ]);
     }
 
@@ -279,6 +292,40 @@ class ExpenseApiController extends Controller
                 'label' => $card->displayLabel(),
             ],
         ], 201);
+    }
+
+    public function destroyVehicle(Request $request, Vehicle $vehicle): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isSuperAdmin(), 403);
+
+        $oldValues = $vehicle->toArray();
+        $label = $vehicle->display_label;
+        $vehicle->delete();
+
+        AuditService::log('deleted', $vehicle, "Deleted vehicle {$label}", $oldValues, null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Vehicle {$label} deleted.",
+        ]);
+    }
+
+    public function destroyCompanyCard(Request $request, CompanyCard $companyCard): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isSuperAdmin(), 403);
+
+        $oldValues = $companyCard->toArray();
+        $label = $companyCard->displayLabel();
+        $companyCard->delete();
+
+        AuditService::log('deleted', $companyCard, 'Deleted company card '.$label.'.', $oldValues, null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Company card {$label} deleted.",
+        ]);
     }
 
     protected function decodeOcrData(mixed $raw): ?array

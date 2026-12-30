@@ -9,8 +9,10 @@ use App\Models\Lead;
 use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Services\ReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -167,5 +169,88 @@ class DateSortTest extends TestCase
         $this->get('/expenses?expense_sort=asc')->assertSee('<input type="hidden" name="expense_sort" value="asc">', false);
         $this->get('/reports?type=cashbook&cash_sort=asc')->assertSee(e(route('reports.pdf', ['cash_sort' => 'asc', 'type' => 'cashbook'])), false);
         $this->get('/reports?type=cashbook&cash_sort[]=asc')->assertOk();
+    }
+
+    public function test_every_report_heading_sorts_its_table_both_ways(): void
+    {
+        $project = Project::firstOrFail();
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $this->expense('EXP-SORT-1', '2026-01-01', 'approved', $project);
+        $this->expense('EXP-SORT-2', '2026-01-02');
+        $pages = [
+            [$this->engineer, '/reports?type=work', '&'],
+            [$this->engineer, '/reports?type=spend', '&'],
+            [$this->engineer, '/reports?type=cashbook', '&'],
+            [$estimator, '/reports?type=work', '&'],
+            [$estimator, '/reports?type=cash', '&'],
+            [$this->admin, '/reports?type=cash', '&'],
+            [$this->admin, route('reports.project', $project), '?'],
+        ];
+
+        foreach ($pages as [$user, $url, $join]) {
+            $html = $this->actingAs($user)->get($url)->assertOk()->getContent();
+            preg_match_all('/([a-z0-9_]+_sort)=([a-z_]+-asc)/', $html, $links, PREG_SET_ORDER);
+            $this->assertNotEmpty($links);
+            foreach (array_unique(array_column($links, 0)) as $link) {
+                foreach ([$link, substr($link, 0, -3).'desc'] as $sort) {
+                    $this->get($url.$join.$sort)->assertOk();
+                }
+            }
+        }
+    }
+
+    public function test_report_tables_and_downloads_follow_the_chosen_column(): void
+    {
+        foreach (['EXP-SORT-MID' => 50, 'EXP-SORT-LOW' => 9, 'EXP-SORT-TOP' => 700] as $number => $amount) {
+            $this->expense($number, '2026-01-01')->update(['grand_total' => $amount]);
+        }
+        $lowToHigh = ['EXP-SORT-LOW', 'EXP-SORT-MID', 'EXP-SORT-TOP'];
+        $this->actingAs($this->engineer);
+
+        foreach (['type=spend&bill_sort=amount', 'type=cashbook&cash_sort=out'] as $query) {
+            $this->get("/reports?{$query}-asc")->assertOk()->assertSeeInOrder($lowToHigh);
+            $this->get("/reports?{$query}-desc")->assertOk()->assertSeeInOrder(array_reverse($lowToHigh));
+        }
+
+        $file = $this->get(route('reports.export', ['type' => 'cashbook', 'cash_sort' => 'out-desc']))->assertOk()->baseResponse->getFile()->getPathname();
+        $references = array_column(IOFactory::load($file)->getActiveSheet()->toArray(), 2);
+        $this->assertSame(array_reverse($lowToHigh), array_values(array_filter($references, fn ($reference) => str_starts_with((string) $reference, 'EXP-SORT'))));
+
+        // a column that isn't in the table is ignored
+        $this->get('/reports?type=spend&bill_sort=password-asc')->assertOk();
+    }
+
+    public function test_petty_cash_page_and_pdf_have_totals_and_the_closing_balance(): void
+    {
+        $this->expense('EXP-SORT-1', '2026-01-01')->update(['grand_total' => 50]);
+        $this->expense('EXP-SORT-2', '2026-01-02')->update(['grand_total' => 700]);
+        $service = app(ReportService::class);
+        $history = $service->engineerCashLedger($this->engineer)['history'];
+        $report = $service->pettyCashReport($this->engineer, array_reverse($history));
+
+        [$debit, $credit, $closing] = array_column($report['tables'][0]['totals'], 'value');
+        $this->assertGreaterThanOrEqual(750.0, $credit);
+        $this->assertSame(round($debit - $credit, 2), $closing);
+        $this->assertSame(last($history)['balance'], $closing);
+
+        $totals = ['Total Debit', number_format($debit, 2), 'Total Credit', number_format($credit, 2), 'Closing Balance', number_format($closing, 2)];
+        $this->view('pdf.report', ['report' => $report, 'user' => $this->engineer])->assertSeeInOrder($totals);
+        $this->actingAs($this->engineer)->get('/reports?type=cashbook')->assertOk()->assertSeeInOrder($totals);
+        $this->actingAs($this->admin)->get('/reports?type=cash')->assertOk()->assertSeeInOrder([$this->engineer->name, ...$totals]);
+    }
+
+    public function test_detailed_leads_sort_by_people_and_quote_value(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $this->actingAs($estimator);
+
+        $leads = fn (string $sort) => $this->get('/reports?type=work&lead_sort='.$sort)->assertOk()->viewData('leads')->getCollection();
+        $this->assertNotEmpty($leads('client-asc'));
+
+        $values = $leads('quote_value-desc')->map(fn (Lead $lead): float => (float) $lead->latestQuotation?->grand_total)->all();
+        $this->assertSame(collect($values)->sortDesc()->values()->all(), $values);
+
+        $names = $leads('engineer-asc')->map(fn (Lead $lead): string => (string) $lead->assignedEngineer?->name)->all();
+        $this->assertSame(collect($names)->sort()->values()->all(), $names);
     }
 }

@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\Lead;
 use App\Models\Project;
+use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Services\PdfService;
@@ -13,12 +14,15 @@ use App\Services\ReportService;
 use App\Support\DateSort;
 use App\Support\ExpenseCategory;
 use App\Support\ReportWorkbookExport;
+use App\Support\TableSort;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
@@ -91,7 +95,7 @@ class ReportController extends Controller
             ];
             $data = $data->map(function (array $ledger) use ($request): array {
                 $pageName = 'cash_page_'.$ledger['engineer']->id;
-                $history = DateSort::direction('cash_'.$ledger['engineer']->id.'_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']);
+                $history = $this->sortedHistory($ledger['history'], 'cash_'.$ledger['engineer']->id.'_sort');
                 $ledger['history'] = $this->paginateReportRows($history, $request, $pageName);
 
                 return $ledger;
@@ -256,8 +260,7 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'cash', 'data' => $ledger]);
             }
 
-            // newest first unless turned round; each row keeps the running balance worked out oldest-first
-            $ledger['history'] = $this->paginateReportRows(DateSort::direction('cash_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']), $request, 'cash_page', 15);
+            $ledger['history'] = $this->paginateReportRows($this->sortedHistory($ledger['history'], 'cash_sort'), $request, 'cash_page', 15);
 
             return view('reports.estimation', compact('reportType', 'ledger'));
         }
@@ -290,11 +293,7 @@ class ReportController extends Controller
         return [
             'filters' => $filters,
             'leadView' => $leadView,
-            'leads' => $this->reportService
-                ->applyEstimationLeadView($this->reportService->estimationLeadsQuery($user, $filters), $leadView)
-                ->with(['assignedEngineer', 'createdBy', 'latestQuotation'])
-                ->orderBy('lead_date', DateSort::direction('lead_sort'))
-                ->orderBy('id', DateSort::direction('lead_sort'))
+            'leads' => $this->estimationLeadsTable($user, $filters, $leadView)
                 ->paginate(15, ['*'], $pageName)
                 ->withQueryString(),
         ];
@@ -316,8 +315,7 @@ class ReportController extends Controller
                 return response()->json(['success' => true, 'report_type' => 'cashbook', 'data' => $ledger]);
             }
 
-            // newest first unless turned round; each row keeps the running balance worked out oldest-first
-            $ledger['history'] = $this->paginateReportRows(DateSort::direction('cash_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']), $request, 'cash_page', 15);
+            $ledger['history'] = $this->paginateReportRows($this->sortedHistory($ledger['history'], 'cash_sort'), $request, 'cash_page', 15);
 
             return view('reports.engineer', compact('reportType', 'ledger'));
         }
@@ -409,7 +407,12 @@ class ReportController extends Controller
                 ->orWhere('company_name', 'like', "%{$search}%")
                 ->orWhere('subject', 'like', "%{$search}%")))
             ->when($status !== '' && $this->pendingQuoteStatuses($user)->contains($status), fn (Builder $query) => $query->where('status', $status))
-            ->orderBy('lead_date', DateSort::direction('quote_sort'));
+            ->tap(fn (Builder $query) => TableSort::query($query, 'quote_sort', 'lead_date', [
+                'number' => 'lead_number',
+                'client' => $this->leadClientName(),
+                'project' => 'subject',
+                'status' => 'status',
+            ]));
     }
 
     /**
@@ -429,8 +432,13 @@ class ReportController extends Controller
                 ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
             ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
             ->with(['fromUser', 'toUser'])
-            ->orderBy('date', DateSort::direction('transfer_sort'))
-            ->orderBy('id', DateSort::direction('transfer_sort'));
+            ->tap(fn (Builder $query) => TableSort::query($query, 'transfer_sort', 'date', [
+                'number' => 'transfer_number',
+                'from' => User::select('name')->whereColumn('users.id', 'transfers.from_user_id'),
+                'to' => User::select('name')->whereColumn('users.id', 'transfers.to_user_id'),
+                'amount' => 'amount',
+                'status' => 'status',
+            ]));
     }
 
     /**
@@ -448,8 +456,7 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
             ->when(array_key_exists($category, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $category))
             ->with('project')
-            ->orderBy('date', DateSort::direction('rejected_sort'))
-            ->orderBy('id', DateSort::direction('rejected_sort'));
+            ->tap(fn (Builder $query) => TableSort::query($query, 'rejected_sort', 'date', $this->expenseSortColumns()));
     }
 
     /**
@@ -467,8 +474,7 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
             ->when(in_array($status, ['pending', 'approved'], true), fn (Builder $query) => $query->where('status', $status))
             ->with(['project', 'companyCard'])
-            ->orderBy('date', DateSort::direction('bill_sort'))
-            ->orderBy('id', DateSort::direction('bill_sort'));
+            ->tap(fn (Builder $query) => TableSort::query($query, 'bill_sort', 'date', $this->expenseSortColumns()));
     }
 
     /**
@@ -489,6 +495,7 @@ class ReportController extends Controller
             ->when($paidBy === 'cash', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['cash'] > 0))
             ->when($paidBy === 'card', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['card'] > 0))
             ->when($paidBy === 'credit', fn (Collection $rows) => $rows->filter(fn (array $row) => $row['credit'] > 0))
+            ->pipe(fn (Collection $rows) => collect(TableSort::rows($rows->all(), 'project_sort', ['project_number', 'name', 'client', 'count', 'cash', 'card', 'credit', 'total']) ?? $rows))
             ->values();
     }
 
@@ -509,6 +516,98 @@ class ReportController extends Controller
             $page,
             ['path' => $request->url(), 'pageName' => 'project_page']
         ))->withQueryString()->fragment('spendByProject');
+    }
+
+    /**
+     * A petty cash ledger in the order of its headings: newest first unless another order is chosen.
+     * Each row keeps the running balance worked out oldest-first.
+     *
+     * @param  list<array<string, mixed>>  $history  oldest first
+     * @return list<array<string, mixed>>
+     */
+    private function sortedHistory(array $history, string $key): array
+    {
+        $newestFirst = array_reverse($history);
+
+        return TableSort::rows($newestFirst, $key, ['reference', 'type_label', 'description', 'notes', 'in', 'out', 'balance'])
+            ?? (DateSort::direction($key) === 'asc' ? $history : $newestFirst);
+    }
+
+    /**
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function pettyCashReport(User $user): array
+    {
+        $history = $this->reportService->engineerCashLedger($user)['history'];
+
+        return $this->reportService->pettyCashReport($user, $this->sortedHistory($history, 'cash_sort'));
+    }
+
+    /**
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function estimationLeadReport(Request $request, User $user): array
+    {
+        $filters = $request->only(['search', 'date_from', 'date_to']);
+        $view = in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all';
+
+        return $this->reportService->estimationLeadReport($this->estimationLeadsTable($user, $filters, $view)->get(), $filters, $view);
+    }
+
+    /**
+     * Rows of the Detailed Lead Report in the order of its headings, for the page and its downloads.
+     *
+     * @param  array{search?: ?string, date_from?: ?string, date_to?: ?string}  $filters
+     * @return Builder<Lead>
+     */
+    private function estimationLeadsTable(User $user, array $filters, string $view): Builder
+    {
+        $latestQuote = fn (string $column) => Quotation::select($column)
+            ->whereColumn('quotations.lead_id', 'leads.id')
+            ->latest('created_at')
+            ->latest('id')
+            ->limit(1);
+
+        return TableSort::query(
+            $this->reportService
+                ->applyEstimationLeadView($this->reportService->estimationLeadsQuery($user, $filters), $view)
+                ->with(['assignedEngineer', 'createdBy', 'latestQuotation']),
+            'lead_sort',
+            'lead_date',
+            [
+                'number' => 'lead_number',
+                'client' => $this->leadClientName(),
+                'project' => 'subject',
+                'engineer' => User::select('name')->whereColumn('users.id', 'leads.assigned_engineer_id'),
+                'estimator' => User::select('name')->whereColumn('users.id', 'leads.created_by_id'),
+                'quote' => $latestQuote('quote_number'),
+                'quote_status' => $latestQuote('status'),
+                'quote_value' => $latestQuote('grand_total'),
+            ]
+        );
+    }
+
+    /** The client name shown in the lead tables. */
+    private function leadClientName(): Expression
+    {
+        return DB::raw("COALESCE(NULLIF(customer_name, ''), company_name)");
+    }
+
+    /**
+     * @return array<string, string|Builder<Project>>
+     */
+    private function expenseSortColumns(): array
+    {
+        return [
+            'number' => 'expense_number',
+            'project' => Project::select('project_number')->whereColumn('projects.id', 'expenses.project_id'),
+            'category' => 'category',
+            'vendor' => 'vendor_name',
+            'paid_by' => 'type',
+            'amount' => 'grand_total',
+            'status' => 'status',
+            'reason' => 'rejection_reason',
+        ];
     }
 
     /**
@@ -555,12 +654,10 @@ class ReportController extends Controller
         $expenseRows = array_values(array_filter($detail['expense_rows'], fn (array $row) => ($expenseSearch === '' || str_contains(mb_strtolower($row['expense_number'].' '.$row['description'].' '.$row['vendor'].' '.$row['created_by']), $expenseSearch))
             && ($expenseCategory === '' || $row['category'] === $expenseCategory)));
 
-        if ($incomeSort = DateSort::direction('income_sort', null)) {
-            $incomeRows = DateSort::rows($incomeRows, $incomeSort);
-        }
-        if ($expenseSort = DateSort::direction('expense_sort', null)) {
-            $expenseRows = DateSort::rows($expenseRows, $expenseSort);
-        }
+        $incomeRows = TableSort::rows($incomeRows, 'income_sort', ['invoice_number', 'description', 'client', 'invoice_amount', 'tax_amount', 'invoice_status', 'payment_status'])
+            ?? DateSort::rows($incomeRows, DateSort::direction('income_sort'));
+        $expenseRows = TableSort::rows($expenseRows, 'expense_sort', ['expense_number', 'category', 'description', 'vendor', 'amount', 'tax', 'payment_method', 'receipt', 'branch', 'created_by'])
+            ?? DateSort::rows($expenseRows, DateSort::direction('expense_sort'));
 
         $detail['income_rows'] = $this->paginateReportRows($incomeRows, $request, 'income_page')->fragment('projectIncome');
         $detail['expense_rows'] = $this->paginateReportRows($expenseRows, $request, 'expense_page')->fragment('projectExpenses');
@@ -768,13 +865,8 @@ class ReportController extends Controller
     private function ownReportTab(Request $request, User $user): array
     {
         return match (($user->isEstimation() ? 'estimation' : 'engineer').':'.$request->query('type')) {
-            'estimation:leads' => $this->reportService->estimationLeadReport(
-                $user,
-                $request->only(['search', 'date_from', 'date_to']),
-                in_array($request->get('view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('view') : 'all',
-                DateSort::direction('lead_sort')
-            ),
-            'estimation:cash', 'engineer:cashbook' => $this->reportService->pettyCashReport($user, DateSort::direction('cash_sort')),
+            'estimation:leads' => $this->estimationLeadReport($request, $user),
+            'estimation:cash', 'engineer:cashbook' => $this->pettyCashReport($user),
             'estimation:work', 'engineer:work' => $this->reportService->workFlowReport(
                 $user,
                 $this->pendingToQuoteQuery($request, $user)->get(),

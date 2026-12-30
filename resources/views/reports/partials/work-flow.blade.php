@@ -35,11 +35,9 @@
             <thead>
                 <tr>
                     <th class="rl-no">Sl No</th>
-                    <th>Lead No</th>
+                    @include('partials.column-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'quote_page', 'sortAnchor' => 'pendingQuote', 'sortColumns' => ['number' => 'Lead No']])
                     @include('partials.date-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'quote_page', 'sortAnchor' => 'pendingQuote'])
-                    <th>Client Name</th>
-                    <th>Project</th>
-                    <th>Status</th>
+                    @include('partials.column-sort', ['sortKey' => 'quote_sort', 'sortPage' => 'quote_page', 'sortAnchor' => 'pendingQuote', 'sortColumns' => ['client' => 'Client Name', 'project' => 'Project', 'status' => 'Status']])
                 </tr>
             </thead>
             <tbody>
@@ -99,12 +97,9 @@
             <thead>
                 <tr>
                     <th class="rl-no">Sl No</th>
-                    <th>Transfer No</th>
+                    @include('partials.column-sort', ['sortKey' => 'transfer_sort', 'sortPage' => 'transfer_page', 'sortAnchor' => 'pendingTransfers', 'sortColumns' => ['number' => 'Transfer No']])
                     @include('partials.date-sort', ['sortKey' => 'transfer_sort', 'sortPage' => 'transfer_page', 'sortAnchor' => 'pendingTransfers'])
-                    <th>From</th>
-                    <th>To</th>
-                    <th class="num">Amount (AED)</th>
-                    <th>Status</th>
+                    @include('partials.column-sort', ['sortKey' => 'transfer_sort', 'sortPage' => 'transfer_page', 'sortAnchor' => 'pendingTransfers', 'sortColumns' => ['from' => 'From', 'to' => 'To', 'amount' => 'Amount (AED)', 'status' => 'Status'], 'sortNumbers' => ['amount']])
                 </tr>
             </thead>
             <tbody>
@@ -177,12 +172,9 @@
             <thead>
                 <tr>
                     <th class="rl-no">Sl No</th>
-                    <th>Expense No</th>
+                    @include('partials.column-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'rejectedExpenses', 'sortColumns' => ['number' => 'Expense No']])
                     @include('partials.date-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'rejectedExpenses'])
-                    <th>Project</th>
-                    <th>Category</th>
-                    <th class="num">Amount (AED)</th>
-                    <th>Rejection Reason</th>
+                    @include('partials.column-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'rejectedExpenses', 'sortColumns' => ['project' => 'Project', 'category' => 'Category', 'amount' => 'Amount (AED)', 'reason' => 'Rejection Reason'], 'sortNumbers' => ['amount']])
                 </tr>
             </thead>
             <tbody>

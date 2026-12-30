@@ -42,6 +42,7 @@
                 <div class="ledger-name">
                     <h2>{{ auth()->user()->name }}_Petty Cash</h2>
                 </div>
+                @include('reports.partials.petty-cash-totals')
                 @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only('cash_sort')) + ['type' => 'cash']])
             </header>
 

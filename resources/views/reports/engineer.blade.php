@@ -42,6 +42,7 @@
                 <div class="ledger-name">
                     <h2>{{ auth()->user()->name }}_Petty Cash</h2>
                 </div>
+                @include('reports.partials.petty-cash-totals')
                 @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only('cash_sort')) + ['type' => 'cashbook']])
             </header>
 
@@ -70,21 +71,14 @@
                         </span>
                     </form>
                 </div>
-                @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['project_search', 'project_paid_by'])) + ['type' => 'spend', 'table' => 'spend-by-project']])
+                @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['project_search', 'project_paid_by', 'project_sort'])) + ['type' => 'spend', 'table' => 'spend-by-project']])
             </header>
             <div class="table-wrap recent-wrap">
                 <table class="table eng-report-table" id="engSpendByProject">
                     <thead>
                         <tr>
                             <th class="rl-no">Sl No</th>
-                            <th>Project No</th>
-                            <th>Project</th>
-                            <th>Client</th>
-                            <th class="num">Bills</th>
-                            <th class="num">Cash (AED)</th>
-                            <th class="num">Card (AED)</th>
-                            <th class="num">Credit Bill (AED)</th>
-                            <th class="num">Total (AED)</th>
+                            @include('partials.column-sort', ['sortKey' => 'project_sort', 'sortPage' => 'project_page', 'sortAnchor' => 'spendByProject', 'sortColumns' => ['project_number' => 'Project No', 'name' => 'Project', 'client' => 'Client', 'count' => 'Bills', 'cash' => 'Cash (AED)', 'card' => 'Card (AED)', 'credit' => 'Credit Bill (AED)', 'total' => 'Total (AED)'], 'sortNumbers' => ['count', 'cash', 'card', 'credit', 'total']])
                         </tr>
                     </thead>
                     <tbody>
@@ -145,14 +139,9 @@
                     <thead>
                         <tr>
                             <th class="rl-no">Sl No</th>
-                            <th>Expense No</th>
+                            @include('partials.column-sort', ['sortKey' => 'bill_sort', 'sortPage' => 'spend_page', 'sortAnchor' => 'recordedBills', 'sortColumns' => ['number' => 'Expense No']])
                             @include('partials.date-sort', ['sortKey' => 'bill_sort', 'sortPage' => 'spend_page', 'sortAnchor' => 'recordedBills'])
-                            <th>Project</th>
-                            <th>Category</th>
-                            <th>Vendor</th>
-                            <th>Paid By</th>
-                            <th class="num">Amount (AED)</th>
-                            <th>Status</th>
+                            @include('partials.column-sort', ['sortKey' => 'bill_sort', 'sortPage' => 'spend_page', 'sortAnchor' => 'recordedBills', 'sortColumns' => ['project' => 'Project', 'category' => 'Category', 'vendor' => 'Vendor', 'paid_by' => 'Paid By', 'amount' => 'Amount (AED)', 'status' => 'Status'], 'sortNumbers' => ['amount']])
                         </tr>
                     </thead>
                     <tbody>

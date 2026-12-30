@@ -10,13 +10,12 @@
             <tr>
                 <th class="rl-no">Sl No</th>
                 @include('partials.date-sort')
-                <th>Reference No</th>
-                <th>Entry</th>
-                <th>Particulars</th>
-                @if($withNotes)<th>Notes</th>@endif
-                <th class="num">Dr. In (AED)</th>
-                <th class="num">Cr. Out (AED)</th>
-                <th class="num">Balance (AED)</th>
+                @include('partials.column-sort', [
+                    'sortColumns' => ['reference' => 'Reference No', 'type_label' => 'Entry', 'description' => 'Particulars']
+                        + ($withNotes ? ['notes' => 'Notes'] : [])
+                        + ['in' => 'Dr. In (AED)', 'out' => 'Cr. Out (AED)', 'balance' => 'Balance (AED)'],
+                    'sortNumbers' => ['in', 'out', 'balance'],
+                ])
             </tr>
         </thead>
         <tbody>

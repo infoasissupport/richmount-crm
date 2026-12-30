@@ -293,20 +293,7 @@
                             </div>
                         </div>
 
-                        <div class="ledger-stats">
-                            <div class="ledger-stat">
-                                <small>Float Credited</small>
-                                <b class="rep-pos">+ AED {{ number_format($engLedger['total_credited'], 2) }}</b>
-                            </div>
-                            <div class="ledger-stat">
-                                <small>Cash Spent</small>
-                                <b class="rep-neg">- AED {{ number_format($engLedger['total_spent'], 2) }}</b>
-                            </div>
-                            <div class="ledger-stat is-balance">
-                                <small>Cash in Hand</small>
-                                <b>AED {{ number_format($engLedger['current_cash_balance'], 2) }}</b>
-                            </div>
-                        </div>
+                        @include('reports.partials.petty-cash-totals', ['ledger' => $engLedger])
                         @include('reports.partials.export-buttons', ['exportQuery' => array_filter(['cash_sort' => request('cash_'.$engLedger['engineer']->id.'_sort')]) + ['type' => 'cash', 'engineer' => $engLedger['engineer']->id]])
                     </header>
 

@@ -6,6 +6,10 @@
 --}}
 @php
     $sortDirection = \App\Support\DateSort::direction($sortKey, $sortDefault ?? 'desc');
+    // another column of the table is sorted (partials.column-sort)
+    if (is_string(request()->query($sortKey)) && str_contains(request()->query($sortKey), '-')) {
+        $sortDirection = null;
+    }
     $sortNext = $sortDirection === 'desc' ? 'asc' : 'desc';
     $sortUrl = request()->fullUrlWithQuery([$sortKey => $sortNext, $sortPage => null] + array_fill_keys($sortClear ?? [], null));
     $sortTitle = $sortNext === 'asc' ? 'Show oldest first' : 'Show newest first';
@@ -13,9 +17,6 @@
 <th class="th-sort" aria-sort="{{ ['asc' => 'ascending', 'desc' => 'descending'][$sortDirection] ?? 'none' }}">
     <a href="{{ $sortUrl }}{{ isset($sortAnchor) ? '#'.$sortAnchor : '' }}" title="{{ $sortTitle }}">
         {{ $sortLabel ?? 'Date' }}
-        <span class="sort-arrows" aria-hidden="true">
-            <svg class="ic sm sort-up" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg>
-            <svg class="ic sm sort-down" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg>
-        </span>
+        @include('partials.sort-arrows')
     </a>
 </th>

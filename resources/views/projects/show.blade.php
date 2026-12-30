@@ -519,7 +519,7 @@
                 </thead>
                 <tbody>
                     @forelse($projectExpenses as $exp)
-                        <tr>
+                        <tr @if($canViewExpenseDetails) class="clickable" title="Click to view {{ $exp->expense_number }}" data-expense-view='@json($exp->viewPayload())' onclick="if(!event.target.closest('a,button')) openExpenseViewModal(this)" @endif>
                             <td class="strong px-no">{{ $exp->expense_number }}</td>
                             <td class="px-date">{{ $exp->date->format('d M Y') }}</td>
                             <td class="px-who">
@@ -675,6 +675,7 @@
     'selectedProjectId' => $project->id,
     'autoOpen' => false,
 ])
+@includeWhen($canViewExpenseDetails, 'expenses.partials.view-modal')
 
 {{-- Record Client PO Modal --}}
 <div class="modal-wrap project-modal" id="recordPoModal" aria-hidden="true">

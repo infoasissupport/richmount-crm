@@ -55,7 +55,7 @@
             </div>
         </header>
 
-        <div class="table-wrap recent-wrap scroll-5">
+        <div class="table-wrap recent-wrap">
             {{-- below 1200px each row becomes a card (#usersList rules in style.css) --}}
             <table class="table" id="usersList">
                 <thead>
@@ -341,7 +341,7 @@
                 </form>
             </div>
         </header>
-        <div class="table-wrap recent-wrap scroll-5">
+        <div class="table-wrap recent-wrap">
             {{-- below 1200px each entry becomes a card (#auditList rules in style.css) --}}
             <table class="table" id="auditList">
                 <thead>

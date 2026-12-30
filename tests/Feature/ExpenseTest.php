@@ -617,7 +617,7 @@ TXT;
             'vendor_name' => 'ENOC Retail LLC',
             'vendor_trn' => '100221692500003',
             'bill_number' => '593450',
-            'date' => '2026-10-21',
+            'date' => now()->toDateString(),
             'subtotal' => 171.43,
             'vat_rate' => 0.05,
             'description' => 'Fuel (Special) - 42.05 L @ AED 4.28 | Vehicle: 29980 | Card: •••• 1648',
@@ -659,7 +659,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => now()->toDateString(),
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_trn' => '100495802900003',
             'bill_number' => 'PLF-5783/2026', 'lpo_number' => '696', 'payment_terms' => '0', 'job_reference' => 'P-5445',
         ])->assertRedirect()->assertSessionHasNoErrors();
@@ -669,7 +669,7 @@ TXT;
         $this->assertSame('696', $expense->editPayload()['lpo_number']);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => now()->toDateString(),
             'lpo_number' => '700', 'payment_terms' => '30 days', 'job_reference' => '',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -683,7 +683,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0.05',
             'subtotal' => '1', // ignored: the lines decide the totals
             'items' => [
                 ['description' => 'PVC Cylindrical Vertical Tank', 'quantity' => '1', 'rate' => '1500'],
@@ -702,7 +702,7 @@ TXT;
 
         // editing replaces the lines; removing them all falls back to the typed amount
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0',
             'items' => [['description' => 'Tank only', 'quantity' => '1', 'rate' => '1500']],
         ])->assertSessionHasNoErrors();
         $expense->refresh();
@@ -710,7 +710,7 @@ TXT;
         $this->assertEquals(1500.00, (float) $expense->grand_total);
 
         $this->put("/expenses/{$expense->id}", [
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21', 'vat_rate' => '0.05', 'subtotal' => '200',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0.05', 'subtotal' => '200',
         ])->assertSessionHasNoErrors();
         $expense->refresh();
         $this->assertCount(0, $expense->items);
@@ -723,7 +723,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(),
             'items' => [['description' => '', 'quantity' => '1', 'rate' => '']],
         ])->assertSessionHasErrors('subtotal');
     }
@@ -743,7 +743,7 @@ TXT;
 
         $this->post('/expenses', [
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
-            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => '2026-11-21',
+            'category' => 'purchase', 'type' => 'cash', 'subtotal' => 100, 'date' => now()->toDateString(),
             'vendor_name' => 'Pureline Fiberglass LLC', 'vendor_address' => $address,
         ])->assertSessionHasNoErrors();
 
@@ -1289,5 +1289,71 @@ TXT;
 
         $this->assertSame(['EXP-PERIOD-NEW'], $history(['period' => '30']));
         $this->assertEqualsCanonicalizing(['EXP-PERIOD-NEW', 'EXP-PERIOD-OLD'], $history(['period' => 'all']));
+    }
+
+    public function test_expense_invoice_date_must_be_in_current_year_and_not_in_the_future(): void
+    {
+        Storage::fake('public');
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $yearStart = now()->startOfYear()->toDateString();
+        $today = now()->toDateString();
+        $previousYearDate = now()->startOfYear()->subDay()->toDateString();
+        $futureDate = now()->addDay()->toDateString();
+
+        $this->actingAs($engineer);
+
+        $indexResponse = $this->get('/expenses');
+        $indexResponse->assertOk();
+        $indexResponse->assertSee('min="'.$yearStart.'"', false);
+        $indexResponse->assertSee('max="'.$today.'"', false);
+
+        $basePayload = [
+            'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+        ];
+
+        $this->post('/expenses', $basePayload + ['date' => $previousYearDate])
+            ->assertSessionHasErrors('date');
+
+        $this->post('/expenses', $basePayload + ['date' => $futureDate])
+            ->assertSessionHasErrors('date');
+
+        $this->post('/expenses', $basePayload + ['date' => $yearStart])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $expense = Expense::where('vendor_name', 'Date Guard Vendor')->latest('id')->firstOrFail();
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $futureDate,
+        ])->assertSessionHasErrors('date');
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $previousYearDate,
+        ])->assertSessionHasErrors('date');
+
+        $this->put("/expenses/{$expense->id}", [
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'Date Guard Vendor',
+            'subtotal' => 100,
+            'vat_rate' => '0',
+            'date' => $today,
+        ])->assertRedirect()->assertSessionHasNoErrors();
     }
 }

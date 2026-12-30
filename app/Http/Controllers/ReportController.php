@@ -57,10 +57,14 @@ class ReportController extends Controller
             'date_to' => $request->get('date_to'),
         ];
 
+        if ($reportType === 'work') {
+            return $this->accountantWorkFlow($request);
+        }
+
         $data = match ($reportType) {
             'profitability' => $this->reportService->projectProfitability($filters),
             'vat' => $this->reportService->vatSummary(),
-            'cash' => User::whereIn('role_name', User::PETTY_CASH_ROLES)->get()->map(fn ($e) => $this->reportService->engineerCashLedger($e)),
+            'cash' => $this->reportService->accountantCashLedgers($filters),
             default => $this->reportService->projectProfitability($filters),
         };
 
@@ -77,7 +81,14 @@ class ReportController extends Controller
         $projectRows = $reportType === 'profitability'
             ? $this->paginateReportRows($data, $request, 'projects_page')
             : null;
+        $cashSummary = null;
         if ($reportType === 'cash') {
+            $cashSummary = [
+                'count' => $data->count(),
+                'total_credited' => round((float) $data->sum('total_credited'), 2),
+                'total_spent' => round((float) $data->sum('total_spent'), 2),
+                'total_balance' => round((float) $data->sum('current_cash_balance'), 2),
+            ];
             $data = $data->map(function (array $ledger) use ($request): array {
                 $pageName = 'cash_page_'.$ledger['engineer']->id;
                 $history = DateSort::direction('cash_'.$ledger['engineer']->id.'_sort') === 'asc' ? $ledger['history'] : array_reverse($ledger['history']);
@@ -87,7 +98,147 @@ class ReportController extends Controller
             });
         }
 
-        return view('reports.index', compact('reportType', 'data', 'filters', 'projectOptions', 'branchOptions', 'projectRows'));
+        return view('reports.index', compact('reportType', 'data', 'filters', 'projectOptions', 'branchOptions', 'projectRows', 'cashSummary'));
+    }
+
+    /**
+     * Work Flow tab for Accountant / Super Admin: VAT, Awarded Quotations, Receivable & Payable Details,
+     * Lead Report, Individual Project Full Expense Report, and Pending Transfers.
+     */
+    private function accountantWorkFlow(Request $request): View|JsonResponse
+    {
+        $reportType = 'work';
+        $payload = $this->accountantWorkFlowPayload($request);
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'report_type' => $reportType,
+                'data' => [
+                    'vat' => $payload['vat'],
+                    'awarded_quotations' => $payload['awarded_quotes']->get(),
+                    'payments' => $payload['payment_flow'],
+                    'leads' => $payload['leads']->get(),
+                    'project_expenses' => [
+                        'totals' => $payload['expense_totals'],
+                        'items' => $payload['expenses']->get(),
+                    ],
+                    'pending_transfers' => $payload['pending_transfers']->get(),
+                ],
+            ]);
+        }
+
+        $vat = $payload['vat'];
+        $awardedQuotes = $payload['awarded_quotes']->paginate(10, ['*'], 'awarded_page')->withQueryString()->fragment('workAwardedQuotes');
+        $paymentSummary = $payload['payment_flow']['summary'];
+        $paymentRows = $this->paginateReportRows($payload['payment_flow']['rows']->all(), $request, 'payment_page')->fragment('workPayments');
+        $leadView = in_array($request->get('lead_view'), ReportService::ESTIMATION_LEAD_VIEWS, true) ? $request->get('lead_view') : 'all';
+        $leads = $payload['leads']->paginate(15, ['*'], 'lead_page')->withQueryString()->fragment('workLeads');
+        $expenseTotals = $payload['expense_totals'];
+        $projectExpenses = $payload['expenses']->paginate(15, ['*'], 'exp_page')->withQueryString()->fragment('workProjectExpenses');
+        $pendingTransfers = $payload['pending_transfers']->paginate(10, ['*'], 'transfer_page')->withQueryString()->fragment('workTransfers');
+
+        $projectOptions = Project::orderBy('project_number')->get(['id', 'project_number', 'name']);
+        $branchOptions = Branch::orderBy('name')->get(['id', 'name']);
+        $filters = [];
+        $data = [];
+        $projectRows = null;
+
+        return view('reports.index', compact(
+            'reportType',
+            'data',
+            'filters',
+            'projectRows',
+            'projectOptions',
+            'branchOptions',
+            'vat',
+            'awardedQuotes',
+            'paymentSummary',
+            'paymentRows',
+            'leadView',
+            'leads',
+            'expenseTotals',
+            'projectExpenses',
+            'pendingTransfers'
+        ));
+    }
+
+    /**
+     * Queries and summary totals powering Accountant Work Flow (shared by HTML view, JSON API, and Excel/PDF exports).
+     *
+     * @return array{
+     *     vat: array<string, mixed>,
+     *     awarded_quotes: Builder,
+     *     payment_flow: array{summary: array<string, float>, rows: Collection<int, array<string, mixed>>},
+     *     leads: Builder,
+     *     expenses: Builder,
+     *     expense_totals: array{count: int, subtotal: float, vat_amount: float, grand_total: float},
+     *     pending_transfers: Builder
+     * }
+     */
+    private function accountantWorkFlowPayload(Request $request): array
+    {
+        $awardedQuotes = $this->reportService->accountantAwardedQuotesQuery([
+            'awarded_search' => $request->query('awarded_search'),
+            'awarded_branch' => $request->query('awarded_branch'),
+            'awarded_sort' => DateSort::direction('awarded_sort'),
+        ]);
+
+        $paymentFlow = $this->reportService->accountantPaymentFlow([
+            'payment_direction' => $request->query('payment_direction'),
+            'payment_search' => $request->query('payment_search'),
+            'payment_sort' => DateSort::direction('payment_sort'),
+        ]);
+
+        $leads = $this->reportService->accountantLeadsQuery([
+            'lead_search' => $request->query('lead_search'),
+            'lead_view' => $request->query('lead_view'),
+            'lead_branch' => $request->query('lead_branch'),
+            'lead_date_from' => $request->query('lead_date_from'),
+            'lead_date_to' => $request->query('lead_date_to'),
+            'lead_sort' => DateSort::direction('lead_sort'),
+        ]);
+
+        $expenses = $this->reportService->accountantProjectExpensesQuery([
+            'exp_project_id' => $request->query('exp_project_id'),
+            'exp_search' => $request->query('exp_search'),
+            'exp_category' => $request->query('exp_category'),
+            'exp_type' => $request->query('exp_type'),
+            'exp_status' => $request->query('exp_status'),
+            'exp_sort' => DateSort::direction('exp_sort'),
+        ]);
+
+        return [
+            'vat' => $this->reportService->vatSummary(),
+            'awarded_quotes' => $awardedQuotes,
+            'payment_flow' => $paymentFlow,
+            'leads' => $leads,
+            'expenses' => $expenses,
+            'expense_totals' => $this->reportService->accountantProjectExpenseTotals($expenses),
+            'pending_transfers' => $this->accountantPendingTransfersQuery($request),
+        ];
+    }
+
+    /**
+     * All transfers awaiting receiver confirmation or Accountant verification, for Accountant Work Flow.
+     *
+     * @return Builder<Transfer>
+     */
+    private function accountantPendingTransfersQuery(Request $request): Builder
+    {
+        $search = trim((string) $request->query('transfer_search'));
+        $status = (string) $request->query('transfer_status');
+
+        return Transfer::query()
+            ->whereIn('status', ['pending', Transfer::STATUS_RECEIVER_APPROVED])
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                ->where('transfer_number', 'like', "%{$search}%")
+                ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
+                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
+            ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
+            ->with(['fromUser', 'toUser'])
+            ->orderBy('date', DateSort::direction('transfer_sort'))
+            ->orderBy('id', DateSort::direction('transfer_sort'));
     }
 
     /**
@@ -526,7 +677,7 @@ class ReportController extends Controller
     }
 
     /**
-     * The VAT return or one engineer's cash ledger, for Accounts. Null for the project report, which has its own export.
+     * The VAT return, Work Flow tables, or petty cash reports for Accounts. Null for the project report, which has its own export.
      *
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}|null
      */
@@ -536,13 +687,67 @@ class ReportController extends Controller
             return $this->reportService->vatReport();
         }
 
-        if ($request->query('type') === 'cash' && $request->filled('engineer')) {
-            $engineer = User::whereIn('role_name', User::PETTY_CASH_ROLES)->findOrFail($request->integer('engineer'));
+        if ($request->query('type') === 'cash') {
+            if ($request->filled('engineer')) {
+                $engineer = User::whereIn('role_name', User::pettyCashRoleNames())->findOrFail($request->integer('engineer'));
 
-            return $this->reportService->pettyCashReport($engineer, DateSort::direction('cash_sort'));
+                return $this->reportService->pettyCashReport($engineer, DateSort::direction('cash_sort'));
+            }
+
+            $ledgers = $this->reportService->accountantCashLedgers($request->only(['search', 'branch_id']));
+
+            return $this->reportService->pettyCashSummaryReport($ledgers, $this->filterLabels([
+                'Search' => $request->query('search'),
+                'Branch' => $request->filled('branch_id') ? Branch::find($request->integer('branch_id'))?->name : null,
+            ]));
+        }
+
+        if ($request->query('type') === 'work') {
+            $payload = $this->accountantWorkFlowPayload($request);
+            $selectedProject = $request->query('exp_project_id') === 'overhead'
+                ? 'General / Overhead'
+                : ($request->filled('exp_project_id') ? Project::find($request->integer('exp_project_id'))?->project_number : null);
+
+            $report = $this->reportService->accountantWorkFlowReport([
+                'vat' => $payload['vat'],
+                'awarded_quotes' => $payload['awarded_quotes']->get(),
+                'payment_flow' => $payload['payment_flow'],
+                'leads' => $payload['leads']->get(),
+                'expenses' => $payload['expenses']->get(),
+                'expense_totals' => $payload['expense_totals'],
+                'pending_transfers' => $payload['pending_transfers']->get(),
+            ], $this->filterLabels([
+                'Awarded search' => $request->query('awarded_search'),
+                'Payment direction' => $request->query('payment_direction') ? ucfirst((string) $request->query('payment_direction')) : null,
+                'Payment search' => $request->query('payment_search'),
+                'Lead search' => $request->query('lead_search'),
+                'Project filter' => $selectedProject,
+                'Expense search' => $request->query('exp_search'),
+                'Transfers search' => $request->query('transfer_search'),
+            ]));
+
+            return $this->extractReportTable($report, $request->query('table'));
         }
 
         return null;
+    }
+
+    /**
+     * Narrow a multi-table report to one named table slug when ?table= is present.
+     *
+     * @param  array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}  $report
+     * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
+     */
+    private function extractReportTable(array $report, ?string $tableSlug): array
+    {
+        if (! filled($tableSlug)) {
+            return $report;
+        }
+
+        $table = collect($report['tables'])->first(fn (array $table) => Str::slug($table['title']) === $tableSlug);
+        abort_if($table === null, 404);
+
+        return ['title' => $table['title'], 'filters' => $report['filters'], 'summary' => [], 'tables' => [$table]];
     }
 
     /**
@@ -552,15 +757,7 @@ class ReportController extends Controller
      */
     private function ownReport(Request $request, User $user): array
     {
-        $report = $this->ownReportTab($request, $user);
-        if (! $request->filled('table')) {
-            return $report;
-        }
-
-        $table = collect($report['tables'])->first(fn (array $table) => Str::slug($table['title']) === $request->query('table'));
-        abort_if($table === null, 404);
-
-        return ['title' => $table['title'], 'filters' => $report['filters'], 'summary' => [], 'tables' => [$table]];
+        return $this->extractReportTable($this->ownReportTab($request, $user), $request->query('table'));
     }
 
     /**

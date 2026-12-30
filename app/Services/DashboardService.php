@@ -33,7 +33,7 @@ class DashboardService
             $myLeadsCount = Lead::where('assigned_engineer_id', $user->id)->count();
             // same quotations as the Awarded list this card opens
             $awardedQuotesCount = Quotation::accessibleBy($user)->where('status', 'awarded')->count();
-            $myProjectsCount = Project::where('assigned_engineer_id', $user->id)->whereIn('status', ['open', 'inprogress'])->count();
+            $myProjectsCount = Project::where('engineer_id', $user->id)->whereIn('status', ['open', 'inprogress'])->count();
             // the engineer's own transfers (sent or received) still waiting for the receiver or Accounts
             $myPendingTransfersCount = Transfer::pendingInvolving($user)->count();
             $myRejectedExpensesCount = Expense::where('user_id', $user->id)->where('status', 'rejected')->count();

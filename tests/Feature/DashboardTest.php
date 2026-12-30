@@ -91,6 +91,19 @@ class DashboardTest extends TestCase
         foreach ($kpis as $kpi) {
             $this->assertStringNotContainsString('AED', $kpi['value']);
         }
+
+        $myProjectsBefore = (int) collect($kpis)->firstWhere('key', 'my_projects')['value'];
+        Project::create([
+            'project_number' => 'PRJ-DASH-ENG-1',
+            'name' => 'Engineer Assigned Active Project',
+            'branch_id' => $engineer->branch_id,
+            'engineer_id' => $engineer->id,
+            'client_name' => 'Engineer Client',
+            'contract_value' => 1000,
+            'status' => 'inprogress',
+        ]);
+        $kpisAfter = collect($this->get('/')->assertOk()->viewData('kpis'));
+        $this->assertSame($myProjectsBefore + 1, (int) $kpisAfter->firstWhere('key', 'my_projects')['value']);
     }
 
     public function test_engineer_dashboard_counts_only_their_own_pending_transfers_and_rejected_expenses(): void

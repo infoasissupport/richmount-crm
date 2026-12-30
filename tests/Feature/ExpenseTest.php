@@ -12,6 +12,7 @@ use App\Models\Vehicle;
 use App\Notifications\ExpenseRejectedNotification;
 use App\Notifications\ExpenseSubmittedNotification;
 use App\Services\ExpenseService;
+use App\Services\ZohoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
@@ -95,6 +96,63 @@ class ExpenseTest extends TestCase
         $this->assertEquals('card', $expense->type);
         $this->assertEquals($card->id, $expense->company_card_id);
         $this->assertEquals('pending', $expense->status);
+    }
+
+    public function test_credit_bill_is_owed_to_a_vendor_and_never_touches_petty_cash(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $balance = (float) $engineer->cash_balance;
+        $bill = [
+            'project_id' => Project::firstOrFail()->id,
+            'date' => now()->toDateString(),
+            'type' => 'credit_bill',
+            'category' => 'meals',
+            'grand_total' => 525,
+            'payment_due_date' => now()->addDays(30)->toDateString(),
+        ];
+
+        $this->actingAs($engineer);
+        $this->get(route('expenses.index'))->assertOk()->assertSee('value="credit_bill"', false);
+        $this->post(route('expenses.store'), $bill)->assertSessionHasErrors('vendor_name');
+        $this->post(route('expenses.store'), ['vendor_name' => 'Credit Supplier', 'payment_due_date' => now()->subDay()->toDateString()] + $bill)
+            ->assertSessionHasErrors('payment_due_date');
+        $this->post(route('expenses.store'), ['vendor_name' => 'Credit Supplier'] + $bill)->assertSessionHasNoErrors();
+
+        $expense = Expense::where('vendor_name', 'Credit Supplier')->sole();
+        $this->assertSame('credit_bill', $expense->type);
+        $this->assertSame(now()->addDays(30)->toDateString(), $expense->payment_due_date->toDateString());
+        $this->get(route('expenses.index', ['tab' => 'credit_bill']))->assertOk()
+            ->assertSee($expense->expense_number)
+            ->assertViewHas('expenses', fn ($rows) => $rows->every(fn (Expense $row) => $row->type === 'credit_bill'));
+
+        app(ExpenseService::class)->approveExpense($expense, $accountant);
+        $this->assertSame($balance, (float) $engineer->fresh()->cash_balance);
+
+        // meals normally go to Zoho Expenses as already paid; on credit it is a bill still to be paid
+        $log = app(ZohoService::class)->syncExpense($expense->fresh());
+        $this->assertSame('create_bill', $log->action);
+        $this->assertStringStartsWith('zh_bill_', $expense->fresh()->zoho_expense_id);
+    }
+
+    public function test_changing_a_credit_bill_to_cash_clears_its_due_date(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $data = [
+            'project_id' => Project::firstOrFail()->id,
+            'vendor_name' => 'Credit Supplier',
+            'date' => now()->toDateString(),
+            'category' => 'purchase',
+            'grand_total' => 105,
+            'payment_due_date' => now()->addWeek()->toDateString(),
+        ];
+        $this->actingAs($engineer)->post(route('expenses.store'), ['type' => 'credit_bill'] + $data)->assertSessionHasNoErrors();
+        $expense = Expense::where('vendor_name', 'Credit Supplier')->sole();
+
+        $this->put(route('expenses.update', $expense), ['type' => 'cash'] + $data)->assertSessionHasNoErrors();
+
+        $this->assertSame('cash', $expense->fresh()->type);
+        $this->assertNull($expense->fresh()->payment_due_date);
     }
 
     public function test_engineer_can_create_transfer_request(): void

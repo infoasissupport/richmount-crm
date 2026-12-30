@@ -9,7 +9,7 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head rep-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Reports & Analytics</h1>
@@ -17,11 +17,11 @@
     <div class="page-actions">
         <a class="btn btn-ghost" href="{{ route('reports.export', array_merge(['type' => $reportType], request()->query())) }}">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg>
-            Export Excel
+            <span><span class="lbl-wide">Export </span>Excel</span>
         </a>
         <a class="btn btn-ghost" href="{{ route('reports.pdf', array_merge(['type' => $reportType], request()->query())) }}">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file-text"/></svg>
-            Download PDF
+            <span><span class="lbl-wide">Download </span>PDF</span>
         </a>
     </div>
     {{-- Report Navigation Tabs: part of the header so they stay in view while the report scrolls --}}

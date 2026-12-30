@@ -32,7 +32,7 @@ class ExpenseService
     /**
      * Values the Expense History filter accepts.
      */
-    public const HISTORY_TABS = ['all', 'pending', 'approved', 'rejected', 'cash', 'card'];
+    public const HISTORY_TABS = ['all', 'pending', 'approved', 'rejected', 'cash', 'card', Expense::TYPE_CREDIT_BILL];
 
     /**
      * Status choices for the Expense Bills filter, keyed by the bill_status query value.
@@ -65,8 +65,7 @@ class ExpenseService
 
         return Expense::accessibleBy($user)
             ->with(['project', 'branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy'])
-            ->when($tab === 'cash', fn ($q) => $q->where('type', 'cash'))
-            ->when($tab === 'card', fn ($q) => $q->where('type', 'card'))
+            ->when(array_key_exists((string) $tab, Expense::PAYMENT_TYPES), fn ($q) => $q->where('type', $tab))
             ->when(in_array($tab, ['pending', 'approved', 'rejected'], true), fn ($q) => $q->where('status', $tab))
             ->when(filled($filters['branch_id'] ?? null), fn ($q) => $q->where('branch_id', $filters['branch_id']))
             ->when($periodStart, fn ($q) => $q->whereDate('date', '>=', $periodStart->toDateString()))
@@ -227,6 +226,7 @@ class ExpenseService
                 'date' => $data['date'] ?? now()->toDateString(),
                 'type' => $data['type'] ?? 'cash',
                 'company_card_id' => ($data['type'] ?? 'cash') === 'card' ? ($data['company_card_id'] ?? null) : null,
+                'payment_due_date' => ($data['type'] ?? 'cash') === Expense::TYPE_CREDIT_BILL ? ($data['payment_due_date'] ?? null) : null,
                 'subtotal' => $subtotal,
                 'vat_rate' => $vatRate,
                 'vat_amount' => $vatAmount,
@@ -413,6 +413,7 @@ class ExpenseService
                 'date' => $data['date'] ?? $expense->date,
                 'type' => $type,
                 'company_card_id' => $type === 'card' ? ($data['company_card_id'] ?? null) : null,
+                'payment_due_date' => $type === Expense::TYPE_CREDIT_BILL ? ($data['payment_due_date'] ?? null) : null,
                 'subtotal' => $subtotal,
                 'vat_rate' => $vatRate,
                 'vat_amount' => $vatAmount,

@@ -787,6 +787,39 @@ class QuotationService
         return $target;
     }
 
+    /**
+     * Delete a draft (soft delete), keeping the reason on the lead's timeline. When it was the lead's only
+     * quotation, the lead leaves the draft stage so a new quotation can be started from it.
+     */
+    public function deleteDraft(Quotation $quotation, string $reason, User $user): void
+    {
+        DB::transaction(function () use ($quotation, $reason, $user) {
+            $text = "{$this->quoteLabel($quotation)} deleted by {$user->name}. Reason: {$reason}";
+
+            QuotationHistory::create([
+                'quotation_id' => $quotation->id,
+                'user_id' => $user->id,
+                'action' => 'deleted',
+                'text' => $text,
+            ]);
+
+            $quotation->delete();
+
+            $lead = $quotation->lead;
+            if ($lead && $lead->stage === 'draft' && ! $lead->quotations()->exists()) {
+                $lead->update([
+                    'stage' => 'new',
+                    'stage_date' => now(),
+                    'status' => $lead->isClosed() ? $lead->status : 'Opened',
+                ]);
+            }
+
+            $this->recordLeadActivity($quotation, $user, 'quote', $text);
+
+            AuditService::log('deleted', $quotation, $text);
+        });
+    }
+
     protected function quoteLabel(Quotation $quotation): string
     {
         return $quotation->quote_number ? "Quotation {$quotation->quote_number}" : 'Draft quotation';

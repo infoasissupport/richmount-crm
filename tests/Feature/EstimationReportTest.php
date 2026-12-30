@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\Expense;
 use App\Models\Lead;
 use App\Models\Project;
 use App\Models\Quotation;
@@ -92,9 +93,70 @@ class EstimationReportTest extends TestCase
         $this->get(route('reports.index', ['view' => 'pending']))->assertOk()
             ->assertSee('Zeta Revised Co')->assertDontSee('Zeta Sent Co');
 
-        $this->get(route('reports.index'))->assertOk()
+        $this->get(route('reports.index', ['type' => 'leads']))->assertOk()
             ->assertViewHas('counts', fn (array $counts) => $counts['all'] === Lead::count()
                 && $counts['open'] >= 1 && $counts['sent'] >= 1 && $counts['awarded'] >= 1 && $counts['pending'] >= 1);
+    }
+
+    public function test_work_flow_is_the_first_tab_with_branch_leads_and_only_own_transfers_and_expenses(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $this->estimator->update(['branch_id' => $this->branch->id, 'all_branches' => false]);
+        $otherBranch = Branch::where('id', '!=', $this->branch->id)->firstOrFail();
+
+        $this->makeLead('Zeta Unquoted Co', $engineer->id);
+        $this->quote($this->makeLead('Zeta Quoted Co'), 'draft');
+        $this->makeLead('Zeta Closed Co')->update(['status' => 'Closed']);
+        $this->makeLead('Zeta Other Branch Co')->update(['branch_id' => $otherBranch->id]);
+
+        foreach (['OWN' => $this->estimator, 'OTHER' => $engineer] as $owner => $user) {
+            Transfer::create([
+                'transfer_number' => "TRF-WF-{$owner}",
+                'from_user_id' => null,
+                'to_user_id' => $user->id,
+                'branch_id' => $this->branch->id,
+                'amount' => 100,
+                'payment_method' => 'cash',
+                'date' => now()->toDateString(),
+                'status' => 'pending',
+            ]);
+            Expense::create([
+                'expense_number' => "EXP-WF-{$owner}",
+                'branch_id' => $this->branch->id,
+                'user_id' => $user->id,
+                'category' => 'purchase',
+                'vendor_name' => 'Zeta Vendor',
+                'date' => now(),
+                'type' => 'cash',
+                'subtotal' => 100,
+                'vat_rate' => 0.05,
+                'vat_amount' => 5,
+                'grand_total' => 105,
+                'status' => 'rejected',
+                'rejection_reason' => 'Bill not clear',
+            ]);
+        }
+
+        $this->actingAs($this->estimator)->get(route('reports.index'))->assertOk()
+            ->assertViewIs('reports.estimation')
+            ->assertViewHas('reportType', 'work')
+            ->assertSeeInOrder(['Work Flow', 'Leads & Quotations', 'My Petty Cash'])
+            ->assertSee(['Zeta Unquoted Co', 'TRF-WF-OWN', 'EXP-WF-OWN'])
+            ->assertDontSee(['Zeta Quoted Co', 'Zeta Closed Co', 'Zeta Other Branch Co', 'TRF-WF-OTHER', 'EXP-WF-OTHER'])
+            ->assertViewHas('counts', fn (array $counts) => $counts['leads'] === Lead::where('branch_id', $this->branch->id)->count()
+                && $counts['quotes'] === Quotation::where('branch_id', $this->branch->id)->count());
+
+        $this->get(route('reports.index', ['type' => 'work', 'quote_search' => 'no such lead']))->assertOk()
+            ->assertDontSee('Zeta Unquoted Co')
+            ->assertSee('No leads match your search.');
+
+        $workbook = IOFactory::load($this->get(route('reports.export', ['type' => 'work']))->assertOk()->baseResponse->getFile()->getPathname());
+        $clients = array_column($workbook->getSheet(0)->toArray(), 3);
+        $this->assertContains('Zeta Unquoted Co', $clients);
+        $this->assertNotContains('Zeta Other Branch Co', $clients);
+
+        // the mobile app asks without a type and still gets the lead list
+        $this->getJson(route('reports.index'))->assertOk()->assertJsonPath('report_type', 'leads');
     }
 
     public function test_search_box_names_the_table_columns_and_finds_a_lead_by_its_quote_number(): void
@@ -237,12 +299,12 @@ class EstimationReportTest extends TestCase
         $this->assertEquals(750, $sheet->getCell('F'.(array_search('TRF-XL-OWN', $references, true) + 1))->getValue());
     }
 
-    public function test_both_reports_download_as_pdf_and_the_page_links_keep_the_filters(): void
+    public function test_every_report_downloads_as_pdf_and_the_page_links_keep_the_filters(): void
     {
         $this->quote($this->makeLead('Zeta Pdf Co'), 'sent');
         $this->actingAs($this->estimator);
 
-        foreach (['leads', 'cash'] as $type) {
+        foreach (['work', 'leads', 'cash'] as $type) {
             $response = $this->get(route('reports.pdf', ['type' => $type]))
                 ->assertOk()
                 ->assertHeader('Content-Type', 'application/pdf');

@@ -40,6 +40,7 @@
 <script src="{{ asset('js/file-drop.js') }}?v={{ @filemtime(public_path('js/file-drop.js')) }}"></script>
 <script src="{{ asset('js/tooltips.js') }}?v={{ @filemtime(public_path('js/tooltips.js')) }}"></script>
 <script src="{{ asset('js/file-preview.js') }}?v={{ @filemtime(public_path('js/file-preview.js')) }}"></script>
+<script src="{{ asset('js/attachment-window.js') }}?v={{ @filemtime(public_path('js/attachment-window.js')) }}"></script>
 <script>
     // Setup AJAX CSRF
     window.csrfToken = '{{ csrf_token() }}';

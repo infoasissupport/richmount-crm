@@ -10,6 +10,7 @@ use App\Models\Transfer;
 use App\Models\User;
 use App\Models\ZohoConnection;
 use App\Models\ZohoSyncLog;
+use App\Support\ExpenseCategory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -588,7 +589,7 @@ class ZohoService
     protected function resolveExpenseAccountId(string $category, bool $forBill = false): string
     {
         $accounts = $this->getChartOfAccounts();
-        $normalized = \App\Support\ExpenseCategory::LEGACY_KEYS[strtolower($category)] ?? strtolower($category);
+        $normalized = ExpenseCategory::LEGACY_KEYS[strtolower($category)] ?? strtolower($category);
         $allowedTypes = ($forBill && $normalized === 'asset_purchase')
             ? ['fixed_asset', 'other_current_asset', 'expense', 'cost_of_goods_sold', 'other_expense']
             : ['expense', 'cost_of_goods_sold', 'other_expense'];
@@ -1122,16 +1123,18 @@ class ZohoService
 
     /**
      * Sync Approved Expense to Zoho Books:
-     * Purchase and Asset Purchase entries go to Bills; all other types go to Expenses.
+     * Purchase and Asset Purchase entries, and anything bought on credit, go to Bills; all other types go to Expenses.
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
         $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'items']);
 
-        $isBill = $expense->isZohoBillCategory();
-        $accountName = $expense->type === 'cash'
-            ? "Petty Cash - {$expense->user->name}"
-            : ($expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}");
+        $isBill = $expense->syncsAsZohoBill();
+        $accountName = match ($expense->type) {
+            'cash' => "Petty Cash - {$expense->user->name}",
+            Expense::TYPE_CREDIT_BILL => 'Accounts Payable',
+            default => $expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}",
+        };
 
         // wages are paid to a party (labour supplier / worker): Accounts posts them to that party's ledger
         $vendorName = $expense->vendor_name ?: ($expense->wages_party ?: 'General Supplier');
@@ -1143,6 +1146,7 @@ class ZohoService
             'target_module' => $isBill ? 'bills' : 'expenses',
             'account_name' => $accountName,
             'date' => $expense->date->toDateString(),
+            'due_date' => $isBill ? ($expense->payment_due_date ?? $expense->date)->toDateString() : null,
             'amount' => (float) $expense->grand_total,
             'tax_percentage' => ((float) $expense->vat_rate) > 0 ? 5 : 0,
             'vendor_name' => $vendorName,
@@ -1224,7 +1228,7 @@ class ZohoService
                         'bill_number' => $billNumber,
                         'reference_number' => $expense->lpo_number ?: $expense->expense_number,
                         'date' => $payload['date'],
-                        'due_date' => $payload['date'],
+                        'due_date' => $payload['due_date'],
                         'is_inclusive_tax' => false,
                         'line_items' => $lineItems,
                         'notes' => $billNotes ?: $expense->expense_number,

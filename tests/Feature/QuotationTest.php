@@ -8,7 +8,7 @@ use App\Models\Quotation;
 use App\Models\QuotationAttachment;
 use App\Models\QuotationLineItem;
 use App\Models\User;
-use App\Notifications\QuotationApprovedNotification;
+use App\Notifications\QuotationRejectedNotification;
 use App\Services\DashboardService;
 use App\Services\PdfService;
 use App\Services\QuotationService;
@@ -1142,7 +1142,7 @@ class QuotationTest extends TestCase
             ->assertRedirect();
         $this->assertSame(1, $engineer->fresh()->notifications()->count());
         $rejectNotif = $engineer->fresh()->notifications()->latest()->first();
-        $this->assertEquals(\App\Notifications\QuotationRejectedNotification::class, $rejectNotif->type);
+        $this->assertEquals(QuotationRejectedNotification::class, $rejectNotif->type);
     }
 
     public function test_project_engineers_get_every_output_mode_only_on_the_quotation_page(): void
@@ -1202,6 +1202,114 @@ class QuotationTest extends TestCase
             $list->assertDontSee('<option value="'.$hidden.'"', false);
         }
         $this->assertSame($list->viewData('quotations')->total(), $list->viewData('tabCounts')['all']);
+    }
+
+    public function test_project_engineer_deletes_their_draft_with_a_reason(): void
+    {
+        [$engineer, $quote] = $this->engineerDraft();
+        $lead = $quote->lead;
+        $this->assertSame('draft', $lead->fresh()->stage);
+
+        $this->actingAs($engineer)->get(route('quotations.index'))->assertOk()
+            ->assertDontSee('title="Edit Quotation"', false)
+            ->assertSee('data-delete-quote', false)
+            ->assertSee('id="deleteQuoteModal"', false);
+
+        $this->from(route('quotations.index'))
+            ->delete(route('quotations.destroy', $quote), ['delete_reason' => ''])
+            ->assertSessionHasErrors('delete_reason');
+        $this->assertNotSoftDeleted($quote);
+
+        $this->from(route('quotations.index'))
+            ->delete(route('quotations.destroy', $quote), ['delete_reason' => 'Created by mistake'])
+            ->assertRedirect(route('quotations.index'))
+            ->assertSessionHas('toast_success');
+
+        $this->assertSoftDeleted($quote);
+        $this->assertDatabaseHas('lead_activities', [
+            'lead_id' => $lead->id,
+            'text' => "Draft quotation deleted by {$engineer->name}. Reason: Created by mistake",
+        ]);
+
+        $lead->refresh();
+        $this->assertSame('new', $lead->stage);
+        $this->assertSame('Opened', $lead->status);
+        $this->assertTrue($lead->canCreateQuotation());
+        $this->get(route('leads.show', $lead))->assertOk()
+            ->assertSee('Reason: Created by mistake')
+            ->assertDontSee('id='.$quote->id.'"', false);
+    }
+
+    public function test_quotations_list_hides_the_total_column_from_project_engineers_only(): void
+    {
+        [$engineer] = $this->engineerDraft();
+
+        $this->actingAs($engineer)->get(route('quotations.index'))->assertOk()
+            ->assertSee('Delete Draft Client LLC')
+            ->assertDontSee('Total (AED)');
+
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail())
+            ->get(route('quotations.index'))->assertOk()
+            ->assertSee('<th class="num">Total (AED)</th>', false)
+            ->assertSee('data-label="Total (AED)"', false);
+    }
+
+    public function test_awarded_quotation_row_does_not_open_the_edit_popup_for_project_engineers(): void
+    {
+        [$engineer, $quote] = $this->engineerDraft();
+        $rowLink = 'data-edit-quote="'.e(route('quotations.builder', ['id' => $quote->id, 'embed' => 1])).'"';
+
+        $this->actingAs($engineer)->get(route('quotations.index', ['tab' => 'draft']))->assertOk()
+            ->assertSee($rowLink, false);
+
+        $quote->update(['status' => 'awarded', 'quote_number' => 'RM-QT-ROW-0001']);
+        $this->get(route('quotations.index', ['tab' => 'awarded']))->assertOk()
+            ->assertSee('RM-QT-ROW-0001')
+            ->assertDontSee($rowLink, false);
+    }
+
+    public function test_only_the_engineers_own_unsent_drafts_can_be_deleted(): void
+    {
+        [$engineer, $quote] = $this->engineerDraft();
+        $url = route('quotations.destroy', $quote);
+        $reason = ['delete_reason' => 'Not needed'];
+
+        $otherEngineer = User::factory()->create(['role_name' => 'engineer', 'branch_id' => $engineer->branch_id]);
+        $otherEngineer->assignRole('engineer');
+        $this->actingAs($otherEngineer)->delete($url, $reason)->assertForbidden();
+        $this->actingAs(User::where('role_name', 'estimation')->firstOrFail())->delete($url, $reason)->assertForbidden();
+
+        $this->actingAs($engineer);
+        foreach (['pending', 'approved', 'rejected', 'sent', 'awarded'] as $status) {
+            $quote->update(['status' => $status]);
+            $this->delete($url, $reason)->assertForbidden();
+        }
+
+        // a revision of a sent quotation keeps its number while it is a draft
+        $quote->update(['status' => 'draft', 'quote_number' => 'RM-QT-DEL-0001_R1']);
+        $this->delete($url, $reason)->assertForbidden();
+        $this->assertNotSoftDeleted($quote);
+    }
+
+    /**
+     * @return array{0: User, 1: Quotation}
+     */
+    private function engineerDraft(): array
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $lead = Lead::create([
+            'lead_number' => 'LD-DELETE-DRAFT',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Delete Draft Client LLC',
+            'subject' => 'Interior Scope',
+            'branch_id' => $engineer->branch_id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $engineer->id,
+            'status' => 'New',
+            'stage' => 'new',
+        ]);
+
+        return [$engineer, app(QuotationService::class)->createDraft($lead, [], $engineer)];
     }
 
     public function test_project_engineers_do_not_get_the_quotations_and_sent_quotations_cards(): void
@@ -1453,10 +1561,10 @@ class QuotationTest extends TestCase
 
         $this->actingAs($engineer);
 
-        // the lists hide the Edit icon on sent & approved quotes and keep it on the engineer's own draft
+        // engineers get no Edit icon in the list; their own draft is edited from "Open in builder"
         $this->get('/quotations?tab=draft')
             ->assertOk()
-            ->assertSee("aria-label=\"Edit {$draftQuote->quote_number}\"", false)
+            ->assertDontSee("aria-label=\"Edit {$draftQuote->quote_number}\"", false)
             ->assertSee("aria-label=\"Open {$draftQuote->quote_number} in builder\"", false);
         $this->get('/quotations?tab=sent')
             ->assertOk()

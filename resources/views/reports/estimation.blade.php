@@ -1,9 +1,10 @@
 @extends('layouts.app')
 
 {{--
-    Reports page for estimation users: their leads & quotations, and only their own petty cash.
-    No project profit, VAT or other users' figures. Needs $reportType (leads|cash), $filters, $leadView and either
-    $counts + $leads (leads) or $ledger (cash), from ReportController::estimationReport.
+    Reports page for estimation users: work flow, their leads & quotations, and only their own petty cash.
+    No project profit, VAT or other users' figures. Needs $reportType (work|leads|cash) and either the
+    reports.partials.work-flow data (work), $filters, $leadView, $counts + $leads (leads) or $ledger (cash),
+    from ReportController::estimationReport.
 --}}
 
 @section('title', 'Reports')
@@ -15,17 +16,19 @@
 @endsection
 
 @section('content')
-<section class="page-head rep-head-lined" id="pageHead">
+<section class="page-head rep-head rep-head-lined" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Reports</h1>
     </div>
     {{-- exports every row of the open tab, with the same figure, search and dates --}}
-    @include('reports.partials.export-buttons', ['exportQuery' => $reportType === 'leads'
-        ? array_merge(array_filter($filters), ['type' => 'leads', 'view' => $leadView])
-        : ['type' => 'cash']])
+    @include('reports.partials.export-buttons', ['exportQuery' => match ($reportType) {
+        'work' => array_merge(array_filter(request()->only(\App\Services\ReportService::WORK_FLOW_FILTERS)), ['type' => 'work']),
+        'leads' => array_merge(array_filter($filters), ['type' => 'leads', 'view' => $leadView]),
+        default => ['type' => 'cash'],
+    }])
     <nav class="rep-tabs" aria-label="Report type">
-        @foreach(['leads' => 'Leads & Quotations', 'cash' => 'My Petty Cash'] as $tabKey => $tabLabel)
+        @foreach(['work' => 'Work Flow', 'leads' => 'Leads & Quotations', 'cash' => 'My Petty Cash'] as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
                 {{ $tabLabel }}
             </a>
@@ -35,7 +38,10 @@
 
 <div class="dash-scroll">
 
-    @if($reportType === 'leads')
+    @if($reportType === 'work')
+        @include('reports.partials.work-flow')
+
+    @elseif($reportType === 'leads')
         @php
             $figures = \App\Services\ReportService::ESTIMATION_LEAD_VIEW_LABELS;
             $searchLabel = \App\Services\ReportService::ESTIMATION_LEAD_SEARCH_LABELS[$leadView];

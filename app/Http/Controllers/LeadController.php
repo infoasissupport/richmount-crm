@@ -130,6 +130,88 @@ class LeadController extends Controller
     }
 
     /**
+     * Check whether an RFQ / PR number already exists on another lead (same client or different client).
+     */
+    public function checkRfq(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! $user->canAny(['leads.view', 'leads.create', 'leads.edit'])) {
+            abort(403);
+        }
+
+        $rfq = trim((string) $request->query('rfq_number', ''));
+        $company = trim((string) $request->query('company_name', ''));
+        $excludeId = $request->integer('exclude_id');
+
+        if ($rfq === '') {
+            return response()->json([
+                'exists' => false,
+                'same_client' => false,
+                'different_client' => false,
+                'matches' => [],
+                'message' => null,
+            ]);
+        }
+
+        $matches = Lead::query()
+            ->whereNotNull('rfq_number')
+            ->whereRaw('LOWER(TRIM(rfq_number)) = ?', [mb_strtolower($rfq)])
+            ->when($excludeId > 0, fn ($q) => $q->where('id', '!=', $excludeId))
+            ->latest('id')
+            ->take(5)
+            ->get(['id', 'lead_number', 'company_name', 'customer_name', 'status']);
+
+        if ($matches->isEmpty()) {
+            return response()->json([
+                'exists' => false,
+                'same_client' => false,
+                'different_client' => false,
+                'matches' => [],
+                'message' => null,
+            ]);
+        }
+
+        $formatted = $matches->map(function (Lead $lead) use ($company): array {
+            $clientName = trim((string) ($lead->company_name ?: $lead->customer_name ?: 'Unknown Client'));
+            $isSameClient = $company !== '' && (
+                strcasecmp(trim((string) $lead->company_name), $company) === 0
+                || strcasecmp(trim((string) $lead->customer_name), $company) === 0
+            );
+
+            return [
+                'id' => $lead->id,
+                'lead_number' => $lead->lead_number,
+                'company_name' => $clientName,
+                'status' => $lead->status,
+                'is_same_client' => $isSameClient,
+            ];
+        })->values();
+
+        $sameClientMatch = $formatted->firstWhere('is_same_client', true);
+        $diffClientMatch = $formatted->firstWhere('is_same_client', false);
+
+        if ($company !== '' && $sameClientMatch && $diffClientMatch) {
+            $message = "Warning: RFQ / PR Number \"{$rfq}\" is already entered for this same client ({$sameClientMatch['company_name']} — {$sameClientMatch['lead_number']}) and another client ({$diffClientMatch['company_name']} — {$diffClientMatch['lead_number']}).";
+        } elseif ($company !== '' && $sameClientMatch) {
+            $message = "Warning: RFQ / PR Number \"{$rfq}\" is already entered for the same client ({$sameClientMatch['company_name']} — {$sameClientMatch['lead_number']}).";
+        } elseif ($company !== '' && $diffClientMatch) {
+            $message = "Warning: RFQ / PR Number \"{$rfq}\" is already entered for a different client ({$diffClientMatch['company_name']} — {$diffClientMatch['lead_number']}).";
+        } else {
+            $first = $formatted->first();
+            $extra = $formatted->count() > 1 ? ' and '.($formatted->count() - 1).' more' : '';
+            $message = "Warning: RFQ / PR Number \"{$rfq}\" is already entered for {$first['company_name']} ({$first['lead_number']}){$extra}.";
+        }
+
+        return response()->json([
+            'exists' => true,
+            'same_client' => $sameClientMatch !== null,
+            'different_client' => $diffClientMatch !== null,
+            'matches' => $formatted->all(),
+            'message' => $message,
+        ]);
+    }
+
+    /**
      * Store a newly created lead in storage.
      */
     public function store(StoreLeadRequest $request): RedirectResponse|JsonResponse

@@ -51,8 +51,10 @@
 
         okButton.addEventListener('click', function () {
             const form = pendingForm;
-            if (!form) return;
+            if (!form || okButton.disabled) return;
             okButton.disabled = true;
+            window.setButtonLoading && window.setButtonLoading(okButton, true);
+            form.dataset.submitting = '1';
             form.submit();
         });
 
@@ -61,6 +63,10 @@
         });
 
         // a page restored from the back/forward cache must not keep the OK button disabled
-        window.addEventListener('pageshow', function () { okButton.disabled = false; closeConfirmModal(); });
+        window.addEventListener('pageshow', function () {
+            okButton.disabled = false;
+            window.setButtonLoading && window.setButtonLoading(okButton, false);
+            closeConfirmModal();
+        });
     })();
 </script>

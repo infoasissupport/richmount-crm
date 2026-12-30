@@ -797,7 +797,7 @@
         </div>
         <div class="modal-foot">
             <button class="btn btn-ghost" type="button" onclick="closeSubmitConfirm()">Cancel</button>
-            <button class="btn btn-primary" type="button" onclick="closeSubmitConfirm(); submitQuoteForm(true);">Submit for Approval</button>
+            <button class="btn btn-primary" type="button" onclick="submitQuoteForm(true, this)">Submit for Approval</button>
         </div>
     </div>
 </div>
@@ -1281,13 +1281,15 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
 
 <script>
     // Save Draft → submitQuoteForm(); Submit for Approval → submitQuoteForm(true): saves the form, then submits it
-    function submitQuoteForm(forApproval) {
+    function submitQuoteForm(forApproval, triggerBtn) {
         var form = document.getElementById('quoteMainForm');
-        if (!form) return;
+        if (!form || form.dataset.submitting === '1') return;
         if (form.reportValidity && !form.reportValidity()) {
+            if (typeof closeSubmitConfirm === 'function') closeSubmitConfirm();
             return;
         }
         document.getElementById('submitForApproval').value = forApproval ? '1' : '0';
+        window.lockFormSubmission && window.lockFormSubmission(form, triggerBtn);
         form.submit();
     }
 

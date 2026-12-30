@@ -309,6 +309,75 @@ class LeadTest extends TestCase
             ->assertSee('id="leadNumberInput" value="'.$expectedNumber.'"', false);
     }
 
+    public function test_rfq_duplicate_check_warns_for_same_client_or_different_client_and_excludes_self(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $branch = Branch::firstOrFail();
+        $lead = Lead::create([
+            'lead_number' => Lead::nextLeadNumber($branch->id),
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Alpha Contracting LLC',
+            'customer_name' => 'Alpha Contracting LLC',
+            'subject' => 'HVAC Package',
+            'rfq_number' => 'RFQ-770',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'new',
+            'status' => 'New',
+        ]);
+
+        $this->actingAs($estimator);
+
+        // Same client duplicate
+        $this->getJson(route('leads.check-rfq', [
+            'rfq_number' => 'rfq-770',
+            'company_name' => 'Alpha Contracting LLC',
+        ]))
+            ->assertOk()
+            ->assertJson([
+                'exists' => true,
+                'same_client' => true,
+                'different_client' => false,
+            ])
+            ->assertJsonPath('matches.0.lead_number', $lead->lead_number);
+
+        // Different client duplicate
+        $this->getJson(route('leads.check-rfq', [
+            'rfq_number' => 'RFQ-770',
+            'company_name' => 'Beta Developers',
+        ]))
+            ->assertOk()
+            ->assertJson([
+                'exists' => true,
+                'same_client' => false,
+                'different_client' => true,
+            ])
+            ->assertJsonPath('matches.0.company_name', 'Alpha Contracting LLC');
+
+        // Unique RFQ number returns no warning
+        $this->getJson(route('leads.check-rfq', [
+            'rfq_number' => 'RFQ-999999',
+            'company_name' => 'Beta Developers',
+        ]))
+            ->assertOk()
+            ->assertJson([
+                'exists' => false,
+                'matches' => [],
+            ]);
+
+        // Editing the existing lead excludes itself
+        $this->getJson(route('leads.check-rfq', [
+            'rfq_number' => 'RFQ-770',
+            'company_name' => 'Alpha Contracting LLC',
+            'exclude_id' => $lead->id,
+        ]))
+            ->assertOk()
+            ->assertJson([
+                'exists' => false,
+                'matches' => [],
+            ]);
+    }
+
     public function test_search_matches_customer_name_source_and_engineer_on_leads_and_dashboard(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->first();

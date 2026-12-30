@@ -356,7 +356,11 @@ class ProjectController extends Controller
                 });
             })
             ->when(DateSort::direction('project_expense_sort', null), fn ($query, string $direction) => $query->reorder('date', $direction)->orderBy('id', $direction));
-        $projectExpenses = $projectExpensesQuery->paginate(10, ['*'], 'project_expenses_page');
+        // accounts can click a row to see the full expense
+        $canViewExpenseDetails = $request->user()->isAccountant() || $request->user()->isSuperAdmin();
+        $projectExpenses = $projectExpensesQuery
+            ->when($canViewExpenseDetails, fn ($query) => $query->with(['project', 'branch', 'companyCard', 'items', 'approvedBy', 'verifiedBy']))
+            ->paginate(10, ['*'], 'project_expenses_page');
         $projectInvoices = $project->invoices()
             ->with(['lineItems', 'payments'])
             ->paginate(10, ['*'], 'project_invoices_page');
@@ -372,6 +376,7 @@ class ProjectController extends Controller
             'projectTotals',
             'vendorPurchaseOrders',
             'projectExpenses',
+            'canViewExpenseDetails',
             'projectInvoices',
             'vehicles',
             'vendors',

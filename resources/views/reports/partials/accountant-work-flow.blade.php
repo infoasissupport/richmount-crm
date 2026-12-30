@@ -16,7 +16,7 @@
         @include('reports.partials.export-buttons', ['exportQuery' => ['type' => 'work', 'table' => 'vat-201-return']])
     </header>
     <div class="table-wrap recent-wrap">
-        <table class="table" id="workVatList">
+        <table class="table" id="vatList">
             <thead>
                 <tr>
                     <th>VAT Return Box</th>
@@ -152,10 +152,6 @@
             </small>
         </div>
         <div class="ledger-stats">
-            <div class="ledger-stat is-balance">
-                <small>Payment to Receive</small>
-                <b>AED {{ number_format($paymentSummary['total_receivable'], 2) }}</b>
-            </div>
             <div class="ledger-stat">
                 <small>Received</small>
                 <b class="rep-pos">AED {{ number_format($paymentSummary['total_received'], 2) }}</b>
@@ -164,7 +160,13 @@
                 <small>Payment to Send</small>
                 <b class="rep-neg">AED {{ number_format($paymentSummary['total_payable'], 2) }}</b>
             </div>
+            <div class="ledger-stat is-balance">
+                <small>Payment to Receive</small>
+                <b>AED {{ number_format($paymentSummary['total_receivable'], 2) }}</b>
+            </div>
         </div>
+    </header>
+    <div class="card-head recent-head head-tools">
         <div class="head-actions">
             <form method="GET" action="{{ url()->current() }}#workPayments" class="recent-filters table-filters">
                 @include('reports.partials.keep-query', ['except' => ['payment_search', 'payment_direction', 'payment_page']])
@@ -184,7 +186,7 @@
             </form>
         </div>
         @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['payment_search', 'payment_direction', 'payment_sort'])) + ['type' => 'work', 'table' => 'payment-details']])
-    </header>
+    </div>
     <div class="table-wrap page">
         <table class="table eng-report-table">
             <thead>
@@ -394,8 +396,10 @@
                 <b>AED {{ number_format($expenseTotals['grand_total'], 2) }}</b>
             </div>
         </div>
+    </header>
+    <div class="card-head recent-head head-tools">
         <div class="head-actions">
-            <form method="GET" action="{{ url()->current() }}#workProjectExpenses" class="recent-filters table-filters">
+            <form method="GET" action="{{ url()->current() }}#workProjectExpenses" id="expFilters" class="recent-filters table-filters">
                 @include('reports.partials.keep-query', ['except' => ['exp_project_id', 'exp_search', 'exp_category', 'exp_type', 'exp_status', 'exp_page']])
                 <span class="select-wrap mini with-icon">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
@@ -443,7 +447,7 @@
             @endif
         </div>
         @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['exp_project_id', 'exp_search', 'exp_category', 'exp_type', 'exp_status', 'exp_sort'])) + ['type' => 'work', 'table' => 'project-expense-report']])
-    </header>
+    </div>
     <div class="table-wrap page">
         <table class="table eng-report-table">
             <thead>

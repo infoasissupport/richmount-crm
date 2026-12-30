@@ -51,6 +51,10 @@ class ReportController extends Controller
         }
 
         $reportType = $request->get('type', 'profitability');
+        // the accountant's page has only the Work Flow and Petty Cash tabs; the mobile app still gets every report
+        if ($user->isAccountant() && ! $request->wantsJson() && $reportType !== 'cash') {
+            $reportType = 'work';
+        }
         $filters = [
             'search' => $request->get('search'),
             'project_id' => $request->get('project_id'),
@@ -788,7 +792,7 @@ class ReportController extends Controller
             if ($request->filled('engineer')) {
                 $engineer = User::whereIn('role_name', User::pettyCashRoleNames())->findOrFail($request->integer('engineer'));
 
-                return $this->reportService->pettyCashReport($engineer, DateSort::direction('cash_sort'));
+                return $this->pettyCashReport($engineer);
             }
 
             $ledgers = $this->reportService->accountantCashLedgers($request->only(['search', 'branch_id']));

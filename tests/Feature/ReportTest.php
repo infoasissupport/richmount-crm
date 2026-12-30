@@ -30,7 +30,7 @@ class ReportTest extends TestCase
 
     public function test_project_financial_report_lists_projects_with_view_details_action(): void
     {
-        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
         $branch = Branch::firstOrFail();
 
         $project = Project::create([
@@ -42,7 +42,7 @@ class ReportTest extends TestCase
             'status' => 'open',
         ]);
 
-        $this->actingAs($accountant);
+        $this->actingAs($admin);
 
         $response = $this->get(route('reports.index'));
 
@@ -54,7 +54,7 @@ class ReportTest extends TestCase
 
     public function test_profitability_report_paginates_projects_without_changing_summary_totals(): void
     {
-        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
         $branch = Branch::firstOrFail();
 
         foreach (range(1, 11) as $index) {
@@ -68,7 +68,7 @@ class ReportTest extends TestCase
             ]);
         }
 
-        $this->actingAs($accountant);
+        $this->actingAs($admin);
 
         $response = $this->get(route('reports.index', [
             'search' => 'Pagination Regression',
@@ -267,7 +267,7 @@ class ReportTest extends TestCase
 
     public function test_profitability_report_filters_projects_by_search_branch_and_status(): void
     {
-        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
         [$dubai, $otherBranch] = Branch::orderBy('id')->take(2)->get()->all();
         $project = fn (string $number, Branch $branch, string $status) => Project::create([
             'project_number' => $number,
@@ -281,7 +281,7 @@ class ReportTest extends TestCase
         $project('PRJ-FILTER-CLOSED', $dubai, 'closed');
         $project('PRJ-FILTER-ELSEWHERE', $otherBranch, 'open');
 
-        $this->actingAs($accountant)
+        $this->actingAs($admin)
             ->get(route('reports.index', ['search' => 'PRJ-FILTER', 'branch_id' => $dubai->id, 'status' => 'open']))
             ->assertOk()
             ->assertSee('PRJ-FILTER-OPEN')
@@ -359,7 +359,8 @@ class ReportTest extends TestCase
     {
         $engineer = User::where('role_name', 'engineer')->firstOrFail();
         $accountant = User::where('role_name', 'accountant')->firstOrFail();
-        $this->actingAs($accountant);
+        // only the super admin still has the VAT page
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail());
 
         foreach ([['type' => 'vat'], ['type' => 'cash', 'engineer' => $engineer->id]] as $query) {
             $this->get(route('reports.index', ['type' => $query['type']]))->assertOk()
@@ -367,6 +368,7 @@ class ReportTest extends TestCase
             $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', $query))->assertOk()->getContent());
         }
 
+        $this->actingAs($accountant);
         $this->get(route('reports.export', ['type' => 'vat']))->assertOk()
             ->assertDownload('vat_201_return_'.now()->format('Y-m-d').'.xlsx');
         $this->get(route('reports.export', ['type' => 'cash', 'engineer' => $engineer->id]))->assertOk()
@@ -403,7 +405,18 @@ class ReportTest extends TestCase
         $this->actingAs($accountant)
             ->get(route('reports.index'))
             ->assertOk()
-            ->assertSeeInOrder(['Work Flow', 'Petty Cash', 'Project Profitability', 'VAT 201']);
+            ->assertSeeInOrder(['Work Flow', 'Petty Cash'])
+            ->assertDontSee('Project Profitability')
+            ->assertDontSee('UAE FTA VAT 201 Return');
+        // the hidden reports open the Work Flow tab instead
+        foreach (['profitability', 'vat'] as $hiddenType) {
+            $this->get(route('reports.index', ['type' => $hiddenType]))->assertOk()->assertViewHas('reportType', 'work');
+        }
+        $this->actingAs(User::where('role_name', 'super_admin')->firstOrFail())
+            ->get(route('reports.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['Work Flow', 'Petty Cash', 'Project Profitability', 'UAE FTA VAT 201 Return']);
+        $this->actingAs($accountant);
 
         // Petty Cash shows all petty cash holders (engineer, estimation, accountant) + summary exports
         $this->get(route('reports.index', ['type' => 'cash']))

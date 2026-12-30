@@ -9,7 +9,7 @@
 @endsection
 
 @section('content')
-<section class="page-head rep-head" id="pageHead">
+<section class="page-head rep-head rep-head-lined" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Reports & Analytics</h1>
@@ -17,16 +17,19 @@
     {{-- Report Navigation Tabs: part of the header so they stay in view while the report scrolls --}}
     @php
         $reportTabs = [
-            'work' => ['Work Flow', 'clipboard'],
-            'cash' => ['Petty Cash', 'coins'],
-            'profitability' => ['Project Profitability & Margins', 'trending-up'],
-            'vat' => ['UAE FTA VAT 201 Return', 'file-text'],
+            'work' => 'Work Flow',
+            'cash' => 'Petty Cash',
         ];
+        if (! auth()->user()->isAccountant()) {
+            $reportTabs += [
+                'profitability' => 'Project Profitability & Margins',
+                'vat' => 'UAE FTA VAT 201 Return',
+            ];
+        }
     @endphp
     <nav class="rep-tabs" aria-label="Report type">
-        @foreach($reportTabs as $tabKey => [$tabLabel, $tabIcon])
+        @foreach($reportTabs as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $tabIcon }}"/></svg>
                 {{ $tabLabel }}
             </a>
         @endforeach
@@ -215,6 +218,8 @@
                         </div>
                     </div>
                 @endisset
+            </header>
+            <div class="card-head recent-head head-tools">
                 <div class="head-actions">
                     <form method="GET" action="{{ route('reports.index') }}#cashLedgers" class="recent-filters table-filters">
                         @include('partials.keep-sort')
@@ -235,7 +240,7 @@
                     </form>
                 </div>
                 @include('reports.partials.export-buttons', ['exportQuery' => array_filter(['search' => $filters['search'], 'branch_id' => $filters['branch_id']]) + ['type' => 'cash']])
-            </header>
+            </div>
 
             @if($data->isNotEmpty())
                 <div class="table-wrap page">

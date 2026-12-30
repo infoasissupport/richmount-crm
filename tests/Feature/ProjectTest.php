@@ -366,6 +366,38 @@ class ProjectTest extends TestCase
             ->assertDontSee('data-preview-title="Receipt', false);
     }
 
+    public function test_accountant_can_click_a_project_expense_to_see_its_details(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $project = Project::firstOrFail();
+        $project->update(['assigned_engineer_id' => $engineer->id, 'branch_id' => $engineer->branch_id]);
+        Expense::create([
+            'expense_number' => 'EXP-CLICK-VIEW',
+            'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'vendor_name' => "O'Brien Supplier",
+            'date' => now(),
+            'type' => 'cash',
+            'subtotal' => 100,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5,
+            'grand_total' => 105,
+            'status' => 'approved',
+        ]);
+
+        $this->actingAs(User::where('role_name', 'accountant')->firstOrFail())->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('title="Click to view EXP-CLICK-VIEW"', false)
+            ->assertSee('id="expenseViewModal"', false);
+
+        $this->actingAs($engineer)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('EXP-CLICK-VIEW')
+            ->assertDontSee('Click to view EXP-CLICK-VIEW');
+    }
+
     public function test_project_expenses_can_be_filtered_by_search_and_status(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();

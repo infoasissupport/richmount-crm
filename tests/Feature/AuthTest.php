@@ -107,6 +107,25 @@ class AuthTest extends TestCase
             ->assertDontSee('id="topbarReturnAdminBtn"', false)
             ->assertDontSee('id="returnAdminCard"', false)
             ->assertSee('id="userSwitch"', false);
+
+        // Custom user types (e.g. Site Manager) also appear in Switch Demo Role
+        \Spatie\Permission\Models\Role::create(['name' => 'site_manager', 'guard_name' => 'web']);
+        $siteManager = User::factory()->create([
+            'name' => 'Sneha',
+            'email' => 'sneha@richmount.ae',
+            'role_name' => 'site_manager',
+            'is_active' => true,
+        ]);
+        $siteManager->assignRole('site_manager');
+
+        $this->actingAs($admin)->get('/profile')
+            ->assertOk()
+            ->assertSee('Sneha')
+            ->assertSee('sneha@richmount.ae');
+
+        $this->actingAs($admin)->post('/switch-user', ['user_id' => $siteManager->id])
+            ->assertRedirect();
+        $this->assertSame($siteManager->id, auth()->id());
     }
 
     public function test_authenticated_user_can_logout(): void

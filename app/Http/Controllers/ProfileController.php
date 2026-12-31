@@ -27,7 +27,11 @@ class ProfileController extends Controller
             $impersonatorAdmin = null;
         }
         $demoUsers = $user->isSuperAdmin()
-            ? User::with('branch')->whereIn('role_name', ['super_admin', 'estimation', 'engineer', 'accountant'])->get()
+            ? User::with('branch')
+                ->where('is_active', true)
+                ->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$user->id])
+                ->orderBy('name')
+                ->get()
             : collect();
 
         return view('profile.index', compact('user', 'permissions', 'demoUsers', 'impersonatorAdmin'));

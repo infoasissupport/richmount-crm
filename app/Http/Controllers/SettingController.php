@@ -24,7 +24,9 @@ class SettingController extends Controller
         $branchesCount = Branch::count();
         $auditCount = AuditLog::count();
         $quoteApprover = cache()->get('setting_quote_approver', 'estimation');
-        $users = User::with('branch')->where('is_active', true)->get();
+        $users = $user->isSuperAdmin()
+            ? User::with('branch')->where('is_active', true)->get()
+            : collect();
 
         return view('settings.index', compact('branchesCount', 'auditCount', 'quoteApprover', 'users'));
     }

@@ -113,7 +113,7 @@
                                     </button>
                                     @endcan
 
-                                    @if(auth()->id() !== $u->id)
+                                    @if(auth()->user()?->isSuperAdmin() && auth()->id() !== $u->id)
                                     <form action="{{ route('auth.switch-user') }}" method="POST" style="display:inline;">
                                         @csrf
                                         <input type="hidden" name="user_id" value="{{ $u->id }}">

@@ -21,9 +21,16 @@ class ProfileController extends Controller
     {
         $user = Auth::user()->load('branch');
         $permissions = $user->getAllPermissions();
-        $demoUsers = User::with('branch')->whereIn('role_name', ['super_admin', 'estimation', 'engineer', 'accountant'])->get();
+        $impersonatorId = session('impersonator_super_admin_id');
+        $impersonatorAdmin = $impersonatorId ? User::where('is_active', true)->find($impersonatorId) : null;
+        if ($impersonatorAdmin && ! $impersonatorAdmin->isSuperAdmin()) {
+            $impersonatorAdmin = null;
+        }
+        $demoUsers = $user->isSuperAdmin()
+            ? User::with('branch')->whereIn('role_name', ['super_admin', 'estimation', 'engineer', 'accountant'])->get()
+            : collect();
 
-        return view('profile.index', compact('user', 'permissions', 'demoUsers'));
+        return view('profile.index', compact('user', 'permissions', 'demoUsers', 'impersonatorAdmin'));
     }
 
     /**

@@ -77,7 +77,7 @@ class DashboardService
                 ],
                 [
                     'key' => 'expenses_rejected',
-                    'label' => 'Expense Rejected',
+                    'label' => 'Rejected',
                     'value' => number_format($myRejectedExpensesCount),
                     'icon' => 'alert',
                     'note' => 'To resubmit after fixing',

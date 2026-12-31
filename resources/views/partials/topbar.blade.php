@@ -178,8 +178,10 @@
         @if($impersonatorAdmin)
             <form action="{{ route('auth.switch-back') }}" method="POST" style="margin: 0;">
                 @csrf
-                <button type="submit" class="btn btn-soft btn-sm" id="topbarReturnAdminBtn" title="Return to Super Admin ({{ $impersonatorAdmin->name }})" style="white-space: nowrap;">
-                    Return to Admin
+                {{-- phones show only the icon; the full wording is also in the account menu below --}}
+                <button type="submit" class="btn btn-soft btn-sm tb-return" id="topbarReturnAdminBtn" title="Return to Super Admin ({{ $impersonatorAdmin->name }})" aria-label="Return to Admin">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-log-out"/></svg>
+                    <span>Return to Admin</span>
                 </button>
             </form>
         @endif

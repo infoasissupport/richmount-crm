@@ -6,6 +6,7 @@
     4. Lead Report
     5. Individual Project Full Expense Report
     6. Transfers Pending
+    7. Rejected Expenses - Pending to Resubmit
 --}}
 
 {{-- 1. VAT Report --}}
@@ -585,6 +586,89 @@
         </table>
     </div>
     {{ $pendingTransfers->links() }}
+</section>
+
+{{-- 7. Rejected Expenses - Pending to Resubmit --}}
+<section class="card" id="workRejectedExpenses">
+    <header class="card-head recent-head">
+        <h2>Rejected Expenses - Pending to Resubmit ({{ $rejectedExpenses->total() }})</h2>
+        <div class="head-actions">
+            <form method="GET" action="{{ url()->current() }}#workRejectedExpenses" class="recent-filters table-filters">
+                @include('reports.partials.keep-query', ['except' => ['rejected_search', 'rejected_category', 'rejected_page']])
+                <label class="search-input recent-search">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input type="search" name="rejected_search" placeholder="Search expense no, submitted by, vendor, project..." aria-label="Search rejected expenses" value="{{ request('rejected_search') }}" onchange="this.form.submit()">
+                </label>
+                <span class="select-wrap mini with-icon">
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+                    <select name="rejected_category" aria-label="Filter rejected expenses by category" onchange="this.form.submit()">
+                        <option value="">All Categories</option>
+                        @foreach(\App\Support\ExpenseCategory::options() as $categoryKey => $categoryLabel)
+                            <option value="{{ $categoryKey }}" @selected(request('rejected_category') === $categoryKey)>{{ $categoryLabel }}</option>
+                        @endforeach
+                    </select>
+                </span>
+            </form>
+        </div>
+        @include('reports.partials.export-buttons', ['exportQuery' => array_filter(request()->only(['rejected_search', 'rejected_category', 'rejected_sort'])) + ['type' => 'work', 'table' => 'rejected-expenses']])
+    </header>
+    <div class="table-wrap page">
+        <table class="table eng-report-table">
+            <thead>
+                <tr>
+                    <th class="rl-no">Sl No</th>
+                    @include('partials.column-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'workRejectedExpenses', 'sortColumns' => ['number' => 'Expense No']])
+                    @include('partials.date-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'workRejectedExpenses'])
+                    @include('partials.column-sort', ['sortKey' => 'rejected_sort', 'sortPage' => 'rejected_page', 'sortAnchor' => 'workRejectedExpenses', 'sortColumns' => ['submitted_by' => 'Submitted By', 'project' => 'Project', 'category' => 'Category', 'amount' => 'Amount (AED)', 'reason' => 'Rejection Reason'], 'sortNumbers' => ['amount']])
+                    <th class="ta-c">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($rejectedExpenses as $expense)
+                    <tr class="clickable" data-expense-view='@json($expense->viewPayload())' onclick="if(!event.target.closest('a,button')) openExpenseViewModal(this)">
+                        <td data-label="Sl No" class="rl-no">{{ $rejectedExpenses->firstItem() + $loop->index }}</td>
+                        <td data-label="Expense No" class="strong">{{ $expense->expense_number }}</td>
+                        <td data-label="Date">
+                            <span class="cell-date">
+                                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
+                                {{ $expense->date?->format('d M Y') ?? '—' }}
+                            </span>
+                        </td>
+                        <td data-label="Submitted By">{{ $expense->user?->name ?? '—' }}</td>
+                        <td data-label="Project" title="{{ $expense->project?->name }}">
+                            <span class="cell-text">
+                                @if($expense->project)
+                                    {{ $expense->project->project_number }}
+                                    <small>{{ $expense->project->name }}</small>
+                                @else
+                                    <span style="color: var(--muted);">General / Overhead</span>
+                                @endif
+                            </span>
+                        </td>
+                        <td data-label="Category">{{ $expense->categoryLabel() }}</td>
+                        <td data-label="Amount (AED)" class="num"><b>{{ number_format($expense->grand_total, 2) }}</b></td>
+                        <td data-label="Rejection Reason" title="{{ $expense->rejection_reason }}">
+                            @if($expense->rejection_reason)
+                                <span class="pill pill-red eng-reject-reason"><i></i><span>{{ $expense->rejection_reason }}</span></span>
+                            @else
+                                —
+                            @endif
+                        </td>
+                        <td data-label="Action" class="ta-c">
+                            <span class="row-actions">
+                                <button type="button" class="act view" title="View Expense" aria-label="View {{ $expense->expense_number }}" onclick="openExpenseViewModal(this.closest('[data-expense-view]'))">
+                                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>
+                                </button>
+                            </span>
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="9" class="ta-c empty">{{ request()->filled('rejected_search') || request()->filled('rejected_category') ? 'No rejected expenses match your search.' : 'No rejected expenses.' }}</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+    {{ $rejectedExpenses->links() }}
 </section>
 
 @include('expenses.partials.view-modal')

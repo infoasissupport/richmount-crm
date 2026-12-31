@@ -95,6 +95,27 @@ class Transfer extends Model
     }
 
     /**
+     * Rejected transfers the user sent, received or created, still to be corrected and resubmitted by the sender.
+     */
+    public function scopeRejectedInvolving(Builder $query, User $user): Builder
+    {
+        return $query->where('status', 'rejected')
+            ->where(fn (Builder $q) => $q->where('from_user_id', $user->id)
+                ->orWhere('to_user_id', $user->id)
+                ->orWhere('created_by_id', $user->id));
+    }
+
+    /**
+     * The Transfers Pending list of the Work Flow report: transfers waiting for approval, and rejected ones not resubmitted yet.
+     */
+    public function scopeOpenInWorkFlowOf(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where(fn (Builder $pending) => $pending->pendingInvolving($user))
+            ->orWhere(fn (Builder $rejected) => $rejected->rejectedInvolving($user)));
+    }
+
+    /**
      * Pending incoming transfers (cash allocations or peer transfers) awaiting this user's
      * approval/rejection for more than 24 hours.
      */
@@ -157,6 +178,16 @@ class Transfer extends Model
     {
         return (bool) $this->toUser?->canHoldPettyCash()
             && ($this->from_user_id === null || ! $this->fromUser?->canHoldPettyCash());
+    }
+
+    /**
+     * Who has to act on a rejected transfer, as shown to the viewer: its sender or creator resubmits it.
+     */
+    public function resubmitLabelFor(User $viewer): string
+    {
+        return in_array($viewer->id, [(int) $this->from_user_id, (int) $this->created_by_id], true)
+            ? 'Pending to Resubmit'
+            : 'Waiting for Sender to Resubmit';
     }
 
     public static function nextTransferNumber(?int $branchId = null): string

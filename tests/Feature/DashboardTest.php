@@ -9,6 +9,7 @@ use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class DashboardTest extends TestCase
@@ -308,5 +309,64 @@ class DashboardTest extends TestCase
                 ],
             ],
         ]);
+    }
+
+    public function test_site_in_charge_dashboard_shows_three_cards_and_active_projects_by_name_and_client(): void
+    {
+        $active = Project::whereIn('status', ['open', 'inprogress'])->firstOrFail();
+        $active->update(['contract_value' => 987654.32]);
+        $completed = Project::create(['project_number' => 'PRJ-SITE-DONE', 'name' => 'Finished Villa', 'client_name' => 'Done Client', 'branch_id' => $active->branch_id, 'contract_value' => 5000, 'status' => 'completed']);
+        $role = Role::create(['name' => 'site_in_charge', 'guard_name' => 'web']);
+        $role->syncPermissions(['dashboard.view', 'projects.view', 'expenses.view', 'expenses.create', 'transfers.view', 'transfers.create']);
+        $user = User::factory()->create(['role_name' => 'site_in_charge', 'branch_id' => $active->branch_id]);
+        $user->syncRoles(['site_in_charge']);
+        $other = User::where('role_name', 'engineer')->firstOrFail();
+
+        foreach ([[$user, 'pending'], [$user, 'rejected'], [$user, 'rejected'], [$user, 'approved'], [$other, 'pending'], [$other, 'rejected']] as $i => [$owner, $status]) {
+            Expense::create(['expense_number' => "EXP-SITE-{$i}", 'branch_id' => $user->branch_id, 'user_id' => $owner->id, 'category' => 'purchase', 'date' => now()->toDateString(), 'type' => 'cash', 'subtotal' => 100, 'vat_rate' => 0.05, 'vat_amount' => 5, 'grand_total' => 105, 'description' => 'Site expense', 'status' => $status]);
+        }
+        foreach ([[$user, 'pending'], [$user, Transfer::STATUS_RECEIVER_APPROVED], [$user, 'rejected'], [$user, 'approved'], [$other, 'pending'], [$other, 'rejected']] as $i => [$sender, $status]) {
+            Transfer::create(['transfer_number' => "TRF-SITE-{$i}", 'from_user_id' => $sender->id, 'to_user_id' => User::where('role_name', 'accountant')->value('id'), 'branch_id' => $user->branch_id, 'amount' => 100, 'payment_method' => 'cash', 'date' => now()->toDateString(), 'status' => $status]);
+        }
+
+        $dashboard = $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('Recent Leads')
+            ->assertSee($active->name)
+            ->assertSee($active->client_name)
+            ->assertDontSee($completed->name)
+            ->assertDontSee('987,654')
+            ->assertDontSee($active->project_number)
+            ->assertDontSee(route('projects.show', $active), false)
+            ->assertDontSee('AED');
+        $cards = collect($dashboard->viewData('kpis'))->keyBy('key');
+        $activeCount = Project::where('branch_id', $user->branch_id)->whereIn('status', ['open', 'inprogress'])->count();
+        $this->assertSame(['Active Projects', 'Pending', 'Rejected'], $cards->pluck('label')->all());
+        $this->assertSame([(string) $activeCount, '3', '3'], $cards->pluck('value')->all());
+
+        $this->assertSame($activeCount, $dashboard->viewData('activeProjects')->total());
+        $this->get(route('dashboard', ['search' => 'no such project']))->assertOk()
+            ->assertDontSee($active->name)
+            ->assertSee('No projects match your search.');
+
+        // each card opens a list holding exactly the records it counted
+        $projects = $this->get($cards['active_projects']['href'])->assertOk()
+            ->assertSee($active->name)
+            ->assertSee($active->client_name)
+            ->assertDontSee($completed->name)
+            ->assertDontSee('987,654')
+            ->assertSeeInOrder(['Active Projects', 'Project Number', 'Client', 'Project Description', $active->project_number, $active->client_name, $active->name])
+            ->assertDontSee($active->description)
+            ->assertDontSee($active->quotation->quote_number)
+            ->assertDontSee(route('projects.show', $active), false);
+        $this->assertSame($activeCount, $projects->viewData('projects')->total());
+        $this->assertSame($activeCount, $projects->viewData('activeCount'));
+
+        foreach (['pending' => [1, 2], 'rejected' => [2, 1]] as $card => [$expenseCount, $transferCount]) {
+            $page = $this->get($cards[$card]['href'])->assertOk();
+            $this->assertSame($expenseCount, $page->viewData('expenses')->total());
+            $this->assertSame($transferCount, $page->viewData('transfers')->total());
+        }
+
+        $this->get(route('projects.index'))->assertOk()->assertSee($completed->name)->assertDontSee('AED');
     }
 }

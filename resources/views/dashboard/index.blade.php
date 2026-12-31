@@ -22,9 +22,28 @@
 <!-- Everything below the page header scrolls inside this box -->
 <div class="dash-scroll">
     <!-- Live Dynamic KPIs -->
-    @include('partials.kpi-cards', ['kpis' => $kpis])
+    @include('partials.kpi-cards', ['kpis' => $kpis, 'gridClass' => $user->isSiteInCharge() ? 'three' : ''])
 
-    @if($user->isAccountant())
+    @if($user->isSiteInCharge())
+    <!-- Active projects for the Site in Charge: name and client only -->
+    <section class="bottom-grid fill">
+        <article class="card">
+            <header class="card-head recent-head">
+                <h2>Active Projects</h2>
+                <div class="head-actions">
+                    <form method="GET" action="{{ route('dashboard') }}" id="recentFilterForm" class="recent-filters">
+                        <label class="search-input recent-search">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" name="search" id="recentSearch" placeholder="Search by project or client..." aria-label="Search active projects" value="{{ request('search') }}" data-live-search autocomplete="off">
+                        </label>
+                    </form>
+                </div>
+            </header>
+
+            @include('projects.partials.site-table', ['projects' => $activeProjects])
+        </article>
+    </section>
+    @elseif($user->isAccountant())
     <!-- Awarded (won) quotations for the Accountant -->
     <section class="bottom-grid fill">
         <article class="card">
@@ -204,7 +223,9 @@
     </section> -->
 </div>
 
-@include('leads.partials.row-tools')
+@unless($user->isSiteInCharge())
+    @include('leads.partials.row-tools')
+@endunless
 
 @canany(['leads.create', 'leads.edit'])
     @include('leads.partials.form-modal', ['returnTo' => url()->full()])

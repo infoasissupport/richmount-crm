@@ -32,6 +32,7 @@ class ExpenseController extends Controller
      */
     public const TRANSFER_STATUS_FILTERS = [
         'all' => 'All Transfers',
+        'awaiting' => 'All Pending',
         'pending' => 'Pending',
         'receiver_approved' => 'Pending Accountant Verification',
         'approved' => 'Approved / Received',
@@ -131,7 +132,9 @@ class ExpenseController extends Controller
             })
             ->when(
                 $request->query('transfer_status', 'all') !== 'all' && array_key_exists((string) $request->query('transfer_status'), self::TRANSFER_STATUS_FILTERS),
-                fn ($q) => $q->where('status', $request->query('transfer_status'))
+                fn ($q) => $request->query('transfer_status') === 'awaiting'
+                    ? $q->awaitingApproval()
+                    : $q->where('status', $request->query('transfer_status'))
             )
             ->when($awaitingIds->isNotEmpty(), fn ($q) => $q->orderByRaw('CASE WHEN id IN ('.$awaitingIds->implode(',').') THEN 0 ELSE 1 END'))
             ->orderBy('date', DateSort::direction('transfer_sort'))

@@ -303,9 +303,13 @@
                             <td class="dt-no aw-idx" data-label="Sl No">{{ $awaitRowNo++ }}</td>
                             <td class="aw-stage"><span class="pill pill-green"><i></i>Awarded</span></td>
                             <td class="strong aw-ref">
+                                @can('view', $q)
                                 <a href="{{ route('quotations.builder', ['id' => $q->id]) }}" class="pj-link">
                                     {{ $q->quote_number }}
                                 </a>
+                                @else
+                                {{ $q->quote_number }}
+                                @endcan
                             </td>
                             <td class="strong aw-client" data-label="Client" title="{{ $q->lead?->company_name ?? 'Client' }}">
                                 <span class="cell-who">

@@ -251,9 +251,13 @@
                 <dt>Quotation</dt>
                 <dd>
                     @if($project->quotation)
+                        @can('view', $project->quotation)
                         <a href="{{ route('quotations.builder', ['id' => $project->quotation->id]) }}" style="color: var(--primary); text-decoration: none; font-weight: 600;">
                             {{ $project->quotation->quote_number }}
                         </a>
+                        @else
+                        {{ $project->quotation->quote_number }}
+                        @endcan
                     @else
                         &mdash;
                     @endif
@@ -262,9 +266,13 @@
                 <dt>Lead</dt>
                 <dd>
                     @if($project->lead)
+                        @can('view', $project->lead)
                         <a href="{{ route('leads.show', $project->lead) }}" style="color: var(--primary); text-decoration: none;">
                             {{ $project->lead->lead_number }}
                         </a>
+                        @else
+                        {{ $project->lead->lead_number }}
+                        @endcan
                     @else
                         &mdash;
                     @endif

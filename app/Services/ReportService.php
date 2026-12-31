@@ -11,7 +11,6 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
-use App\Support\DateSort;
 use App\Support\ExpenseCategory;
 use App\Support\ReportCell;
 use Illuminate\Database\Eloquent\Builder;
@@ -163,8 +162,8 @@ class ReportService
      */
     public function pettyCashReport(User $user, array $history): array
     {
-        // the engineer's page has no notes column
-        $withNotes = ! $user->isEngineer();
+        // the engineer's and site in charge's page has no notes column
+        $withNotes = ! $user->isEngineer() && ! $user->isSiteInCharge();
         $totalDebit = round(array_sum(array_column($history, 'in')), 2);
         $totalCredit = round(array_sum(array_column($history, 'out')), 2);
 
@@ -222,7 +221,7 @@ class ReportService
         $counts = $this->workFlowCounts($user);
         $labels = $this->workFlowLabels($user);
 
-        return [
+        $report = [
             'title' => 'Work Flow',
             'filters' => $filters,
             'summary' => [
@@ -300,6 +299,14 @@ class ReportService
                 ],
             ],
         ];
+
+        // site in charge users do not work with leads or quotations
+        if ($user->isSiteInCharge()) {
+            unset($report['summary'][$labels['leads']], $report['summary'][$labels['quotes']], $report['summary']['Pending to Quote']);
+            array_shift($report['tables']);
+        }
+
+        return $report;
     }
 
     /**

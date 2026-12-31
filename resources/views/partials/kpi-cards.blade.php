@@ -2,7 +2,7 @@
     KPI tiles (dashboard, Lead Management, Quotations). Needs $kpis from DashboardService (key, label, value, icon, note, trend, href).
     Optional: $gridClass, e.g. "four" for a four-column row.
     Same look as the Finance / Zoho / Projects figures: no icon, the number carries the card's colour
-    (colours come from the card's position, see .kpi:nth-child in style.css).
+    (colours come from the card's position, see .kpi:nth-child in style.css; the engineer Rejected card is always red).
 --}}
 <section class="kpi-grid value-colored {{ $gridClass ?? '' }}" id="kpis" aria-label="Key figures">
     @foreach($kpis as $kpi)

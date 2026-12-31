@@ -4249,3 +4249,23 @@ textarea:focus, textarea:focus-visible,
 /* permissions matrix pager sits under the table like the other list tables */
 #matrixPager { margin-top: 0; }
 #permMatrix tr[hidden] { display: none; }
+
+/* ---------- iPhone: no automatic zoom when a field is focused ----------
+   iOS Safari zooms the page in when a focused field's text is smaller than 16px, so every field that opens
+   a keyboard or picker is 16px there. Pinch zoom stays available (the viewport tag is left alone).
+   -webkit-touch-callout exists only in iOS browsers, so Android and desktop never apply this block.
+   !important: it has to beat every smaller size set above, on a page or inline. Keep this block last. */
+@supports (-webkit-touch-callout: none) {
+  @media screen and (max-width: 1024px) {
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="range"], [type="button"], [type="submit"], [type="reset"]),
+    select,
+    textarea,
+    [contenteditable="true"] { font-size: 16px !important; }
+
+    /* narrow number boxes: room for the same digits at the larger size */
+    .items-table .li-qty { min-width: 64px; }
+    .items-table .li-price, .items-table td .li-price { width: 104px; }
+    .items-table th.th-price { width: 116px !important; }
+    .exp-items-table .col-qty { width: 88px; }
+  }
+}

@@ -101,6 +101,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/transfers', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'store']);
         Route::post('/transfers/{transfer}/approve', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'approve']);
         Route::post('/transfers/{transfer}/reject', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'reject']);
+        Route::post('/transfers/{transfer}/resubmit', [\App\Http\Controllers\Api\V1\TransferApiController::class, 'resubmit']);
 
         // Reports Mobile API
         Route::get('/reports', [\App\Http\Controllers\ReportController::class, 'index']);

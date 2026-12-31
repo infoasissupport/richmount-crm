@@ -54,6 +54,10 @@
         <div class="modal-foot" style="flex-wrap: wrap;">
             <button class="btn btn-ghost" type="button" onclick="closeTransferPopup('trDetailsModal')">Close</button>
             <span style="flex: 1;"></span>
+            <button class="btn btn-primary" type="button" id="trdResubmitBtn" hidden onclick="openTransferResubmit()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                Correct &amp; Resubmit
+            </button>
             <button class="btn btn-ghost" type="button" id="trdEditBtn" hidden onclick="trdEdit()">
                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
                 Edit
@@ -252,6 +256,64 @@
     </div>
 </div>
 
+{{-- 6. Correct & Resubmit a rejected transfer --}}
+<div class="modal-wrap" id="trResubmitModal" style="display: none;" onclick="if (event.target === this) closeTransferPopup('trResubmitModal')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="trrsTitle">
+        <div class="modal-head">
+            <div>
+                <h3 id="trrsTitle">Correct &amp; Resubmit Transfer</h3>
+                <p id="trrsSummary"></p>
+            </div>
+            <button class="icon-btn" type="button" onclick="closeTransferPopup('trResubmitModal')" aria-label="Close">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+        </div>
+        <form id="trResubmitForm" method="POST" action="" onsubmit="this.querySelector('[type=submit]').disabled = true">
+            @csrf
+            <div class="modal-body">
+                <div class="info-box" id="trrsRejectBox" style="background: var(--red-soft, #fdecec); color: var(--red); margin-bottom: 12px;" hidden>
+                    <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert"/></svg>
+                    <span id="trrsRejectText"></span>
+                </div>
+                <div class="form-grid">
+                    <div class="field">
+                        <label class="label req" for="trrsAmount">Corrected Amount (AED)</label>
+                        <input class="input" id="trrsAmount" name="amount" type="number" step="0.01" min="1" required>
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="trrsDate">Date</label>
+                        <input class="input" id="trrsDate" name="date" type="date" required min="{{ now()->startOfYear()->toDateString() }}" max="{{ now()->toDateString() }}">
+                    </div>
+                    <div class="field">
+                        <label class="label req" for="trrsMethod">Payment Method</label>
+                        <select class="select" id="trrsMethod" name="payment_method" required>
+                            <option value="cash">Cash</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                            <option value="card">Card</option>
+                            <option value="cheque" hidden>Cheque</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="trrsRef">Reference No.</label>
+                        <input class="input" id="trrsRef" name="reference_number" type="text" maxlength="100" placeholder="Optional bank / slip reference">
+                    </div>
+                    <div class="field span-2">
+                        <label class="label" for="trrsNotes">Correction Notes / Remarks</label>
+                        <textarea class="textarea" id="trrsNotes" name="notes" rows="2" maxlength="500" placeholder="Explain the correction for the receiver..."></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-ghost" type="button" onclick="closeTransferPopup('trResubmitModal')">Cancel</button>
+                <button class="btn btn-primary" type="submit" id="trrsSubmit">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                    Resubmit for Approval
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @push('scripts')
 <script>
     (function () {
@@ -346,7 +408,27 @@
             $id('trdVerifyBtn').hidden = !t.can.verify;
             $id('trdAdjustBtn').hidden = !t.can.adjust;
             $id('trdEditBtn').hidden = !(t.can.edit && typeof window.openEditTransferModal === 'function');
+            $id('trdResubmitBtn').hidden = !t.can.resubmit;
             show('trDetailsModal');
+        };
+
+        window.openTransferResubmit = function () {
+            if (!current || !current.urls || !current.urls.resubmit) return;
+            const raw = current.raw || {};
+            $id('trResubmitForm').action = current.urls.resubmit;
+            $id('trrsSummary').textContent = current.number + ' · ' + current.from + ' → ' + current.to;
+            $id('trrsAmount').value = raw.amount ?? current.amount ?? '';
+            $id('trrsDate').value = raw.date || new Date().toISOString().slice(0, 10);
+            $id('trrsMethod').value = raw.payment_method || 'cash';
+            $id('trrsRef').value = raw.reference_number || '';
+            $id('trrsNotes').value = raw.notes || '';
+            const reason = (current.rejectionReason || '').trim();
+            $id('trrsRejectBox').hidden = !reason;
+            $id('trrsRejectText').textContent = reason ? 'Rejection reason: ' + reason : '';
+            $id('trrsSubmit').disabled = false;
+            closeTransferPopup('trDetailsModal');
+            show('trResubmitModal');
+            $id('trrsAmount').focus();
         };
 
         window.trdEdit = function () {
@@ -475,7 +557,7 @@
 
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape') return;
-            ['trApproveModal', 'trRejectModal', 'trVerifyModal', 'trAdjustModal', 'trDetailsModal'].some(function (id) {
+            ['trResubmitModal', 'trApproveModal', 'trRejectModal', 'trVerifyModal', 'trAdjustModal', 'trDetailsModal'].some(function (id) {
                 if ($id(id).style.display !== 'none') { closeTransferPopup(id); return true; }
                 return false;
             });

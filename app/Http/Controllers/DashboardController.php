@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Branch;
 use App\Models\Lead;
+use App\Models\Project;
 use App\Models\User;
 use App\Services\DashboardService;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +30,16 @@ class DashboardController extends Controller
         // The Accountant's dashboard lists only awarded (won) quotations
         $awardedQuotations = $user->isAccountant()
             ? $this->dashboardService->getRecentQuotations($user, ['status' => 'awarded'] + $request->only(['search', 'period', 'quote_sort']))
+            : null;
+        // The Site in Charge's dashboard lists only the active projects (the same ones its first card counts)
+        $activeProjects = $user->isSiteInCharge()
+            ? Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])
+                ->when($request->filled('search'), function ($q) use ($request) {
+                    $term = '%'.trim((string) $request->query('search')).'%';
+                    $q->where(fn ($sq) => $sq->where('name', 'like', $term)->orWhere('client_name', 'like', $term));
+                })
+                ->latest()
+                ->paginate(15)
             : null;
         $branches = Branch::active()->get();
 
@@ -73,6 +84,7 @@ class DashboardController extends Controller
             'pipeline',
             'recentLeads',
             'awardedQuotations',
+            'activeProjects',
             'period',
             'pipelinePeriod',
             'engineers',

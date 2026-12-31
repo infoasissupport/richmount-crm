@@ -111,6 +111,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Check if user is Site in Charge (a user type added in Users & Roles).
+     */
+    public function isSiteInCharge(): bool
+    {
+        return $this->role_name === 'site_in_charge' || $this->hasRole('site_in_charge');
+    }
+
+    /**
      * Check if user is Project Engineer.
      */
     public function isEngineer(): bool

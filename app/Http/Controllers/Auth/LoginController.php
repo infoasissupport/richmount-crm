@@ -38,8 +38,9 @@ class LoginController extends Controller
         if (Auth::attempt($credentials, $remember)) {
             $user = Auth::user();
 
-            if (!$user->is_active) {
+            if (! $user->is_active) {
                 Auth::logout();
+
                 return back()->withErrors(['email' => 'This account has been deactivated. Please contact an administrator.']);
             }
 
@@ -47,13 +48,30 @@ class LoginController extends Controller
 
             AuditService::log('login', $user, 'User signed in successfully', null, null, $user->id);
 
+            $this->forgetInaccessibleIntendedPage($user);
+
             return redirect()->intended(route('dashboard'))
-                ->with('toast_success', 'Welcome back, ' . $user->name);
+                ->with('toast_success', 'Welcome back, '.$user->name);
         }
 
         return back()
             ->withInput($request->only('email', 'remember'))
             ->withErrors(['email' => 'These credentials do not match our records.']);
+    }
+
+    /**
+     * After signing in, go to the Dashboard instead of a leads or quotations page the user cannot open
+     * (e.g. the page another user type was on when the session expired).
+     */
+    private function forgetInaccessibleIntendedPage(User $user): void
+    {
+        $path = (string) parse_url((string) session('url.intended'), PHP_URL_PATH);
+
+        foreach (['leads' => 'leads.view', 'quotations' => 'quotes.view'] as $section => $permission) {
+            if (preg_match('#/'.$section.'(/|$)#', $path) && ! $user->can($permission)) {
+                session()->forget('url.intended');
+            }
+        }
     }
 
     /**
@@ -81,9 +99,9 @@ class LoginController extends Controller
             $request->session()->put('impersonator_super_admin_id', $originAdminId);
         }
 
-        AuditService::log('switch_user', $user, 'Switched to demo role: ' . $user->role_name, null, null, $user->id);
+        AuditService::log('switch_user', $user, 'Switched to demo role: '.$user->role_name, null, null, $user->id);
 
-        $message = 'Switched to ' . $user->name . ' (' . $user->role_label . ')';
+        $message = 'Switched to '.$user->name.' ('.$user->role_label.')';
 
         // The switcher can be triggered from /settings or /users; redirect to Dashboard if the target role lacks access there.
         $previousPath = (string) parse_url(url()->previous(), PHP_URL_PATH);
@@ -111,9 +129,9 @@ class LoginController extends Controller
         $request->session()->forget('impersonator_super_admin_id');
         $request->session()->regenerate();
 
-        AuditService::log('switch_user', $admin, 'Returned to Super Admin: ' . $admin->name, null, null, $admin->id);
+        AuditService::log('switch_user', $admin, 'Returned to Super Admin: '.$admin->name, null, null, $admin->id);
 
-        return redirect()->back()->with('toast_info', 'Returned to ' . $admin->name . ' (' . $admin->role_label . ')');
+        return redirect()->back()->with('toast_info', 'Returned to '.$admin->name.' ('.$admin->role_label.')');
     }
 
     /**

@@ -1,12 +1,14 @@
 {{--
     Work Flow tab shared by the project engineer and estimation reports: leads pending to quote, pending transfers
     and rejected expenses. Needs $quoteStatuses, $pendingToQuote, $pendingTransfers and $rejectedExpenses, from
-    ReportController::workFlowReport. Estimation users also get the Detailed Lead Report ($leads).
+    ReportController::workFlowReport. Estimation users also get the Detailed Lead Report ($leads);
+    site in charge users only get the transfers and rejected expenses.
 --}}
 @isset($leads)
     @include('reports.partials.estimation-leads')
 @endisset
 
+@unless(auth()->user()->isSiteInCharge())
 <section class="card" id="pendingQuote">
     <header class="card-head recent-head">
         <h2>Leads Pending to Quote ({{ $pendingToQuote->total() }})</h2>
@@ -69,6 +71,7 @@
     </div>
     {{ $pendingToQuote->links() }}
 </section>
+@endunless
 
 <section class="card" id="pendingTransfers">
     <header class="card-head recent-head">

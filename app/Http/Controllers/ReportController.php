@@ -46,7 +46,7 @@ class ReportController extends Controller
             return $this->estimationReport($request, $user);
         }
 
-        if ($user->isEngineer()) {
+        if ($user->isEngineer() || $user->isSiteInCharge()) {
             return $this->engineerReport($request, $user);
         }
 
@@ -305,11 +305,13 @@ class ReportController extends Controller
 
     /**
      * Project engineers' report: their own work flow, petty cash and recorded spend only.
+     * Site in charge users get the same report without the spend tab and the leads.
      * Project profit, VAT and other users' figures are not part of it.
      */
     private function engineerReport(Request $request, User $user): View|JsonResponse
     {
-        $reportType = in_array($request->get('type'), ['cashbook', 'spend'], true) ? $request->get('type') : 'work';
+        $tabs = $user->isSiteInCharge() ? ['cashbook'] : ['cashbook', 'spend'];
+        $reportType = in_array($request->get('type'), $tabs, true) ? $request->get('type') : 'work';
 
         if ($reportType === 'cashbook') {
             $ledger = $this->reportService->engineerCashLedger($user);
@@ -635,8 +637,8 @@ class ReportController extends Controller
         if (! $user->can('reports.view') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized access to reports.');
         }
-        // project financials (profit, invoices, VAT) are not shown to estimation or project engineers
-        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized access to reports.');
+        // project financials (profit, invoices, VAT) are not shown to estimation, project engineers or site in charge users
+        abort_if($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge(), 403, 'Unauthorized access to reports.');
 
         $detail = $this->reportService->projectFinancialDetail($project);
 
@@ -697,8 +699,8 @@ class ReportController extends Controller
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // the exports below are project financials; estimation users and project engineers export their own report instead
-        if ($user->isEstimation() || $user->isEngineer()) {
+        // the exports below are project financials; estimation, project engineers and site in charge users export their own report instead
+        if ($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge()) {
             return $this->reportExcel($this->ownReport($request, $user));
         }
         if ($report = $this->accountsReport($request)) {
@@ -738,8 +740,8 @@ class ReportController extends Controller
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // the exports below are project financials; estimation users and project engineers export their own report instead
-        if ($user->isEstimation() || $user->isEngineer()) {
+        // the exports below are project financials; estimation, project engineers and site in charge users export their own report instead
+        if ($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge()) {
             return $this->reportPdf($this->ownReport($request, $user), $user);
         }
         if ($report = $this->accountsReport($request)) {
@@ -868,10 +870,16 @@ class ReportController extends Controller
      */
     private function ownReportTab(Request $request, User $user): array
     {
-        return match (($user->isEstimation() ? 'estimation' : 'engineer').':'.$request->query('type')) {
+        $reportOwner = match (true) {
+            $user->isEstimation() => 'estimation',
+            $user->isSiteInCharge() => 'site',
+            default => 'engineer',
+        };
+
+        return match ($reportOwner.':'.$request->query('type')) {
             'estimation:leads' => $this->estimationLeadReport($request, $user),
-            'estimation:cash', 'engineer:cashbook' => $this->pettyCashReport($user),
-            'estimation:work', 'engineer:work' => $this->reportService->workFlowReport(
+            'estimation:cash', 'engineer:cashbook', 'site:cashbook' => $this->pettyCashReport($user),
+            'estimation:work', 'engineer:work', 'site:work' => $this->reportService->workFlowReport(
                 $user,
                 $this->pendingToQuoteQuery($request, $user)->get(),
                 $this->pendingTransfersQuery($request, $user)->get(),

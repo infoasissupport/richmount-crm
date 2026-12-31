@@ -3,6 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Branch;
+use App\Models\Expense;
+use App\Models\Lead;
+use App\Models\Project;
+use App\Models\Quotation;
+use App\Models\Transfer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -77,19 +83,19 @@ class RolePermissionTest extends TestCase
     {
         $userCount = User::count();
         $roleCount = Role::count();
-        $branchCount = \App\Models\Branch::count();
+        $branchCount = Branch::count();
         User::query()->update(['cash_balance' => 250]);
 
         $this->artisan('app:clear-dummy-data')->assertSuccessful();
 
         $this->assertSame($userCount, User::count());
         $this->assertSame($roleCount, Role::count());
-        $this->assertSame($branchCount, \App\Models\Branch::count());
-        $this->assertSame(0, \App\Models\Lead::count());
-        $this->assertSame(0, \App\Models\Quotation::count());
-        $this->assertSame(0, \App\Models\Project::count());
-        $this->assertSame(0, \App\Models\Expense::count());
-        $this->assertSame(0, \App\Models\Transfer::count());
+        $this->assertSame($branchCount, Branch::count());
+        $this->assertSame(0, Lead::count());
+        $this->assertSame(0, Quotation::count());
+        $this->assertSame(0, Project::count());
+        $this->assertSame(0, Expense::count());
+        $this->assertSame(0, Transfer::count());
         $this->assertSame(0.0, (float) User::firstOrFail()->cash_balance);
         $this->assertTrue(User::where('role_name', 'super_admin')->firstOrFail()->hasRole('super_admin'));
     }
@@ -97,7 +103,7 @@ class RolePermissionTest extends TestCase
     public function test_super_admin_can_create_custom_user_type_assign_permissions_and_create_employee_with_it(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
-        $branch = \App\Models\Branch::firstOrFail();
+        $branch = Branch::firstOrFail();
         $this->actingAs($superAdmin);
 
         // Create custom user type with specific permissions
@@ -155,7 +161,7 @@ class RolePermissionTest extends TestCase
     public function test_custom_user_type_can_copy_permissions_be_renamed_and_deleted_when_unused(): void
     {
         $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
-        $branch = \App\Models\Branch::firstOrFail();
+        $branch = Branch::firstOrFail();
         $this->actingAs($superAdmin);
 
         // Copy permissions from engineer when creating a new custom role
@@ -223,5 +229,61 @@ class RolePermissionTest extends TestCase
         $this->actingAs($engineer)
             ->post(route('roles.store'), ['display_name' => 'Unauthorized Role'])
             ->assertForbidden();
+    }
+
+    public function test_site_in_charge_loses_lead_and_quotation_access_but_keeps_the_rest(): void
+    {
+        $project = Project::whereNotNull('quotation_id')->whereNotNull('lead_id')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->first();
+        $role = Role::create(['name' => 'site_in_charge', 'guard_name' => 'web']);
+        $role->syncPermissions(Role::findByName('engineer', 'web')->permissions);
+        $siteInCharge = User::factory()->create(['role_name' => 'site_in_charge', 'branch_id' => $project->branch_id]);
+        $siteInCharge->syncRoles(['site_in_charge']);
+
+        (require database_path('migrations/2026_12_31_060333_revoke_leads_and_quotes_from_site_in_charge_role.php'))->up();
+
+        $this->actingAs($siteInCharge->fresh());
+        foreach (['dashboard', 'projects.index', 'expenses.index'] as $page) {
+            $this->get(route($page))
+                ->assertOk()
+                ->assertDontSee('title="Lead Management"', false)
+                ->assertDontSee('title="Quotations"', false)
+                ->assertSee('title="Projects"', false)
+                ->assertSee('title="Expenses"', false);
+        }
+        foreach (['leads.index', 'quotations.index'] as $page) {
+            $this->get(route($page))
+                ->assertForbidden()
+                ->assertSee("You don't have access to this page", false)
+                ->assertSee('Go to Dashboard')
+                ->assertSee('title="Projects"', false);
+        }
+
+        $this->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee($project->quotation->quote_number)
+            ->assertDontSee(route('quotations.builder', ['id' => $project->quotation->id]), false)
+            ->assertDontSee(route('leads.show', $project->lead), false);
+
+        $this->actingAs($engineer)->get(route('dashboard'))
+            ->assertSee('title="Lead Management"', false)
+            ->assertSee('title="Quotations"', false);
+    }
+
+    public function test_login_skips_an_intended_page_the_user_cannot_open(): void
+    {
+        $accountant = User::where('role_name', 'accountant')->first();
+        $estimation = User::where('role_name', 'estimation')->first();
+        $accountant->update(['password' => 'Secret-pass-1']);
+        $estimation->update(['password' => 'Secret-pass-1']);
+
+        $this->get(route('leads.index'))->assertRedirect(route('login'));
+        $this->post(route('login'), ['email' => $accountant->email, 'password' => 'Secret-pass-1'])
+            ->assertRedirect(route('dashboard'));
+        $this->post(route('logout'));
+
+        $this->get(route('leads.index'))->assertRedirect(route('login'));
+        $this->post(route('login'), ['email' => $estimation->email, 'password' => 'Secret-pass-1'])
+            ->assertRedirect(route('leads.index'));
     }
 }

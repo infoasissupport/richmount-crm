@@ -48,7 +48,8 @@ class ProjectController extends Controller
             ->with(['branch', 'assignedEngineer', 'quotation', 'lead'])
             // the engineer's row menu checks who may download each project's quotation
             ->when($user->isEngineer() && ! $request->wantsJson(), fn ($q) => $q->with(['quotation.lead', 'quotation.project']))
-            ->when($tab !== 'all', fn ($q) => $q->where('status', $tab))
+            ->when($tab === 'active', fn ($q) => $q->whereIn('status', ['open', 'inprogress']))
+            ->when(! in_array($tab, ['all', 'active'], true), fn ($q) => $q->where('status', $tab))
             ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->branch_id))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->search.'%';
@@ -62,6 +63,12 @@ class ProjectController extends Controller
             ->latest();
 
         $projects = $projectsQuery->paginate(15);
+
+        if ($user->isSiteInCharge() && ! $request->wantsJson()) {
+            $activeCount = Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])->count();
+
+            return view('projects.site-list', compact('projects', 'tab', 'activeCount'));
+        }
 
         // 2. Awaiting Activation (filtered by its own await_search / await_stage / await_branch):
         $awaitSearch = trim((string) $request->get('await_search', ''));

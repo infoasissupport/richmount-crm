@@ -11,7 +11,6 @@ use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Transfer;
 use App\Models\User;
-use App\Support\DateSort;
 use App\Support\ExpenseCategory;
 use App\Support\ReportCell;
 use Illuminate\Database\Eloquent\Builder;
@@ -163,8 +162,8 @@ class ReportService
      */
     public function pettyCashReport(User $user, array $history): array
     {
-        // the engineer's page has no notes column
-        $withNotes = ! $user->isEngineer();
+        // the engineer's and site in charge's page has no notes column
+        $withNotes = ! $user->isEngineer() && ! $user->isSiteInCharge();
         $totalDebit = round(array_sum(array_column($history, 'in')), 2);
         $totalCredit = round(array_sum(array_column($history, 'out')), 2);
 
@@ -222,7 +221,7 @@ class ReportService
         $counts = $this->workFlowCounts($user);
         $labels = $this->workFlowLabels($user);
 
-        return [
+        $report = [
             'title' => 'Work Flow',
             'filters' => $filters,
             'summary' => [
@@ -272,7 +271,7 @@ class ReportService
                         $transfer->fromUser?->name ?? 'Main Float / Company',
                         $transfer->toUser?->name,
                         (float) $transfer->amount,
-                        ReportCell::pill($transfer->statusLabel(), $transfer->statusTone()),
+                        ReportCell::pill($transfer->status === 'rejected' ? 'Rejected - '.$transfer->resubmitLabelFor($user) : $transfer->statusLabel(), $transfer->statusTone()),
                     ])->all(),
                 ],
                 [
@@ -300,6 +299,14 @@ class ReportService
                 ],
             ],
         ];
+
+        // site in charge users do not work with leads or quotations
+        if ($user->isSiteInCharge()) {
+            unset($report['summary'][$labels['leads']], $report['summary'][$labels['quotes']], $report['summary']['Pending to Quote']);
+            array_shift($report['tables']);
+        }
+
+        return $report;
     }
 
     /**
@@ -424,7 +431,7 @@ class ReportService
             'leads' => $this->workFlowLeadsQuery($user)->count(),
             'quotes' => $quotations->count(),
             'pending_quote' => $this->leadsPendingToQuoteQuery($user)->count(),
-            'transfers_pending' => Transfer::pendingInvolving($user)->count(),
+            'transfers_pending' => Transfer::openInWorkFlowOf($user)->count(),
             'expenses_rejected' => Expense::where('user_id', $user->id)->where('status', 'rejected')->count(),
         ];
     }
@@ -1292,7 +1299,7 @@ class ReportService
     }
 
     /**
-     * Accountant Work Flow workbook/PDF export covering VAT, Awarded Quotations, Payments, Leads, Project Expenses, and Transfers Pending.
+     * Accountant Work Flow workbook/PDF export covering VAT, Awarded Quotations, Payments, Leads, Project Expenses, Transfers Pending, and Rejected Expenses.
      *
      * @param  array{
      *     vat: array<string, mixed>,
@@ -1301,7 +1308,8 @@ class ReportService
      *     leads: Collection<int, Lead>,
      *     expenses: Collection<int, Expense>,
      *     expense_totals: array{count: int, subtotal: float, vat_amount: float, grand_total: float},
-     *     pending_transfers: Collection<int, Transfer>
+     *     pending_transfers: Collection<int, Transfer>,
+     *     rejected_expenses: Collection<int, Expense>
      * }  $payload
      * @param  list<string>  $filters
      * @return array{title: string, filters: list<string>, summary: array<string, string>, tables: list<array{title: string, columns: list<array{label: string, type: string}>, rows: list<list<mixed>>}>}
@@ -1322,6 +1330,7 @@ class ReportService
                 'Payment to Send' => 'AED '.number_format($paySummary['total_payable'], 2),
                 'Project Expenses' => 'AED '.number_format($expTotals['grand_total'], 2),
                 'Transfers Pending' => number_format($payload['pending_transfers']->count()),
+                'Rejected Expenses' => number_format($payload['rejected_expenses']->count()),
             ],
             'tables' => [
                 $this->vatReport()['tables'][0],
@@ -1460,6 +1469,29 @@ class ReportService
                         $tr->toUser?->name,
                         (float) $tr->amount,
                         ReportCell::pill($tr->statusLabel(), $tr->statusTone()),
+                    ])->all(),
+                ],
+                [
+                    'title' => 'Rejected Expenses',
+                    'columns' => [
+                        ['label' => 'Sl No', 'type' => 'text'],
+                        ['label' => 'Expense No', 'type' => 'reference'],
+                        ['label' => 'Date', 'type' => 'date'],
+                        ['label' => 'Submitted By', 'type' => 'person'],
+                        ['label' => 'Project', 'type' => 'text'],
+                        ['label' => 'Category', 'type' => 'text'],
+                        ['label' => 'Amount (AED)', 'type' => 'amount'],
+                        ['label' => 'Rejection Reason', 'type' => 'text'],
+                    ],
+                    'rows' => $payload['rejected_expenses']->values()->map(fn (Expense $exp, int $i): array => [
+                        $i + 1,
+                        $exp->expense_number,
+                        $exp->date,
+                        $exp->user?->name,
+                        $exp->project ? "{$exp->project->project_number} · {$exp->project->name}" : 'General / Overhead',
+                        $exp->categoryLabel(),
+                        (float) $exp->grand_total,
+                        $exp->rejection_reason ? ReportCell::pill($exp->rejection_reason, 'red') : null,
                     ])->all(),
                 ],
             ],

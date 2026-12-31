@@ -574,6 +574,25 @@ class ReportTest extends TestCase
             'status' => 'void',
         ]);
 
+        foreach (['EXP-WF-REJ' => 'fuel', 'EXP-WF-REJ-OTHER' => 'purchase'] as $number => $category) {
+            Expense::create([
+                'expense_number' => $number,
+                'project_id' => $projectA->id,
+                'branch_id' => $branch->id,
+                'user_id' => $engineer->id,
+                'category' => $category,
+                'vendor_name' => 'Rejected Supplier',
+                'date' => now()->toDateString(),
+                'type' => 'cash',
+                'subtotal' => 80,
+                'vat_rate' => 0,
+                'vat_amount' => 0,
+                'grand_total' => 80,
+                'status' => 'rejected',
+                'rejection_reason' => 'Bill photo is blurred',
+            ]);
+        }
+
         Transfer::create([
             'transfer_number' => 'TRF-WF-PENDING',
             'from_user_id' => $accountant->id,
@@ -602,7 +621,15 @@ class ReportTest extends TestCase
             ->assertSee('EXP-WF-B')
             ->assertDontSee('EXP-WF-VOID')
             ->assertSee('Transfers Pending')
-            ->assertSee('TRF-WF-PENDING');
+            ->assertSee('TRF-WF-PENDING')
+            ->assertSeeInOrder(['Rejected Expenses - Pending to Resubmit', 'EXP-WF-REJ', 'Bill photo is blurred']);
+
+        // Rejected Expenses: found by the submitter's name, narrowed by category
+        $this->get(route('reports.index', ['type' => 'work', 'rejected_search' => $engineer->name, 'rejected_category' => 'fuel', 'rejected_sort' => 'submitted_by-asc']))
+            ->assertOk()
+            ->assertViewHas('rejectedExpenses', fn ($rows) => $rows->contains('expense_number', 'EXP-WF-REJ')
+                && ! $rows->contains('expense_number', 'EXP-WF-REJ-OTHER')
+                && $rows->every(fn (Expense $expense) => $expense->status === 'rejected'));
 
         // Individual project filter on Project Expense Report
         $this->get(route('reports.index', ['type' => 'work', 'exp_project_id' => $projectA->id]))
@@ -626,6 +653,7 @@ class ReportTest extends TestCase
                     'leads',
                     'project_expenses' => ['totals', 'items'],
                     'pending_transfers',
+                    'rejected_expenses',
                 ],
             ]);
 
@@ -635,7 +663,7 @@ class ReportTest extends TestCase
             ->assertDownload('accountant_work_flow_'.now()->format('Y-m-d').'.xlsx');
         $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', ['type' => 'work']))->assertOk()->getContent());
 
-        foreach (['vat-201-return', 'awarded-quotations', 'payment-details', 'lead-report', 'project-expense-report', 'transfers-pending'] as $tableSlug) {
+        foreach (['vat-201-return', 'awarded-quotations', 'payment-details', 'lead-report', 'project-expense-report', 'transfers-pending', 'rejected-expenses'] as $tableSlug) {
             $this->get(route('reports.export', ['type' => 'work', 'table' => $tableSlug]))->assertOk();
             $this->assertStringStartsWith('%PDF', $this->get(route('reports.pdf', ['type' => 'work', 'table' => $tableSlug]))->assertOk()->getContent());
         }

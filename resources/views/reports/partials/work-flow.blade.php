@@ -1,12 +1,14 @@
 {{--
     Work Flow tab shared by the project engineer and estimation reports: leads pending to quote, pending transfers
     and rejected expenses. Needs $quoteStatuses, $pendingToQuote, $pendingTransfers and $rejectedExpenses, from
-    ReportController::workFlowReport. Estimation users also get the Detailed Lead Report ($leads).
+    ReportController::workFlowReport. Estimation users also get the Detailed Lead Report ($leads);
+    site in charge users only get the transfers and rejected expenses.
 --}}
 @isset($leads)
     @include('reports.partials.estimation-leads')
 @endisset
 
+@unless(auth()->user()->isSiteInCharge())
 <section class="card" id="pendingQuote">
     <header class="card-head recent-head">
         <h2>Leads Pending to Quote ({{ $pendingToQuote->total() }})</h2>
@@ -69,6 +71,7 @@
     </div>
     {{ $pendingToQuote->links() }}
 </section>
+@endunless
 
 <section class="card" id="pendingTransfers">
     <header class="card-head recent-head">
@@ -86,6 +89,7 @@
                         <option value="">All Status</option>
                         <option value="pending" @selected(request('transfer_status') === 'pending')>Pending Receiver Approval</option>
                         <option value="{{ \App\Models\Transfer::STATUS_RECEIVER_APPROVED }}" @selected(request('transfer_status') === \App\Models\Transfer::STATUS_RECEIVER_APPROVED)>Pending Accountant Verification</option>
+                        <option value="rejected" @selected(request('transfer_status') === 'rejected')>Rejected - Pending to Resubmit</option>
                     </select>
                 </span>
             </form>
@@ -130,7 +134,12 @@
                             @endif
                         </td>
                         <td data-label="Amount (AED)" class="num"><b>{{ number_format($transfer->amount, 2) }}</b></td>
-                        <td data-label="Status"><span class="pill pill-{{ $transfer->statusTone() }}"><i></i>{{ $transfer->statusLabel() }}</span></td>
+                        <td data-label="Status" @if($transfer->status === 'rejected') title="{{ $transfer->rejection_reason }}" @endif>
+                            <span class="pill pill-{{ $transfer->statusTone() }}"><i></i>{{ $transfer->statusLabel() }}</span>
+                            @if($transfer->status === 'rejected')
+                                <a class="t-needs" href="{{ route('expenses.index', ['transfer_search' => $transfer->transfer_number]) }}#transfersTable">{{ $transfer->resubmitLabelFor(auth()->user()) }}</a>
+                            @endif
+                        </td>
                     </tr>
                 @empty
                     <tr><td colspan="7" class="ta-c empty">{{ request()->filled('transfer_search') || request()->filled('transfer_status') ? 'No transfers match your search.' : 'No transfers waiting.' }}</td></tr>

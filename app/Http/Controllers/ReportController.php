@@ -46,7 +46,7 @@ class ReportController extends Controller
             return $this->estimationReport($request, $user);
         }
 
-        if ($user->isEngineer()) {
+        if ($user->isEngineer() || $user->isSiteInCharge()) {
             return $this->engineerReport($request, $user);
         }
 
@@ -111,7 +111,7 @@ class ReportController extends Controller
 
     /**
      * Work Flow tab for Accountant / Super Admin: VAT, Awarded Quotations, Receivable & Payable Details,
-     * Lead Report, Individual Project Full Expense Report, and Pending Transfers.
+     * Lead Report, Individual Project Full Expense Report, Pending Transfers, and Rejected Expenses.
      */
     private function accountantWorkFlow(Request $request): View|JsonResponse
     {
@@ -132,6 +132,7 @@ class ReportController extends Controller
                         'items' => $payload['expenses']->get(),
                     ],
                     'pending_transfers' => $payload['pending_transfers']->get(),
+                    'rejected_expenses' => $payload['rejected_expenses']->get(),
                 ],
             ]);
         }
@@ -145,6 +146,7 @@ class ReportController extends Controller
         $expenseTotals = $payload['expense_totals'];
         $projectExpenses = $payload['expenses']->paginate(15, ['*'], 'exp_page')->withQueryString()->fragment('workProjectExpenses');
         $pendingTransfers = $payload['pending_transfers']->paginate(10, ['*'], 'transfer_page')->withQueryString()->fragment('workTransfers');
+        $rejectedExpenses = $payload['rejected_expenses']->paginate(10, ['*'], 'rejected_page')->withQueryString()->fragment('workRejectedExpenses');
 
         $projectOptions = Project::orderBy('project_number')->get(['id', 'project_number', 'name']);
         $branchOptions = Branch::orderBy('name')->get(['id', 'name']);
@@ -167,7 +169,8 @@ class ReportController extends Controller
             'leads',
             'expenseTotals',
             'projectExpenses',
-            'pendingTransfers'
+            'pendingTransfers',
+            'rejectedExpenses'
         ));
     }
 
@@ -181,7 +184,8 @@ class ReportController extends Controller
      *     leads: Builder,
      *     expenses: Builder,
      *     expense_totals: array{count: int, subtotal: float, vat_amount: float, grand_total: float},
-     *     pending_transfers: Builder
+     *     pending_transfers: Builder,
+     *     rejected_expenses: Builder
      * }
      */
     private function accountantWorkFlowPayload(Request $request): array
@@ -224,7 +228,19 @@ class ReportController extends Controller
             'expenses' => $expenses,
             'expense_totals' => $this->reportService->accountantProjectExpenseTotals($expenses),
             'pending_transfers' => $this->accountantPendingTransfersQuery($request),
+            'rejected_expenses' => $this->accountantRejectedExpensesQuery($request),
         ];
+    }
+
+    /**
+     * Every rejected expense the viewer may see, whoever still has to resubmit it, for Accountant Work Flow.
+     *
+     * @return Builder<Expense>
+     */
+    private function accountantRejectedExpensesQuery(Request $request): Builder
+    {
+        return $this->filterRejectedExpenses($request, Expense::accessibleBy($request->user()), true)
+            ->with(['branch', 'user', 'vehicle', 'companyCard', 'items', 'approvedBy', 'verifiedBy']);
     }
 
     /**
@@ -305,11 +321,13 @@ class ReportController extends Controller
 
     /**
      * Project engineers' report: their own work flow, petty cash and recorded spend only.
+     * Site in charge users get the same report without the spend tab and the leads.
      * Project profit, VAT and other users' figures are not part of it.
      */
     private function engineerReport(Request $request, User $user): View|JsonResponse
     {
-        $reportType = in_array($request->get('type'), ['cashbook', 'spend'], true) ? $request->get('type') : 'work';
+        $tabs = $user->isSiteInCharge() ? ['cashbook'] : ['cashbook', 'spend'];
+        $reportType = in_array($request->get('type'), $tabs, true) ? $request->get('type') : 'work';
 
         if ($reportType === 'cashbook') {
             $ledger = $this->reportService->engineerCashLedger($user);
@@ -429,12 +447,12 @@ class ReportController extends Controller
         $search = trim((string) $request->query('transfer_search'));
         $status = (string) $request->query('transfer_status');
 
-        return Transfer::pendingInvolving($user)
+        return Transfer::openInWorkFlowOf($user)
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
                 ->where('transfer_number', 'like', "%{$search}%")
                 ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
                 ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
-            ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
+            ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED, 'rejected'], true), fn (Builder $query) => $query->where('status', $status))
             ->with(['fromUser', 'toUser'])
             ->tap(fn (Builder $query) => TableSort::query($query, 'transfer_sort', 'date', [
                 'number' => 'transfer_number',
@@ -452,12 +470,22 @@ class ReportController extends Controller
      */
     private function rejectedExpensesQuery(Request $request, User $user): Builder
     {
+        return $this->filterRejectedExpenses($request, Expense::where('user_id', $user->id));
+    }
+
+    /**
+     * @param  Builder<Expense>  $expenses
+     * @return Builder<Expense>
+     */
+    private function filterRejectedExpenses(Request $request, Builder $expenses, bool $searchSubmitter = false): Builder
+    {
         $search = trim((string) $request->query('rejected_search'));
         $category = (string) $request->query('rejected_category');
 
-        return Expense::where('user_id', $user->id)
+        return $expenses
             ->where('status', 'rejected')
-            ->when($search !== '', fn (Builder $query) => $this->searchExpenses($query, $search))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $this->searchExpenses($q, $search)
+                ->when($searchSubmitter, fn (Builder $q) => $q->orWhereHas('user', fn (Builder $u) => $u->where('name', 'like', "%{$search}%")))))
             ->when(array_key_exists($category, ExpenseCategory::options()), fn (Builder $query) => $query->where('category', $category))
             ->with('project')
             ->tap(fn (Builder $query) => TableSort::query($query, 'rejected_sort', 'date', $this->expenseSortColumns()));
@@ -598,13 +626,14 @@ class ReportController extends Controller
     }
 
     /**
-     * @return array<string, string|Builder<Project>>
+     * @return array<string, string|Builder<Project>|Builder<User>>
      */
     private function expenseSortColumns(): array
     {
         return [
             'number' => 'expense_number',
             'project' => Project::select('project_number')->whereColumn('projects.id', 'expenses.project_id'),
+            'submitted_by' => User::select('name')->whereColumn('users.id', 'expenses.user_id'),
             'category' => 'category',
             'vendor' => 'vendor_name',
             'paid_by' => 'type',
@@ -635,8 +664,8 @@ class ReportController extends Controller
         if (! $user->can('reports.view') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized access to reports.');
         }
-        // project financials (profit, invoices, VAT) are not shown to estimation or project engineers
-        abort_if($user->isEstimation() || $user->isEngineer(), 403, 'Unauthorized access to reports.');
+        // project financials (profit, invoices, VAT) are not shown to estimation, project engineers or site in charge users
+        abort_if($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge(), 403, 'Unauthorized access to reports.');
 
         $detail = $this->reportService->projectFinancialDetail($project);
 
@@ -697,8 +726,8 @@ class ReportController extends Controller
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // the exports below are project financials; estimation users and project engineers export their own report instead
-        if ($user->isEstimation() || $user->isEngineer()) {
+        // the exports below are project financials; estimation, project engineers and site in charge users export their own report instead
+        if ($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge()) {
             return $this->reportExcel($this->ownReport($request, $user));
         }
         if ($report = $this->accountsReport($request)) {
@@ -738,8 +767,8 @@ class ReportController extends Controller
         if (! $user->can('reports.export') && ! $user->isSuperAdmin() && ! $user->isAccountant()) {
             abort(403, 'Unauthorized to export reports.');
         }
-        // the exports below are project financials; estimation users and project engineers export their own report instead
-        if ($user->isEstimation() || $user->isEngineer()) {
+        // the exports below are project financials; estimation, project engineers and site in charge users export their own report instead
+        if ($user->isEstimation() || $user->isEngineer() || $user->isSiteInCharge()) {
             return $this->reportPdf($this->ownReport($request, $user), $user);
         }
         if ($report = $this->accountsReport($request)) {
@@ -817,6 +846,7 @@ class ReportController extends Controller
                 'expenses' => $payload['expenses']->get(),
                 'expense_totals' => $payload['expense_totals'],
                 'pending_transfers' => $payload['pending_transfers']->get(),
+                'rejected_expenses' => $payload['rejected_expenses']->get(),
             ], $this->filterLabels([
                 'Awarded search' => $request->query('awarded_search'),
                 'Payment direction' => $request->query('payment_direction') ? ucfirst((string) $request->query('payment_direction')) : null,
@@ -825,6 +855,8 @@ class ReportController extends Controller
                 'Project filter' => $selectedProject,
                 'Expense search' => $request->query('exp_search'),
                 'Transfers search' => $request->query('transfer_search'),
+                'Rejected expenses search' => $request->query('rejected_search'),
+                'Rejected expenses category' => ExpenseCategory::options()[(string) $request->query('rejected_category')] ?? null,
             ]));
 
             return $this->extractReportTable($report, $request->query('table'));
@@ -868,10 +900,16 @@ class ReportController extends Controller
      */
     private function ownReportTab(Request $request, User $user): array
     {
-        return match (($user->isEstimation() ? 'estimation' : 'engineer').':'.$request->query('type')) {
+        $reportOwner = match (true) {
+            $user->isEstimation() => 'estimation',
+            $user->isSiteInCharge() => 'site',
+            default => 'engineer',
+        };
+
+        return match ($reportOwner.':'.$request->query('type')) {
             'estimation:leads' => $this->estimationLeadReport($request, $user),
-            'estimation:cash', 'engineer:cashbook' => $this->pettyCashReport($user),
-            'estimation:work', 'engineer:work' => $this->reportService->workFlowReport(
+            'estimation:cash', 'engineer:cashbook', 'site:cashbook' => $this->pettyCashReport($user),
+            'estimation:work', 'engineer:work', 'site:work' => $this->reportService->workFlowReport(
                 $user,
                 $this->pendingToQuoteQuery($request, $user)->get(),
                 $this->pendingTransfersQuery($request, $user)->get(),

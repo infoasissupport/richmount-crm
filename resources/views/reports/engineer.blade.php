@@ -2,7 +2,7 @@
 
 {{--
     Reports page for project engineers: only their own work flow, petty cash and recorded spend.
-    No project profit, VAT or other users' figures. Needs $reportType (work|cashbook|spend) and, per tab,
+    Site in charge users share this page without the spend tab. No project profit, VAT or other users' figures. Needs $reportType (work|cashbook|spend) and, per tab,
     $pendingToQuote + $pendingTransfers + $rejectedExpenses (work), $ledger (cashbook) or $spend + $expenses (spend),
     from ReportController::engineerReport.
 --}}
@@ -22,7 +22,7 @@
         <h1>Reports</h1>
     </div>
     <nav class="rep-tabs" aria-label="Report type">
-        @foreach(['work' => 'Work Flow', 'cashbook' => 'My Petty Cash', 'spend' => 'Spend by Project'] as $tabKey => $tabLabel)
+        @foreach(['work' => 'Work Flow', 'cashbook' => 'My Petty Cash'] + (auth()->user()->isSiteInCharge() ? [] : ['spend' => 'Spend by Project']) as $tabKey => $tabLabel)
             <a href="{{ route('reports.index', ['type' => $tabKey]) }}" class="rep-tab {{ $reportType === $tabKey ? 'active' : '' }}" @if($reportType === $tabKey) aria-current="page" @endif>
                 {{ $tabLabel }}
             </a>

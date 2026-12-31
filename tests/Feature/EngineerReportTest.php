@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class EngineerReportTest extends TestCase
@@ -214,6 +215,28 @@ class EngineerReportTest extends TestCase
             ->assertDontSee('EXP-REJ-FUEL');
     }
 
+    public function test_work_flow_lists_rejected_transfers_the_user_has_to_resubmit(): void
+    {
+        $before = $this->actingAs($this->engineer)->getJson(route('reports.index', ['type' => 'work']))->json('counts.transfers_pending');
+        $this->transfer($this->engineer, $this->otherEngineer, 'rejected', 'TRF-TO-RESUBMIT');
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-WAITING');
+        $this->transfer($this->otherEngineer, $this->engineer, 'rejected', 'TRF-SENDER-RESUBMITS');
+        $this->transfer($this->otherEngineer, User::where('role_name', 'estimation')->firstOrFail(), 'rejected', 'TRF-NOT-MINE');
+
+        $this->get(route('reports.index'))->assertOk()
+            ->assertSee(['TRF-TO-RESUBMIT', 'TRF-WAITING', 'Pending to Resubmit</a>', 'TRF-SENDER-RESUBMITS', 'Waiting for Sender to Resubmit</a>'], false)
+            ->assertDontSee('TRF-NOT-MINE');
+        $this->get(route('reports.index', ['transfer_status' => 'rejected']))->assertOk()
+            ->assertSee('TRF-TO-RESUBMIT')
+            ->assertDontSee('TRF-WAITING');
+        $this->assertSame($before + 3, $this->getJson(route('reports.index', ['type' => 'work']))->json('counts.transfers_pending'));
+
+        $rows = $this->workbook($this->get(route('reports.export', ['type' => 'work', 'table' => 'transfers-pending', 'transfer_status' => 'rejected']))->assertOk())
+            ->getActiveSheet()->toArray();
+        $this->assertContains('TRF-TO-RESUBMIT', array_column($rows, 1));
+        $this->assertContains('Rejected - Pending to Resubmit', array_column($rows, 6));
+    }
+
     public function test_recorded_bills_filter_by_search_and_status(): void
     {
         $this->expense($this->engineer, 'EXP-BILL-APPROVED', 'approved');
@@ -358,5 +381,46 @@ class EngineerReportTest extends TestCase
         }
 
         $this->get(route('reports.export', ['type' => 'work', 'table' => 'no-such-table']))->assertNotFound();
+    }
+
+    public function test_site_in_charge_gets_only_own_work_flow_and_petty_cash(): void
+    {
+        $role = Role::create(['name' => 'site_in_charge', 'guard_name' => 'web']);
+        $role->syncPermissions(['dashboard.view', 'projects.view', 'expenses.view', 'expenses.create', 'transfers.view', 'transfers.create', 'reports.view', 'reports.export']);
+        $user = User::factory()->create(['role_name' => 'site_in_charge', 'branch_id' => $this->branch->id]);
+        $user->syncRoles(['site_in_charge']);
+        $this->expense($user, 'EXP-SITE-REJ', 'rejected');
+        $this->expense($user, 'EXP-SITE-OK', 'approved');
+        $this->expense($this->otherEngineer, 'EXP-OTHER-REJ', 'rejected');
+        $this->transfer($user, $this->otherEngineer, 'pending', 'TRF-SITE-PEND');
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-OTHER-PEND');
+        $this->actingAs($user);
+
+        // company reports and the spend tab fall back to the user's own Work Flow
+        foreach ([[], ['type' => 'work'], ['type' => 'spend'], ['type' => 'profitability'], ['type' => 'vat'], ['type' => 'cash']] as $query) {
+            $this->get(route('reports.index', $query))->assertOk()
+                ->assertViewIs('reports.engineer')
+                ->assertViewHas('reportType', 'work')
+                ->assertSeeInOrder(['Work Flow', 'My Petty Cash', 'Transfers Pending', 'TRF-SITE-PEND', 'Rejected Expenses', 'EXP-SITE-REJ'])
+                ->assertDontSee('Spend by Project')
+                ->assertDontSee('Leads Pending to Quote')
+                ->assertDontSee('EXP-OTHER-REJ')
+                ->assertDontSee('TRF-OTHER-PEND');
+        }
+
+        $this->get(route('reports.index', ['type' => 'cashbook']))->assertOk()
+            ->assertViewHas('reportType', 'cashbook')
+            ->assertSee($user->name.'_Petty Cash')
+            ->assertSee('EXP-SITE-OK');
+
+        $workbook = $this->workbook($this->get(route('reports.export', ['type' => 'work']))->assertOk());
+        $this->assertSame(['Transfers Pending', 'Rejected Expenses'], $workbook->getSheetNames());
+        $this->get(route('reports.pdf', ['type' => 'cashbook']))->assertOk();
+        foreach (['reports.export', 'reports.pdf'] as $download) {
+            foreach (['spend', 'profitability', 'vat', 'cash'] as $type) {
+                $this->get(route($download, ['type' => $type]))->assertForbidden();
+            }
+        }
+        $this->get(route('reports.project', Project::firstOrFail()))->assertForbidden();
     }
 }

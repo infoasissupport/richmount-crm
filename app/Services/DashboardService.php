@@ -227,6 +227,43 @@ class DashboardService
             ];
         }
 
+        if ($user->isSiteInCharge()) {
+            // Site in charge: active projects, and the expenses + internal transfers pending or rejected. Every count
+            // covers the same records as the list its card opens
+            $transferQuery = Transfer::accessibleBy($user);
+
+            return [
+                [
+                    'key' => 'active_projects',
+                    'label' => 'Active Projects',
+                    'value' => number_format((clone $projectQuery)->whereIn('status', ['open', 'inprogress'])->count()),
+                    'icon' => 'briefcase',
+                    'note' => 'Open and in progress',
+                    'trend' => null,
+                    'href' => route('projects.index', ['tab' => 'active']),
+                ],
+                [
+                    'key' => 'pending',
+                    'label' => 'Pending',
+                    'value' => number_format((clone $expenseQuery)->where('status', 'pending')->count()
+                        + (clone $transferQuery)->awaitingApproval()->count()),
+                    'icon' => 'clock',
+                    'note' => 'Expenses and internal transfers waiting for approval',
+                    'trend' => null,
+                    'href' => route('expenses.index', ['tab' => 'pending', 'transfer_status' => 'awaiting']),
+                ],
+                [
+                    'key' => 'rejected',
+                    'label' => 'Rejected',
+                    'value' => number_format((clone $expenseQuery)->where('status', 'rejected')->count()
+                        + (clone $transferQuery)->where('status', 'rejected')->count()),
+                    'icon' => 'alert',
+                    'note' => 'Rejected expenses and internal transfers',
+                    'trend' => null,
+                    'href' => route('expenses.index', ['tab' => 'rejected', 'transfer_status' => 'rejected']),
+                ],
+            ];
+        }
         // Custom user types: show KPI cards matching the permissions granted to that user type
         $kpi = fn (...$args) => $this->periodKpi($period, ...$args);
         $cards = [];

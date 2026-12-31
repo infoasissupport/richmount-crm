@@ -166,6 +166,23 @@
 
         {{-- User Profile Menu --}}
         @if($authUser)
+        @php
+            $impersonatorId = session('impersonator_super_admin_id');
+            $impersonatorAdmin = ($impersonatorId && ! $authUser->isSuperAdmin())
+                ? \App\Models\User::where('is_active', true)->find($impersonatorId)
+                : null;
+            if ($impersonatorAdmin && ! $impersonatorAdmin->isSuperAdmin()) {
+                $impersonatorAdmin = null;
+            }
+        @endphp
+        @if($impersonatorAdmin)
+            <form action="{{ route('auth.switch-back') }}" method="POST" style="margin: 0;">
+                @csrf
+                <button type="submit" class="btn btn-soft btn-sm" id="topbarReturnAdminBtn" title="Return to Super Admin ({{ $impersonatorAdmin->name }})" style="white-space: nowrap;">
+                    Return to Admin
+                </button>
+            </form>
+        @endif
         <div class="dropdown-wrap" style="position: relative;">
             <button class="tb-user" id="userBtn" type="button" data-tip="My account" aria-haspopup="true" aria-expanded="false" onclick="toggleUserMenu(event)">
                 <span class="tb-avatar" id="userAvatar" aria-hidden="true" data-role="{{ $authUser->role_name }}">@include('partials.avatar-face', ['faceUser' => $authUser])</span>
@@ -187,6 +204,15 @@
                 </div>
 
                 <div style="padding: 4px;">
+                    @if($impersonatorAdmin)
+                    <form action="{{ route('auth.switch-back') }}" method="POST" style="margin: 0;">
+                        @csrf
+                        <button type="submit" class="pop-item" style="background: none; border: none; width: 100%; cursor: pointer; color: var(--primary, #941C3C); font-weight: 600;">
+                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-log-out"/></svg>
+                            <span>Return to Admin ({{ $impersonatorAdmin->name }})</span>
+                        </button>
+                    </form>
+                    @endif
                     <a class="pop-item" href="{{ route('profile.edit') }}" style="text-decoration: none;">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user"/></svg>
                         <span>My Profile</span>

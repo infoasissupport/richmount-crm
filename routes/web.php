@@ -49,6 +49,7 @@ Route::middleware('guest')->group(function () {
 Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::post('/switch-user', [LoginController::class, 'switchUser'])->name('auth.switch-user');
+    Route::post('/switch-back-admin', [LoginController::class, 'switchBackToAdmin'])->name('auth.switch-back');
 
     // Dashboard
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');

@@ -55,6 +55,7 @@
                 <h2>Workflow &amp; Role Controls</h2>
             </header>
             <div class="set-list">
+                @if(auth()->user()?->isSuperAdmin())
                 <div class="set-row set-row-field">
                     <div class="set-text">
                         <strong>Current role</strong>
@@ -73,6 +74,7 @@
                         </span>
                     </form>
                 </div>
+                @endif
 
                 <div class="set-row set-row-field">
                     <div class="set-text">

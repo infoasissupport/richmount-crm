@@ -1696,4 +1696,80 @@ TXT;
         $this->assertNull($linkedVehicleExpense->fresh()->vehicle_id);
         $this->assertNull($linkedCardExpense->fresh()->company_card_id);
     }
+
+    public function test_estimation_user_can_only_edit_rejected_expenses(): void
+    {
+        $estimation = User::where('role_name', 'estimation')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        $expense = Expense::create([
+            'branch_id' => $branch->id,
+            'expense_number' => 'RMC-EXP-9950-27',
+            'user_id' => $estimation->id,
+            'category' => 'purchase',
+            'type' => 'cash',
+            'vendor_name' => 'POPULAR COMPUTERS',
+            'date' => now()->toDateString(),
+            'amount' => 1123,
+            'vat_amount' => 0,
+            'grand_total' => 1123,
+            'status' => 'pending',
+        ]);
+
+        // Pending expense: Estimation user does not see edit option on web or mobile API and gets 403 on update
+        $this->actingAs($estimation)->get('/expenses')
+            ->assertOk()
+            ->assertDontSee('data-edit-expense>', false)
+            ->assertDontSee('aria-label="Edit ' . $expense->expense_number . '"', false);
+
+        $this->actingAs($estimation, 'sanctum')->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $expense->id)
+            ->assertJsonPath('data.data.0.can_edit', false);
+
+        $this->actingAs($estimation)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'purchase',
+                'type' => 'cash',
+                'vendor_name' => 'Updated Name',
+                'date' => now()->toDateString(),
+                'grand_total' => 1123,
+                'vat_rate' => '0',
+            ])
+            ->assertForbidden();
+
+        // Accountant rejects the expense
+        $this->actingAs($accountant)
+            ->post("/finance/expenses/{$expense->id}/reject", ['reason' => 'Wrong amount'])
+            ->assertRedirect();
+
+        $this->assertSame('rejected', $expense->fresh()->status);
+
+        // Rejected expense: Estimation user now sees edit option and can resubmit
+        $this->actingAs($estimation)->get('/expenses')
+            ->assertOk()
+            ->assertSee('data-edit-expense', false)
+            ->assertSee('Edit &amp; Resubmit', false);
+
+        $this->actingAs($estimation, 'sanctum')->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $expense->id)
+            ->assertJsonPath('data.data.0.can_edit', true);
+
+        $this->actingAs($estimation)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'purchase',
+                'type' => 'cash',
+                'vendor_name' => 'POPULAR COMPUTERS LLC',
+                'date' => now()->toDateString(),
+                'grand_total' => 1123,
+                'vat_rate' => '0',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('pending', $expense->fresh()->status);
+        $this->assertSame('POPULAR COMPUTERS LLC', $expense->fresh()->vendor_name);
+    }
 }

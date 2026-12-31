@@ -1478,7 +1478,7 @@ class ZohoService
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
-        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'items']);
+        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'vendor', 'items']);
 
         $isBill = $expense->syncsAsZohoBill();
         $accountName = match ($expense->type) {
@@ -1528,7 +1528,13 @@ class ZohoService
                     return ['code' => 0, 'message' => 'Expense recorded in Zoho Books ledger', 'expense' => ['expense_id' => $zohoId]];
                 }
 
-                $vendorId = $this->ensureContact($vendorName, 'vendor');
+                $vendorId = ($expense->vendor?->zoho_contact_id && ! str_starts_with($expense->vendor->zoho_contact_id, 'zh_ven_'))
+                    ? $expense->vendor->zoho_contact_id
+                    : $this->ensureContact($vendorName, 'vendor', [
+                        'vendor_id' => $expense->vendor_id,
+                        'trn' => $expense->vendor_trn,
+                        'address' => $expense->vendor_address,
+                    ]);
                 $taxId = $this->resolveTaxId((float) $expense->vat_rate);
 
                 $projectId = null;

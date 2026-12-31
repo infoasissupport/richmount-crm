@@ -509,6 +509,17 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               ],
             ),
           ],
+          if (can['resubmit'] == true) ...[
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _resubmitTransfer(tr, details);
+              },
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Correct & Resubmit'),
+            ),
+          ],
           const SizedBox(height: 18),
           const Text('Approval History', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
@@ -608,6 +619,89 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       });
       if (mounted) {
         showAppSnack(context, res['message']?.toString() ?? 'Transfer rejected.');
+        await widget.auth.refreshMe().catchError((_) {});
+        _load();
+      }
+    } catch (e) {
+      if (mounted) showAppSnack(context, e.toString(), isError: true);
+    }
+  }
+
+  Future<void> _resubmitTransfer(Map<String, dynamic> tr, Map<String, dynamic> details) async {
+    final raw = (details['raw'] is Map) ? Map<String, dynamic>.from(details['raw'] as Map) : <String, dynamic>{};
+    final amountCtrl = TextEditingController(text: (raw['amount'] ?? details['amount'] ?? '').toString());
+    final notesCtrl = TextEditingController(text: (raw['notes'] ?? details['notes'] ?? '').toString());
+    final refCtrl = TextEditingController(text: (raw['reference_number'] ?? '').toString());
+    String method = (raw['payment_method'] ?? 'cash').toString();
+    final reason = (details['rejectionReason'] ?? '').toString().trim();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Resubmit ${details['number']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (reason.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text('Rejected reason: $reason', style: const TextStyle(color: RmColors.red, fontSize: 12.5)),
+                  ),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Corrected Amount (AED) *'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: ['cash', 'bank_transfer', 'card', 'cheque'].contains(method) ? method : 'cash',
+                  decoration: const InputDecoration(labelText: 'Payment Method'),
+                  items: const [
+                    DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                    DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Transfer')),
+                    DropdownMenuItem(value: 'card', child: Text('Card')),
+                  ],
+                  onChanged: (v) => setDlgState(() => method = v ?? 'cash'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: refCtrl,
+                  decoration: const InputDecoration(labelText: 'Reference No.'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Notes'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Resubmit')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final parsedAmount = double.tryParse(amountCtrl.text.trim()) ?? 0;
+    if (parsedAmount < 1) {
+      if (mounted) showAppSnack(context, 'Enter a valid amount of at least AED 1.', isError: true);
+      return;
+    }
+    try {
+      final res = await ApiClient.instance.postJson('/transfers/${asInt(tr['id'])}/resubmit', body: {
+        'amount': parsedAmount,
+        'payment_method': method,
+        'reference_number': refCtrl.text.trim(),
+        'notes': notesCtrl.text.trim(),
+      });
+      if (mounted) {
+        showAppSnack(context, res['message']?.toString() ?? 'Transfer resubmitted.');
         await widget.auth.refreshMe().catchError((_) {});
         _load();
       }

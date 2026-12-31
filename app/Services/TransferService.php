@@ -419,4 +419,66 @@ class TransferService
             return $transfer;
         });
     }
+
+    /**
+     * Correct a rejected internal transfer and resubmit it for approval.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function resubmitTransfer(Transfer $transfer, array $data, User $editor): Transfer
+    {
+        $transfer = DB::transaction(function () use ($transfer, $data, $editor) {
+            $previousStatus = $this->lockAndEnsureStatus($transfer, ['rejected']);
+            $previousAmount = (float) $transfer->amount;
+            $newAmount = (float) $data['amount'];
+
+            $transfer->forceFill([
+                'to_user_id' => $data['to_user_id'] ?? $transfer->to_user_id,
+                'date' => $data['date'] ?? $transfer->date,
+                'amount' => $newAmount,
+                'original_amount' => $newAmount,
+                'payment_method' => $data['payment_method'] ?? $transfer->payment_method,
+                'reference_number' => array_key_exists('reference_number', $data) ? $data['reference_number'] : $transfer->reference_number,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $transfer->notes,
+                'status' => 'pending',
+                'rejection_reason' => null,
+                'approved_by_id' => null,
+                'approved_at' => null,
+                'receiver_approved_by_id' => null,
+                'receiver_approved_at' => null,
+                'verification_remarks' => null,
+                'correction_reason' => null,
+                'corrected_by_id' => null,
+                'corrected_at' => null,
+                // Reset the 24-hour approval clock upon resubmission.
+                'created_at' => now(),
+            ])->save();
+
+            $transfer->refresh();
+
+            $this->logDecision(
+                'resubmitted',
+                $transfer,
+                $editor,
+                $previousStatus,
+                $data['notes'] ?? null,
+                sprintf(
+                    'Corrected and resubmitted transfer %s for AED %s (was AED %s)',
+                    $transfer->transfer_number,
+                    number_format($newAmount, 2),
+                    number_format($previousAmount, 2)
+                ),
+                ['amount' => $previousAmount],
+                ['amount' => $newAmount]
+            );
+
+            return $transfer;
+        });
+
+        if ($transfer->isEngineerToEngineer() || $transfer->isCashAllocation()) {
+            $transfer->toUser?->notify(new TransferApprovalRequestedNotification($transfer));
+        }
+
+        return $transfer;
+    }
 }

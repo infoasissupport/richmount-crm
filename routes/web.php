@@ -154,6 +154,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::get('/expenses/ledger/{user}', [ExpenseController::class, 'ledger'])->name('expenses.ledger');
     Route::post('/transfers', [TransferController::class, 'store'])->name('transfers.store');
     Route::put('/transfers/{transfer}', [TransferController::class, 'update'])->name('transfers.update');
+    Route::post('/transfers/{transfer}/resubmit', [TransferController::class, 'resubmit'])->name('transfers.resubmit');
 
     // Phase 4: Finance Approval Feed & Center
     Route::get('/finance', [FinanceController::class, 'index'])->name('finance.index');

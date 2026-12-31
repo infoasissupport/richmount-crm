@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Transfer\ResubmitTransferRequest;
 use App\Http\Requests\Transfer\StoreTransferRequest;
 use App\Models\Transfer;
 use App\Services\TransferService;
@@ -79,6 +80,20 @@ class TransferApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Transfer {$transfer->transfer_number} rejected.",
+        ]);
+    }
+
+    public function resubmit(ResubmitTransferRequest $request, Transfer $transfer): JsonResponse
+    {
+        $updated = $this->transferService->resubmitTransfer($transfer, $request->validated(), $request->user());
+
+        $updated->load(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user']);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Transfer {$updated->transfer_number} corrected and resubmitted for approval.",
+            'transfer' => $updated,
+            'details' => $updated->detailsPayload($request->user()),
         ]);
     }
 }

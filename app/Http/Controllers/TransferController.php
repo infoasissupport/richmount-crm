@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Transfer\ResubmitTransferRequest;
 use App\Http\Requests\Transfer\StoreTransferRequest;
 use App\Http\Requests\Transfer\UpdateTransferRequest;
 use App\Models\Transfer;
@@ -49,5 +50,25 @@ class TransferController extends Controller
         }
 
         return redirect()->back()->with('toast_success', "Transfer {$transfer->transfer_number} updated.");
+    }
+
+    /**
+     * Correct and resubmit a rejected transfer for approval.
+     */
+    public function resubmit(ResubmitTransferRequest $request, Transfer $transfer): RedirectResponse|JsonResponse
+    {
+        $updated = $this->transferService->resubmitTransfer($transfer, $request->validated(), $request->user());
+
+        $message = "Transfer {$updated->transfer_number} corrected and resubmitted for approval.";
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'transfer' => $updated,
+            ]);
+        }
+
+        return redirect()->back()->with('toast_success', $message);
     }
 }

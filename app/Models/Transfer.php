@@ -270,6 +270,7 @@ class Transfer extends Model
                 'verify' => $canVerify,
                 'adjust' => $canAdjust,
                 'edit' => ! $isViewerLocked && $viewer->can('update', $this),
+                'resubmit' => ! $isViewerLocked && $viewer->can('resubmit', $this),
             ],
             'urls' => [
                 'approve' => route('finance.transfers.approve', $this),
@@ -277,12 +278,16 @@ class Transfer extends Model
                 'verify' => route('finance.transfers.verify', $this),
                 'adjust' => route('finance.transfers.adjust', $this),
                 'update' => route('transfers.update', $this),
+                'resubmit' => route('transfers.resubmit', $this),
             ],
             'raw' => [
                 'id' => $this->id,
                 'transfer_number' => $this->transfer_number,
+                'to_user_id' => $this->to_user_id,
+                'date' => $this->date?->format('Y-m-d'),
                 'amount' => (float) $this->amount,
                 'payment_method' => $this->payment_method,
+                'reference_number' => $this->reference_number,
                 'notes' => $this->notes,
             ],
         ];

@@ -456,7 +456,7 @@ class EngineerTransferApprovalTest extends TestCase
         $transfer = $this->sendTransfer();
 
         $this->assertSame(
-            ['approve' => true, 'reject' => true, 'verify' => false, 'adjust' => false, 'edit' => false],
+            ['approve' => true, 'reject' => true, 'verify' => false, 'adjust' => false, 'edit' => false, 'resubmit' => false],
             $transfer->detailsPayload($this->receiver)['can']
         );
         $this->assertNotContains(true, $transfer->detailsPayload($this->sender)['can']);
@@ -708,5 +708,91 @@ class EngineerTransferApprovalTest extends TestCase
         $this->assertSame('transfer', $afterPoll['notifications'][0]['type']);
         $this->assertStringContainsString($transfer->transfer_number, $afterPoll['notifications'][0]['title']);
         $this->assertTrue($afterPoll['notifications'][0]['unread']);
+    }
+
+    public function test_sender_can_correct_and_resubmit_rejected_transfer_for_approval(): void
+    {
+        $transfer = $this->sendTransfer(600);
+
+        // Cannot resubmit while pending
+        $this->actingAs($this->sender)
+            ->post(route('transfers.resubmit', $transfer), [
+                'amount' => 630,
+                'payment_method' => 'cash',
+            ])
+            ->assertForbidden();
+
+        // Receiver rejects with corrected amount note
+        $this->actingAs($this->receiver)
+            ->post(route('finance.transfers.reject', $transfer), ['reason' => '630'])
+            ->assertRedirect();
+
+        $transfer->refresh();
+        $this->assertSame('rejected', $transfer->status);
+
+        // Receiver cannot resubmit; Sender sees resubmit action on detailsPayload and /expenses
+        $this->assertFalse($transfer->detailsPayload($this->receiver)['can']['resubmit']);
+        $this->assertTrue($transfer->detailsPayload($this->sender)['can']['resubmit']);
+
+        $this->actingAs($this->receiver)
+            ->post(route('transfers.resubmit', $transfer), [
+                'amount' => 630,
+                'payment_method' => 'cash',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->sender)->get('/expenses')
+            ->assertOk()
+            ->assertSee('id="trResubmitModal"', false)
+            ->assertSee('id="trdResubmitBtn"', false);
+
+        // Make created_at older than 24h before resubmitting so we verify the 24h window resets
+        $transfer->forceFill(['created_at' => now()->subDays(2)])->saveQuietly();
+
+        // Sender corrects amount to 630 and resubmits via web route
+        $this->actingAs($this->sender)
+            ->post(route('transfers.resubmit', $transfer), [
+                'amount' => 630,
+                'payment_method' => 'bank_transfer',
+                'reference_number' => 'REF-630',
+                'notes' => 'Corrected amount from 600 to 630',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $transfer->refresh();
+        $this->assertSame('pending', $transfer->status);
+        $this->assertNull($transfer->rejection_reason);
+        $this->assertEquals(630.00, (float) $transfer->amount);
+        $this->assertEquals(630.00, (float) $transfer->original_amount);
+        $this->assertSame('bank_transfer', $transfer->payment_method);
+        $this->assertSame('REF-630', $transfer->reference_number);
+        $this->assertFalse($this->receiver->fresh()->hasOverduePendingTransfer());
+
+        // Receiver rejects again, then test mobile API resubmit & final approval
+        $this->actingAs($this->receiver)
+            ->postJson("/api/v1/transfers/{$transfer->id}/reject", ['reason' => 'Confirm 635'])
+            ->assertOk();
+
+        $this->actingAs($this->sender, 'sanctum')
+            ->postJson("/api/v1/transfers/{$transfer->id}/resubmit", [
+                'amount' => 635,
+                'payment_method' => 'cash',
+                'notes' => 'Updated to 635 via mobile',
+            ])
+            ->assertOk()
+            ->assertJsonPath('transfer.status', 'pending')
+            ->assertJsonPath('details.status', 'pending');
+
+        // Receiver approves the resubmitted AED 635 transfer and balances move cleanly
+        [$senderBefore, $receiverBefore] = $this->balances();
+
+        $this->actingAs($this->receiver)
+            ->post(route('finance.transfers.approve', $transfer))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('approved', $transfer->fresh()->status);
+        $this->assertEquals([$senderBefore - 635.00, $receiverBefore + 635.00], $this->balances());
     }
 }

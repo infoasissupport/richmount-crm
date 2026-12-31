@@ -46,19 +46,86 @@ class AuthTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_authenticated_user_can_switch_demo_role(): void
+    public function test_only_super_admin_can_switch_profiles_and_see_switcher(): void
     {
-        $john = User::where('email', 'john.doe@richmount.ae')->first();
-        $aisha = User::where('email', 'aisha.rahman@richmount.ae')->first();
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
+        $estimation = User::where('role_name', 'estimation')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
 
-        $this->actingAs($john);
+        // Super Admin sees the switcher on Profile, Settings, and Users, and can switch
+        $this->actingAs($admin)->get('/profile')
+            ->assertOk()
+            ->assertSee('Switch Demo Role')
+            ->assertSee('id="userSwitch"', false);
 
-        $response = $this->post('/switch-user', [
-            'user_id' => $aisha->id,
+        $this->actingAs($admin)->get('/settings')
+            ->assertOk()
+            ->assertSee('id="switchRoleForm"', false);
+
+        $this->actingAs($admin)->get('/users')
+            ->assertOk()
+            ->assertSee('title="Switch to this user"', false);
+
+        foreach ([$estimation, $engineer, $accountant] as $nonAdmin) {
+            $this->actingAs($nonAdmin)->get('/profile')
+                ->assertOk()
+                ->assertSee('pf-grid is-single', false)
+                ->assertDontSee('Switch Demo Role')
+                ->assertDontSee('id="userSwitch"', false);
+
+            $this->actingAs($nonAdmin)->post('/switch-user', [
+                'user_id' => $admin->id,
+            ])->assertForbidden();
+
+            $this->actingAs($nonAdmin)->post('/switch-back-admin')->assertForbidden();
+
+            $this->assertSame($nonAdmin->id, auth()->id());
+        }
+
+        // Super Admin switches to Estimation user -> sees Return to Admin controls, can switch back
+        $this->actingAs($admin)->post('/switch-user', [
+            'user_id' => $estimation->id,
+        ])->assertRedirect();
+
+        $this->assertEquals($estimation->id, auth()->id());
+        $this->assertSame($admin->id, session('impersonator_super_admin_id'));
+
+        $this->get('/profile')
+            ->assertOk()
+            ->assertSee('id="topbarReturnAdminBtn"', false)
+            ->assertSee('id="returnAdminCard"', false)
+            ->assertDontSee('id="userSwitch"', false);
+
+        // Returning back restores Super Admin and clears the session marker
+        $this->post('/switch-back-admin')->assertRedirect();
+        $this->assertSame($admin->id, auth()->id());
+        $this->assertNull(session('impersonator_super_admin_id'));
+
+        $this->get('/profile')
+            ->assertOk()
+            ->assertDontSee('id="topbarReturnAdminBtn"', false)
+            ->assertDontSee('id="returnAdminCard"', false)
+            ->assertSee('id="userSwitch"', false);
+
+        // Custom user types (e.g. Site Manager) also appear in Switch Demo Role
+        \Spatie\Permission\Models\Role::create(['name' => 'site_manager', 'guard_name' => 'web']);
+        $siteManager = User::factory()->create([
+            'name' => 'Sneha',
+            'email' => 'sneha@richmount.ae',
+            'role_name' => 'site_manager',
+            'is_active' => true,
         ]);
+        $siteManager->assignRole('site_manager');
 
-        $response->assertRedirect();
-        $this->assertEquals($aisha->id, auth()->id());
+        $this->actingAs($admin)->get('/profile')
+            ->assertOk()
+            ->assertSee('Sneha')
+            ->assertSee('sneha@richmount.ae');
+
+        $this->actingAs($admin)->post('/switch-user', ['user_id' => $siteManager->id])
+            ->assertRedirect();
+        $this->assertSame($siteManager->id, auth()->id());
     }
 
     public function test_authenticated_user_can_logout(): void

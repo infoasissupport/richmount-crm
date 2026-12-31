@@ -17,8 +17,11 @@
 </section>
 
 {{-- layout: .pf-* rules in style.css (two columns on desktop, one column below 1200px) --}}
+@php
+    $showSwitchCard = auth()->user()?->isSuperAdmin() || isset($impersonatorAdmin);
+@endphp
 <div class="dash-scroll">
-    <div class="pf-grid">
+    <div class="pf-grid {{ $showSwitchCard ? '' : 'is-single' }}">
         <div class="pf-main">
             {{-- Profile summary --}}
             <section class="card pf-hero" id="profileCard">
@@ -43,7 +46,30 @@
                                     @method('DELETE')
                                     <button class="btn btn-ghost btn-sm" type="submit">Remove</button>
                                 </form>
-                            @endif
+                            @elseif(! empty($impersonatorAdmin))
+        {{-- Return to Super Admin when previewing another profile --}}
+        <section class="card pf-switch" id="returnAdminCard">
+            <header class="card-head">
+                <h2>Super Admin Session</h2>
+            </header>
+            <div class="user-switch" style="padding: 14px;">
+                <div class="us-item is-current">
+                    <span class="tb-avatar sm" data-role="super_admin">@include('partials.avatar-face', ['faceUser' => $impersonatorAdmin])</span>
+                    <div>
+                        <strong>{{ $impersonatorAdmin->name }}</strong>
+                        <small><span class="us-role">{{ $impersonatorAdmin->role_label }}</span><span class="us-email">{{ $impersonatorAdmin->email }}</span></small>
+                    </div>
+                    <form action="{{ route('auth.switch-back') }}" method="POST">
+                        @csrf
+                        <button type="submit" class="btn btn-primary btn-sm" id="returnToAdminBtn">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-log-out"/></svg>
+                            <span class="us-btn-label">Switch Back</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        @endif
                         </div>
                     </div>
                     <span class="role-chip pf-role">{{ $user->role_label }}</span>
@@ -130,7 +156,8 @@
             </div>
         </div>
 
-        {{-- Fast Switch User (Demo/Pairing Helper) --}}
+        @if(auth()->user()?->isSuperAdmin())
+        {{-- Fast Switch User (Super Admin only) --}}
         <section class="card pf-switch">
             <header class="card-head">
                 <h2>Switch Demo Role</h2>
@@ -159,6 +186,30 @@
                 @endforeach
             </div>
         </section>
+        @elseif(! empty($impersonatorAdmin))
+        {{-- Return to Super Admin when previewing another profile --}}
+        <section class="card pf-switch" id="returnAdminCard">
+            <header class="card-head">
+                <h2>Super Admin Session</h2>
+            </header>
+            <div class="user-switch" style="padding: 14px;">
+                <div class="us-item is-current">
+                    <span class="tb-avatar sm" data-role="super_admin">@include('partials.avatar-face', ['faceUser' => $impersonatorAdmin])</span>
+                    <div>
+                        <strong>{{ $impersonatorAdmin->name }}</strong>
+                        <small><span class="us-role">{{ $impersonatorAdmin->role_label }}</span><span class="us-email">{{ $impersonatorAdmin->email }}</span></small>
+                    </div>
+                    <form action="{{ route('auth.switch-back') }}" method="POST">
+                        @csrf
+                        <button type="submit" class="btn btn-primary btn-sm" id="returnToAdminBtn">
+                            <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-log-out"/></svg>
+                            <span class="us-btn-label">Switch Back</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        @endif
     </div>
 
     {{-- Permissions, grouped by module (leads.view → Leads: View) --}}

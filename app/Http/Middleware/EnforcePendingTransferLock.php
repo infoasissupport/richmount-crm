@@ -67,7 +67,7 @@ class EnforcePendingTransferLock
             return false;
         }
 
-        if ($request->routeIs('logout', 'auth.switch-user', 'notifications.*')) {
+        if ($request->routeIs('logout', 'auth.switch-user', 'auth.switch-back', 'notifications.*')) {
             return true;
         }
 

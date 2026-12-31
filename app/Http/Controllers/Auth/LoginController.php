@@ -61,22 +61,59 @@ class LoginController extends Controller
      */
     public function switchUser(Request $request): RedirectResponse
     {
+        $actor = $request->user();
+        $impersonatorId = session('impersonator_super_admin_id');
+        $impersonator = $impersonatorId ? User::where('is_active', true)->find($impersonatorId) : null;
+
+        abort_unless($actor?->isSuperAdmin() || $impersonator?->isSuperAdmin(), 403);
+
         $request->validate(['user_id' => 'required|exists:users,id']);
 
+        $originAdminId = $actor->isSuperAdmin() ? $actor->id : $impersonator->id;
         $user = User::findOrFail($request->user_id);
+
         Auth::login($user);
         $request->session()->regenerate();
+
+        if ($user->id === $originAdminId) {
+            $request->session()->forget('impersonator_super_admin_id');
+        } else {
+            $request->session()->put('impersonator_super_admin_id', $originAdminId);
+        }
 
         AuditService::log('switch_user', $user, 'Switched to demo role: ' . $user->role_name, null, null, $user->id);
 
         $message = 'Switched to ' . $user->name . ' (' . $user->role_label . ')';
 
-        // The switcher lives on the Settings page; a user without access to it would land on a 403.
-        if (! $user->can('settings.view') && ! $user->isSuperAdmin()) {
+        // The switcher can be triggered from /settings or /users; redirect to Dashboard if the target role lacks access there.
+        $previousPath = (string) parse_url(url()->previous(), PHP_URL_PATH);
+        if (
+            (! $user->isSuperAdmin() && str_starts_with($previousPath, '/users'))
+            || (! $user->can('settings.view') && ! $user->isSuperAdmin())
+        ) {
             return redirect()->route('dashboard')->with('toast_info', $message);
         }
 
         return redirect()->back()->with('toast_info', $message);
+    }
+
+    /**
+     * Switch back to the original Super Admin account after previewing another user.
+     */
+    public function switchBackToAdmin(Request $request): RedirectResponse
+    {
+        $adminId = session('impersonator_super_admin_id');
+        $admin = $adminId ? User::where('is_active', true)->find($adminId) : null;
+
+        abort_unless($admin && $admin->isSuperAdmin(), 403);
+
+        Auth::login($admin);
+        $request->session()->forget('impersonator_super_admin_id');
+        $request->session()->regenerate();
+
+        AuditService::log('switch_user', $admin, 'Returned to Super Admin: ' . $admin->name, null, null, $admin->id);
+
+        return redirect()->back()->with('toast_info', 'Returned to ' . $admin->name . ' (' . $admin->role_label . ')');
     }
 
     /**

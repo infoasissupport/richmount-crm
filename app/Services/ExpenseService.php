@@ -507,6 +507,23 @@ class ExpenseService
     }
 
     /**
+     * Link or create a Zoho vendor-list entry when Accounts approves a pending expense.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function assignVendorForApproval(Expense $expense, array $data, User $approver): Expense
+    {
+        if (empty($data['vendor_id']) && empty($data['create_vendor'])) {
+            return $expense;
+        }
+
+        $fields = $this->vendorFields($data, $approver, $expense);
+        $expense->update($fields);
+
+        return $expense->fresh();
+    }
+
+    /**
      * Approve expense (by Accountant/Admin).
      */
     public function approveExpense(Expense $expense, User $approver): Expense

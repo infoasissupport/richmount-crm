@@ -215,6 +215,28 @@ class EngineerReportTest extends TestCase
             ->assertDontSee('EXP-REJ-FUEL');
     }
 
+    public function test_work_flow_lists_rejected_transfers_the_user_has_to_resubmit(): void
+    {
+        $before = $this->actingAs($this->engineer)->getJson(route('reports.index', ['type' => 'work']))->json('counts.transfers_pending');
+        $this->transfer($this->engineer, $this->otherEngineer, 'rejected', 'TRF-TO-RESUBMIT');
+        $this->transfer($this->engineer, $this->otherEngineer, 'pending', 'TRF-WAITING');
+        $this->transfer($this->otherEngineer, $this->engineer, 'rejected', 'TRF-SENDER-RESUBMITS');
+        $this->transfer($this->otherEngineer, User::where('role_name', 'estimation')->firstOrFail(), 'rejected', 'TRF-NOT-MINE');
+
+        $this->get(route('reports.index'))->assertOk()
+            ->assertSee(['TRF-TO-RESUBMIT', 'TRF-WAITING', 'Pending to Resubmit</a>', 'TRF-SENDER-RESUBMITS', 'Waiting for Sender to Resubmit</a>'], false)
+            ->assertDontSee('TRF-NOT-MINE');
+        $this->get(route('reports.index', ['transfer_status' => 'rejected']))->assertOk()
+            ->assertSee('TRF-TO-RESUBMIT')
+            ->assertDontSee('TRF-WAITING');
+        $this->assertSame($before + 3, $this->getJson(route('reports.index', ['type' => 'work']))->json('counts.transfers_pending'));
+
+        $rows = $this->workbook($this->get(route('reports.export', ['type' => 'work', 'table' => 'transfers-pending', 'transfer_status' => 'rejected']))->assertOk())
+            ->getActiveSheet()->toArray();
+        $this->assertContains('TRF-TO-RESUBMIT', array_column($rows, 1));
+        $this->assertContains('Rejected - Pending to Resubmit', array_column($rows, 6));
+    }
+
     public function test_recorded_bills_filter_by_search_and_status(): void
     {
         $this->expense($this->engineer, 'EXP-BILL-APPROVED', 'approved');

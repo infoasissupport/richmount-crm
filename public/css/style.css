@@ -2017,6 +2017,24 @@ body.compact .content { gap: 12px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* "Return to Admin" in the top bar (viewing as another user): an icon button on phones, so the bar never outgrows the screen */
+.tb-return { white-space: nowrap; }
+.tb-return .ic { display: none; }
+@media (max-width: 600px) {
+  .tb-return { width: 38px; height: 38px; min-height: 0; padding: 0; justify-content: center; }
+  .tb-return .ic { display: block; width: 18px; height: 18px; }
+  .tb-return span { display: none; }
+}
+@media (max-width: 400px) {
+  .tb-right:has(.tb-return) .tb-user > .ic { display: none; }
+  .topbar:has(.tb-return) { gap: 4px; padding: 0 8px; }
+  .topbar:has(.tb-return) .tb-right { gap: 4px; }
+}
+@media (max-width: 350px) {
+  .topbar:has(.tb-return) .tb-logo { padding: 0 4px; }
+  .topbar:has(.tb-return) .tb-logo img { height: 30px; }
+}
+
 /* =========================================================
    Multi-page additions
    ========================================================= */
@@ -3391,7 +3409,9 @@ textarea:focus, textarea:focus-visible,
 .avatar.t-company { background: var(--dark); color: #fff; }
 .avatar.t-company .ic { width: 15px; height: 15px; }
 #transferList tr.needs-action td { background: var(--amber-soft); }
-#transferList .t-needs { margin-top: 2px; font-size: 10px; font-weight: 600; color: var(--amber); }
+#transferList .t-needs,
+#pendingTransfers .t-needs { margin-top: 2px; font-size: 10px; font-weight: 600; color: var(--amber); }
+#pendingTransfers .t-needs { display: block; text-decoration: underline; }
 
 
 @media (max-width: 1199px) {
@@ -3897,6 +3917,7 @@ textarea:focus, textarea:focus-visible,
 .eng-report-table td a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .eng-report-table .cell-text { overflow: hidden; text-overflow: ellipsis; }
 .eng-report-table .eng-reject-reason { max-width: 260px; vertical-align: middle; }
+@media (min-width: 1200px) { #workRejectedExpenses .eng-reject-reason { max-width: 150px; } }
 .eng-report-table .eng-reject-reason i { flex: none; }
 .eng-report-table .eng-reject-reason span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
@@ -4264,7 +4285,8 @@ textarea:focus, textarea:focus-visible,
   .eng-report-table .cell-text { max-width: none; min-width: 0; text-align: right; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .eng-report-table .cell-date .ic { display: none; }
   .eng-report-table .avatar.sm { width: 24px; height: 24px; font-size: 10px; }
-  .eng-report-table .eng-reject-reason { max-width: 100%; }
+  .eng-report-table td .pill.eng-reject-reason { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; padding: 3px 8px; border-radius: 10px; white-space: normal; }
+  .eng-report-table .eng-reject-reason span { overflow-wrap: anywhere; }
   .eng-report-table td .pill { height: 22px; padding: 0 8px; font-size: 11px; }
   .eng-report-table td .pill .ic { width: 12px; height: 12px; }
   .eng-report-table tbody { gap: 8px; }

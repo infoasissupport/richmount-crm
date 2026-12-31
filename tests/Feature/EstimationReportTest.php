@@ -172,6 +172,33 @@ class EstimationReportTest extends TestCase
         $this->getJson(route('reports.index'))->assertOk()->assertJsonPath('report_type', 'leads');
     }
 
+    public function test_work_flow_lists_rejected_transfers_sent_or_received_by_the_estimator(): void
+    {
+        [$engineer, $otherEngineer] = User::where('role_name', 'engineer')->take(2)->get()->all();
+
+        foreach ([
+            'TRF-EST-SENT' => [$this->estimator, $engineer],
+            'TRF-EST-RECEIVED' => [$engineer, $this->estimator],
+            'TRF-EST-OTHERS' => [$engineer, $otherEngineer],
+        ] as $number => [$from, $to]) {
+            Transfer::create([
+                'transfer_number' => $number,
+                'from_user_id' => $from->id,
+                'to_user_id' => $to->id,
+                'created_by_id' => $from->id,
+                'branch_id' => $this->branch->id,
+                'amount' => 100,
+                'payment_method' => 'cash',
+                'date' => now()->toDateString(),
+                'status' => 'rejected',
+            ]);
+        }
+
+        $this->actingAs($this->estimator)->get(route('reports.index', ['transfer_status' => 'rejected', 'transfer_sort' => 'number-desc']))->assertOk()
+            ->assertSeeInOrder(['TRF-EST-SENT', '>Pending to Resubmit</a>', 'TRF-EST-RECEIVED', 'Waiting for Sender to Resubmit</a>'], false)
+            ->assertDontSee('TRF-EST-OTHERS');
+    }
+
     public function test_search_box_names_the_table_columns_and_finds_a_lead_by_its_quote_number(): void
     {
         $quote = $this->quote($this->makeLead('Zeta Wanted Co'), 'sent');

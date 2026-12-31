@@ -14,7 +14,7 @@ class TransferPolicy
 
     public function view(User $user, Transfer $transfer): bool
     {
-        if (! $user->can('transfers.view')) {
+        if (!$user->can('transfers.view')) {
             return false;
         }
 
@@ -45,7 +45,7 @@ class TransferPolicy
     {
         return $user->can('transfers.edit')
             && $transfer->status === 'pending'
-            && ! $transfer->isEngineerToEngineer();
+            && !$transfer->isEngineerToEngineer();
     }
 
     /**
@@ -95,5 +95,28 @@ class TransferPolicy
     public function reject(User $user, Transfer $transfer): bool
     {
         return $this->approve($user, $transfer) || $this->verify($user, $transfer);
+    }
+
+    /**
+     * Rejected transfers may be corrected and resubmitted for approval by their sender/creator
+     * (or Super Admin / transfer editor for company allocations).
+     */
+    public function resubmit(User $user, Transfer $transfer): bool
+    {
+        if ($transfer->status !== 'rejected') {
+            return false;
+        }
+
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($transfer->isCashAllocation()) {
+            return $user->can('transfers.edit')
+                || ($user->can('transfers.create') && (int) $transfer->created_by_id === (int) $user->id);
+        }
+
+        return $user->can('transfers.create')
+            && ((int) $transfer->from_user_id === (int) $user->id || (int) $transfer->created_by_id === (int) $user->id);
     }
 }

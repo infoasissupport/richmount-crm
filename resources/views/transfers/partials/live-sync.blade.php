@@ -15,7 +15,7 @@
         const isEditingBusy = () => {
             const blockingModals = [
                 'transferModal', 'expenseModal', 'ledgerModal', 'editTransferModal',
-                'trEditModal', 'trApproveModal', 'trRejectModal', 'trVerifyModal', 'trAdjustModal',
+                'trEditModal', 'trApproveModal', 'trRejectModal', 'trVerifyModal', 'trAdjustModal', 'trResubmitModal',
             ];
             if (blockingModals.some(isVisibleModal)) return true;
 

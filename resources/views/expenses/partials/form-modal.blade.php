@@ -244,7 +244,7 @@
 
                     <div class="field">
                         <label class="label req" for="expAmountInclVat">Amount Incl. VAT (AED)</label>
-                        <input class="input" id="expAmountInclVat" name="grand_total" type="number" step="0.01" min="0.01" required placeholder="0.00">
+                        <input class="input" id="expAmountInclVat" name="grand_total" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00">
                     </div>
 
                     <div class="field">

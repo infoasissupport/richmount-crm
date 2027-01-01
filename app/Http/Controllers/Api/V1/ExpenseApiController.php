@@ -91,7 +91,7 @@ class ExpenseApiController extends Controller
 
         $vehicles = Vehicle::active()
             ->orderBy('registration_number')
-            ->get(['id', 'name', 'registration_number', 'ownership']);
+            ->get(['id', 'name', 'registration_number', 'ownership', 'make_model']);
 
         $cards = CompanyCard::active()
             ->orderBy('card_name')

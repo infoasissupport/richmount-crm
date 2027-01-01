@@ -48,8 +48,8 @@ class VehicleRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'ownership.required' => 'Choose whether this is a company vehicle or a non-company vehicle.',
-            'ownership.in' => 'Choose Company Vehicle or Non-Company Vehicle.',
+            'ownership.required' => 'Choose Company Vehicles or Non Company Vehicles.',
+            'ownership.in' => 'Choose Company Vehicles or Non Company Vehicles.',
         ];
     }
 }

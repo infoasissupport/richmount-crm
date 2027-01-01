@@ -93,8 +93,12 @@
                         <div class="field-inline">
                             <select class="select" id="expVehicle" name="vehicle_id" style="flex: 1; min-width: 0;" disabled>
                                 <option value="">Select Vehicle</option>
-                                @foreach($vehicles as $vehicle)
-                                    <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
+                                @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
+                                    <optgroup label="{{ $ownershipLabel }}" data-ownership="{{ $ownershipKey }}">
+                                        @foreach($vehicles->where('ownership', $ownershipKey) as $vehicle)
+                                            <option value="{{ $vehicle->id }}">{{ $vehicle->display_label }}</option>
+                                        @endforeach
+                                    </optgroup>
                                 @endforeach
                                 @if($canManageVehiclesAndCards)
                                     <option value="__add_new_vehicle__">+ Add New Vehicle...</option>
@@ -110,11 +114,13 @@
                             <div class="vehicle-quick-add" id="expNewVehicleField" hidden>
                                 <label class="label" for="expNewVehicleRegistration">New Vehicle Number</label>
                                 <div class="field-inline">
-                                    <input class="input" id="expNewVehicleRegistration" type="text" maxlength="32" placeholder="e.g. DXB A 12345" onkeydown="if(event.key === 'Enter'){event.preventDefault(); addVehicleFromExpense();}">
-                                    <select class="select" id="expNewVehicleOwnership" aria-label="Vehicle ownership">
-                                        <option value="">Ownership</option>
+                                    <input class="input" id="expNewVehicleRegistration" type="text" maxlength="32" placeholder="e.g. DD 58759" onkeydown="if(event.key === 'Enter'){event.preventDefault(); addVehicleFromExpense();}">
+                                    <input class="input" id="expNewVehicleModel" type="text" maxlength="100" aria-label="Make / Model" placeholder="e.g. NISSAN NAVARA" onkeydown="if(event.key === 'Enter'){event.preventDefault(); addVehicleFromExpense();}">
+                                </div>
+                                <div class="field-inline" style="margin-top: 8px;">
+                                    <select class="select" id="expNewVehicleOwnership" aria-label="Vehicle type" style="flex: 1 1 0;">
                                         @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
-                                            <option value="{{ $ownershipKey }}">{{ $ownershipKey === 'company' ? 'Company' : 'Non-Company' }}</option>
+                                            <option value="{{ $ownershipKey }}">{{ $ownershipLabel }}</option>
                                         @endforeach
                                     </select>
                                     <button class="btn btn-soft btn-sm" id="addExpenseVehicleButton" type="button" onclick="addVehicleFromExpense()">
@@ -826,9 +832,11 @@
         }
 
         const ownershipSelect = document.getElementById('expNewVehicleOwnership');
-        if (!ownershipSelect.value) {
-            newVehicleMessage.textContent = 'Choose Company Vehicle or Non-Company Vehicle.';
-            ownershipSelect.focus();
+        const modelInput = document.getElementById('expNewVehicleModel');
+        const makeModel = modelInput.value.trim();
+        if (!makeModel) {
+            newVehicleMessage.textContent = 'Enter the make / model.';
+            modelInput.focus();
             return;
         }
 
@@ -844,7 +852,7 @@
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                     'X-Requested-With': 'XMLHttpRequest',
                 },
-                body: JSON.stringify({ registration_number: registrationNumber, ownership: ownershipSelect.value }),
+                body: JSON.stringify({ registration_number: registrationNumber, make_model: makeModel, ownership: ownershipSelect.value }),
             });
             const result = await response.json();
 
@@ -857,11 +865,12 @@
             const option = document.createElement('option');
             option.value = result.vehicle.id;
             option.textContent = result.vehicle.display_label;
-            vehicleSelect.add(option, vehicleSelect.options[vehicleSelect.options.length - 1]);
+            vehicleSelect.querySelector('optgroup[data-ownership="' + result.vehicle.ownership + '"]').appendChild(option);
             vehicleSelect.value = String(result.vehicle.id);
             newVehicleField.hidden = true;
             newVehicleInput.value = '';
-            ownershipSelect.value = '';
+            modelInput.value = '';
+            ownershipSelect.selectedIndex = 0;
             syncVehicleDeleteButton();
         } catch (error) {
             newVehicleMessage.textContent = 'Could not add this vehicle. Please try again.';

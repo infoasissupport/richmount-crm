@@ -14,6 +14,7 @@ use App\Models\Vehicle;
 use App\Models\WorkCompletionCertificate;
 use App\Models\WorkCompletionPhoto;
 use App\Services\PdfService;
+use Database\Seeders\VehicleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -499,7 +500,7 @@ class ProjectTest extends TestCase
 
         $this->get(route('projects.show', $project))
             ->assertOk()
-            ->assertSee('TEST-DXB-1001 (Company Vehicle)');
+            ->assertSee('TEST-DXB-1001 - Toyota Hilux');
 
         $this->from(route('projects.show', $project))
             ->post(route('expenses.store'), [
@@ -528,11 +529,12 @@ class ProjectTest extends TestCase
 
         $this->postJson(route('vehicles.store'), [
             'registration_number' => 'DXB AA 87910',
+            'make_model' => 'RAV 4',
             'ownership' => 'non_company',
         ])->assertCreated()
             ->assertJsonPath('vehicle.registration_number', 'DXB AA 87910')
             ->assertJsonPath('vehicle.name', 'DXB AA 87910')
-            ->assertJsonPath('vehicle.display_label', 'DXB AA 87910 (Non-Company Vehicle)');
+            ->assertJsonPath('vehicle.display_label', 'DXB AA 87910 - RAV 4');
 
         $this->assertDatabaseHas('vehicles', [
             'registration_number' => 'DXB AA 87910',
@@ -540,6 +542,25 @@ class ProjectTest extends TestCase
             'ownership' => 'non_company',
             'is_active' => true,
         ]);
+    }
+
+    public function test_expense_form_groups_the_listed_vehicles_by_type(): void
+    {
+        $this->seed(VehicleSeeder::class);
+        $this->seed(VehicleSeeder::class);
+        $this->assertSame(18, Vehicle::count());
+
+        $this->actingAs(User::where('role_name', 'accountant')->firstOrFail())
+            ->get(route('expenses.index'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<optgroup label="Company Vehicles"',
+                'DD 58759 - NISSAN NAVARA',
+                '<optgroup label="Non Company Vehicles"',
+                'AA 87910 - RAV 4',
+                '</optgroup>',
+            ], false)
+            ->assertDontSee('<option value="">Ownership</option>', false);
     }
 
     public function test_vehicle_ownership_must_be_chosen_on_the_web(): void
@@ -566,7 +587,7 @@ class ProjectTest extends TestCase
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/v1/vehicles', ['registration_number' => 'DXB M 22222'])
             ->assertCreated()
-            ->assertJsonPath('vehicle.display_label', 'DXB M 22222 (Company Vehicle)');
+            ->assertJsonPath('vehicle.display_label', 'DXB M 22222');
 
         $this->assertDatabaseHas('vehicles', ['registration_number' => 'DXB M 22222', 'ownership' => 'company']);
 

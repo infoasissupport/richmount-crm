@@ -10,16 +10,20 @@ enum ExpenseCategory: string
 {
     case Purchase = 'purchase';
     case AssetPurchase = 'asset_purchase';
+    case AssetPurchaseVehicle = 'asset_purchase_vehicle';
     case Transportation = 'transport';
+    case Travelling = 'travelling';
     case Fuel = 'fuel';
-    case Wages = 'wages';
     case FoodRefreshment = 'meals';
     case Parking = 'parking';
     case PermitFee = 'permits';
+    case Wages = 'wages';
+    case Housekeeping = 'housekeeping';
+    case DigitalIt = 'digital_it';
     case Other = 'other';
 
     /**
-     * Keys from the previous list, renamed by the 2026_12_13 expense categories migration.
+     * Keys from previous category lists, kept for reading historical rows.
      *
      * @var array<string, string>
      */
@@ -33,48 +37,56 @@ enum ExpenseCategory: string
     public function label(): string
     {
         return match ($this) {
-            self::Purchase => 'Purchase (Materials / Fuel / Rental)',
-            self::AssetPurchase => 'Asset Purchase (Tools, Equipment & Vehicle)',
-            self::Transportation => 'Transportation & Delivery',
-            self::Fuel => 'Fuel (Vehicle)',
-            self::Wages => 'Wages',
-            self::FoodRefreshment => 'Food & Refreshment',
-            self::Parking => 'Parking',
-            self::PermitFee => 'Permit Fee',
-            self::Other => 'Other Expense',
+            self::Purchase => 'Purchase (Materials / Tools / Site Fuel / Rental)',
+            self::AssetPurchase => 'Asset Purchase (FA & Equipments)',
+            self::AssetPurchaseVehicle => 'Asset Purchase (Vehicle)',
+            self::Transportation => 'Delivery & Transportation Expense',
+            self::Travelling => 'Travelling Expense',
+            self::Fuel => 'Vehicle Fuel Expense',
+            self::FoodRefreshment => 'Food & Refreshment Expense',
+            self::Parking => 'Vehicle Parking Expense',
+            self::PermitFee => 'Permit & Gate Pass Expense',
+            self::Wages => 'Wages (Outside Labour)',
+            self::Housekeeping => 'Housekeeping Expense',
+            self::DigitalIt => 'Digital & IT Service Expense',
+            self::Other => 'Other Miscellaneous Expense',
         };
     }
 
     /**
-     * Fuel is always for a vehicle.
+     * Vehicle Fuel and Vehicle Parking expenses always require a vehicle.
      */
     public function requiresVehicle(): bool
     {
-        return $this === self::Fuel;
+        return $this === self::Fuel || $this === self::Parking;
     }
 
     /**
-     * Parking is charged to either a project or a vehicle (exactly one).
-     */
-    public function requiresProjectOrVehicle(): bool
-    {
-        return $this === self::Parking;
-    }
-
-    /**
-     * Wages need the party's name so Accounts can post them to the right ledger.
+     * Wages (Outside Labour) and Travelling Expense require a party name.
      */
     public function requiresPartyName(): bool
     {
-        return $this === self::Wages;
+        return $this === self::Wages || $this === self::Travelling;
     }
 
     /**
-     * Purchase and Asset Purchase expenses sync to Zoho Books Bills instead of Zoho Expenses.
+     * Travelling Expense requires a travel mode (Air / Metro / Taxi / Others).
+     */
+    public function requiresTravelMode(): bool
+    {
+        return $this === self::Travelling;
+    }
+
+    /**
+     * These three categories sync to Zoho Books Bills instead of Zoho Expenses:
+     * Purchase (Materials / Tools / Site Fuel / Rental), Asset Purchase (FA & Equipments), Asset Purchase (Vehicle).
      */
     public function syncsAsZohoBill(): bool
     {
-        return $this === self::Purchase || $this === self::AssetPurchase;
+        return match ($this) {
+            self::Purchase, self::AssetPurchase, self::AssetPurchaseVehicle => true,
+            default => false,
+        };
     }
 
     /**

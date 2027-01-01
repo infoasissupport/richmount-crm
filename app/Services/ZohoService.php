@@ -726,7 +726,7 @@ class ZohoService
     {
         $accounts = $this->getChartOfAccounts();
         $normalized = ExpenseCategory::LEGACY_KEYS[strtolower($category)] ?? strtolower($category);
-        $allowedTypes = ($forBill && $normalized === 'asset_purchase')
+        $allowedTypes = ($forBill && in_array($normalized, ['asset_purchase', 'asset_purchase_vehicle'], true))
             ? ['fixed_asset', 'other_current_asset', 'expense', 'cost_of_goods_sold', 'other_expense']
             : ['expense', 'cost_of_goods_sold', 'other_expense'];
 
@@ -738,15 +738,19 @@ class ZohoService
         });
 
         $keywords = match ($normalized) {
-            'fuel' => ['fuel', 'petrol', 'automobile', 'vehicle', 'diesel', 'travel'],
             'purchase' => ['material', 'cost of goods', 'job', 'purchase', 'supplies', 'hardware'],
-            'asset_purchase' => ['asset', 'tool', 'equipment', 'machinery', 'vehicle', 'repair', 'maintenance'],
+            'asset_purchase' => ['fa & equipment', 'equipment', 'machinery', 'tool', 'fixed asset', 'asset'],
+            'asset_purchase_vehicle' => ['asset purchase (vehicle)', 'vehicle', 'automobile', 'fixed asset', 'asset'],
+            'transport' => ['delivery', 'transport', 'freight', 'courier'],
+            'travelling' => ['travelling', 'travel', 'air', 'metro', 'taxi'],
+            'fuel' => ['vehicle fuel', 'fuel', 'petrol', 'diesel', 'automobile'],
             'meals' => ['food', 'refreshment', 'meal', 'entertainment', 'staff welfare'],
-            'transport' => ['transport', 'travel', 'freight', 'delivery'],
-            'parking' => ['parking', 'transport', 'travel'],
-            'wages' => ['wage', 'labor', 'labour', 'subcontract', 'contract'],
-            'permits' => ['permit', 'license', 'government', 'fee', 'municipality'],
-            default => ['other expense', 'general', 'miscellaneous', 'office'],
+            'parking' => ['vehicle parking', 'parking', 'toll', 'transport'],
+            'permits' => ['permit', 'gate pass', 'license', 'government', 'fee', 'municipality'],
+            'wages' => ['outside labour', 'wage', 'labor', 'labour', 'subcontract', 'contract'],
+            'housekeeping' => ['housekeeping', 'cleaning', 'janitorial', 'sanitation'],
+            'digital_it' => ['digital', 'it service', 'software', 'internet', 'computer', 'subscription'],
+            default => ['other miscellaneous', 'miscellaneous', 'other expense', 'general', 'office'],
         };
 
         foreach ($keywords as $kw) {
@@ -1474,7 +1478,8 @@ class ZohoService
 
     /**
      * Sync Approved Expense to Zoho Books:
-     * Purchase and Asset Purchase entries, and anything bought on credit, go to Bills; all other types go to Expenses.
+     * Purchase, Asset Purchase (FA & Equipments), Asset Purchase (Vehicle), and Credit Bills go to Bills;
+     * all other types go to Expenses.
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
@@ -1487,9 +1492,11 @@ class ZohoService
             default => $expense->companyCard ? $expense->companyCard->displayLabel() : "Company Credit Card - {$expense->branch->name}",
         };
 
-        // wages are paid to a party (labour supplier / worker): Accounts posts them to that party's ledger
+        // wages / travelling record the party's name; travelling also records its travel mode
         $vendorName = $expense->vendor_name ?: ($expense->wages_party ?: 'General Supplier');
-        $categoryText = $expense->categoryLabel().($expense->wages_party ? " - {$expense->wages_party}" : '');
+        $partySuffix = $expense->wages_party ? " - {$expense->wages_party}" : '';
+        $modeSuffix = ($modeLabel = $expense->travelModeLabel()) ? " ({$modeLabel})" : '';
+        $categoryText = $expense->categoryLabel().$partySuffix.$modeSuffix;
         $description = trim("{$categoryText}: {$expense->description}", ': ');
         $billNumber = mb_substr((string) ($expense->bill_number ?: $expense->expense_number), 0, 50);
 

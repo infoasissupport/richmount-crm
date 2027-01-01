@@ -29,6 +29,18 @@ class Expense extends Model
         self::TYPE_CREDIT_BILL => 'Credit Bill',
     ];
 
+    /**
+     * Modes offered for Travelling Expense.
+     *
+     * @var array<string, string>
+     */
+    public const TRAVEL_MODES = [
+        'air' => 'Air',
+        'metro' => 'Metro',
+        'taxi' => 'Taxi',
+        'others' => 'Others',
+    ];
+
     protected $fillable = [
         'expense_number',
         'vehicle_id',
@@ -37,6 +49,7 @@ class Expense extends Model
         'user_id',
         'category',
         'wages_party',
+        'travel_mode',
         'vendor_id',
         'vendor_name',
         'vendor_trn',
@@ -176,7 +189,21 @@ class Expense extends Model
     }
 
     /**
-     * Purchase and Asset Purchase expenses are synced to Zoho Books Bills instead of Expenses.
+     * Display label for the travel mode (Air / Metro / Taxi / Others).
+     */
+    public function travelModeLabel(?string $mode = null): ?string
+    {
+        $val = strtolower(trim((string) ($mode ?? $this->travel_mode)));
+        if ($val === '') {
+            return null;
+        }
+
+        return self::TRAVEL_MODES[$val] ?? ucfirst($val);
+    }
+
+    /**
+     * Purchase (Materials / Tools / Site Fuel / Rental), Asset Purchase (FA & Equipments),
+     * and Asset Purchase (Vehicle) sync to Zoho Books Bills instead of Expenses.
      */
     public function isZohoBillCategory(): bool
     {
@@ -240,6 +267,7 @@ class Expense extends Model
             'void_url' => auth()->user()?->can('void', $this) ? route('expenses.void', $this) : null,
             'category' => $this->category,
             'wages_party' => $this->wages_party,
+            'travel_mode' => $this->travel_mode,
             'vehicle_id' => $this->vehicle_id,
             'vehicle_label' => $this->vehicle?->display_label,
             'project_id' => $this->project_id,
@@ -290,7 +318,8 @@ class Expense extends Model
             ['Branch', $this->branch?->name],
             ['Date', $this->date?->format('d M Y')],
             ['Expense Type', $this->category ? $this->categoryLabel() : null],
-            ['Wages Party', $this->wages_party],
+            ['Party Name', $this->wages_party],
+            ['Travel Mode', $this->travelModeLabel()],
             ['Project', $this->project ? $this->project->project_number.' · '.$this->project->name : null],
             ['Vehicle', $this->vehicle?->display_label],
             ['Payment', match ($this->type) {

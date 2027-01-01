@@ -16,19 +16,33 @@ class StoreExpenseRequest extends FormRequest
 
     public function rules(): array
     {
+        $category = (string) $this->input('category');
+
         return [
-            // fuel is charged to its vehicle only: a project sent with it is ignored
-            'project_id' => ['exclude_if:category,'.ExpenseCategory::Fuel->value, 'nullable', 'exists:projects,id'],
-            // fuel is always for a vehicle; parking goes to a project or a vehicle, never both
+            // Vehicle Fuel & Vehicle Parking are charged to a vehicle only: any project sent with them is ignored
+            'project_id' => ['exclude_if:category,'.ExpenseCategory::Fuel->value.','.ExpenseCategory::Parking->value, 'nullable', 'exists:projects,id'],
+            // Vehicle Fuel & Vehicle Parking always require selecting an active vehicle
             'vehicle_id' => [
                 'exclude_unless:category,'.ExpenseCategory::Fuel->value.','.ExpenseCategory::Parking->value,
-                'required_if:category,'.ExpenseCategory::Fuel->value,
-                'required_without:project_id',
-                'nullable',
-                Rule::when($this->input('category') === ExpenseCategory::Parking->value, ['prohibits:project_id']),
+                'required',
+                'integer',
                 Rule::exists('vehicles', 'id')->where('is_active', true),
             ],
-            'wages_party' => ['exclude_unless:category,'.ExpenseCategory::Wages->value, 'required', 'string', 'max:150'],
+            'wages_party' => [
+                'exclude_unless:category,'.ExpenseCategory::Wages->value.','.ExpenseCategory::Travelling->value,
+                ($category === ExpenseCategory::Wages->value && $this->canUseVendorList())
+                    ? 'required_without:vendor_id'
+                    : 'required',
+                'nullable',
+                'string',
+                'max:150',
+            ],
+            'travel_mode' => [
+                'exclude_unless:category,'.ExpenseCategory::Travelling->value,
+                'required',
+                'string',
+                Rule::in(array_keys(Expense::TRAVEL_MODES)),
+            ],
             'branch_id' => ['nullable', 'exists:branches,id'],
             'category' => ['required', 'string', Rule::enum(ExpenseCategory::class)],
             // Accounts pick the vendor from the vendor list, or add a new one; other users type it in
@@ -86,13 +100,21 @@ class StoreExpenseRequest extends FormRequest
      */
     public function messages(): array
     {
+        $isParking = $this->input('category') === ExpenseCategory::Parking->value;
+        $isTravelling = $this->input('category') === ExpenseCategory::Travelling->value;
+
         return [
             'receipt.required' => 'Attach the receipt or bill for this expense.',
-            'vehicle_id.required_if' => 'Select the vehicle for this fuel expense.',
+            'vehicle_id.required' => $isParking
+                ? 'Select the vehicle for this parking expense.'
+                : 'Select the vehicle for this fuel expense.',
             'company_card_id.required' => 'Select the company card used for this expense.',
-            'vehicle_id.required_without' => 'Select a project or a vehicle for this expense.',
-            'vehicle_id.prohibits' => 'Parking is charged to a project or a vehicle, not both.',
-            'wages_party.required' => 'Enter the party name for these wages.',
+            'wages_party.required' => $isTravelling
+                ? 'Enter the party name for this travelling expense.'
+                : 'Enter the party name for these wages.',
+            'wages_party.required_without' => 'Select a party from Zoho or enter the party name for these wages.',
+            'travel_mode.required' => 'Select the travel mode (Air, Metro, Taxi, or Others).',
+            'travel_mode.in' => 'Travel mode must be Air, Metro, Taxi, or Others.',
             'vendor_name.required' => $this->boolean('create_vendor') ? "Enter the new vendor's name." : 'Enter the vendor this credit bill is owed to.',
             'payment_due_date.after_or_equal' => 'The payment due date cannot be before the invoice date.',
             'vendor_name.unique' => 'This vendor is already in the vendor list. Select it from the list instead.',

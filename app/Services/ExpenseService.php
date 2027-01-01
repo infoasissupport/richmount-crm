@@ -250,6 +250,12 @@ class ExpenseService
             $status = $autoApprove && ($data['auto_approve'] ?? true) ? 'approved' : 'pending';
 
             $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
+            $vendorFields = $this->vendorFields($data, $author);
+            $category = $data['category'] ?? ExpenseCategory::Purchase->value;
+            $wagesParty = $data['wages_party'] ?? null;
+            if ($category === ExpenseCategory::Wages->value && empty($wagesParty) && ! empty($vendorFields['vendor_name'])) {
+                $wagesParty = $vendorFields['vendor_name'];
+            }
 
             $expense = Expense::create([
                 'expense_number' => Expense::nextExpenseNumber($branchId),
@@ -257,9 +263,10 @@ class ExpenseService
                 'project_id' => $data['project_id'] ?? null,
                 'branch_id' => $branchId,
                 'user_id' => $data['user_id'] ?? $author->id,
-                'category' => $data['category'] ?? ExpenseCategory::Purchase->value,
-                'wages_party' => $data['wages_party'] ?? null,
-                ...$this->vendorFields($data, $author),
+                'category' => $category,
+                'wages_party' => $wagesParty,
+                'travel_mode' => $category === ExpenseCategory::Travelling->value ? ($data['travel_mode'] ?? null) : null,
+                ...$vendorFields,
                 'bill_number' => $data['bill_number'] ?? null,
                 'lpo_number' => $data['lpo_number'] ?? null,
                 'payment_terms' => $data['payment_terms'] ?? null,
@@ -447,12 +454,19 @@ class ExpenseService
             [$subtotal, $vatAmount, $grandTotal] = $this->resolveExpenseTotals($data, $vatRate, $lines);
             $type = $data['type'] ?? $expense->type;
 
+            $vendorFields = $this->vendorFields($data, $editor, $expense);
+            $wagesParty = $data['wages_party'] ?? null;
+            if ($data['category'] === ExpenseCategory::Wages->value && empty($wagesParty) && ! empty($vendorFields['vendor_name'])) {
+                $wagesParty = $vendorFields['vendor_name'];
+            }
+
             $expense->update([
                 'vehicle_id' => $data['vehicle_id'] ?? null,
                 'project_id' => $data['project_id'] ?? null,
                 'category' => $data['category'],
-                'wages_party' => $data['wages_party'] ?? null,
-                ...$this->vendorFields($data, $editor, $expense),
+                'wages_party' => $wagesParty,
+                'travel_mode' => $data['category'] === ExpenseCategory::Travelling->value ? ($data['travel_mode'] ?? null) : null,
+                ...$vendorFields,
                 'bill_number' => $data['bill_number'] ?? null,
                 'lpo_number' => $data['lpo_number'] ?? null,
                 'payment_terms' => $data['payment_terms'] ?? null,
@@ -518,6 +532,9 @@ class ExpenseService
         }
 
         $fields = $this->vendorFields($data, $approver, $expense);
+        if ($expense->category === ExpenseCategory::Wages->value && ! empty($fields['vendor_name'])) {
+            $fields['wages_party'] = $fields['vendor_name'];
+        }
         $expense->update($fields);
 
         return $expense->fresh();

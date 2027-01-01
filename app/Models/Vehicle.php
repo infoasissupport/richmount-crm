@@ -10,13 +10,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Vehicle extends Model
 {
     /**
-     * Who owns the vehicle, chosen when it is added.
+     * The vehicle's type, chosen when it is added.
      *
      * @var array<string, string>
      */
     public const OWNERSHIPS = [
-        'company' => 'Company Vehicle',
-        'non_company' => 'Non-Company Vehicle',
+        'company' => 'Company Vehicles',
+        'non_company' => 'Non Company Vehicles',
     ];
 
     protected $fillable = [
@@ -46,16 +46,17 @@ class Vehicle extends Model
         return $this->hasMany(Expense::class);
     }
 
-    public function ownershipLabel(): string
-    {
-        return self::OWNERSHIPS[$this->ownership] ?? self::OWNERSHIPS['company'];
-    }
-
     /**
-     * The vehicle number with its ownership, e.g. "DXB AA 87910 (Non-Company Vehicle)".
+     * The vehicle number with its make / model (or its name when that is blank), e.g. "DD 58759 - NISSAN NAVARA".
      */
     protected function displayLabel(): Attribute
     {
-        return Attribute::get(fn (): string => "{$this->registration_number} ({$this->ownershipLabel()})");
+        return Attribute::get(function (): string {
+            $description = $this->make_model ?: $this->name;
+
+            return $description && $description !== $this->registration_number
+                ? "{$this->registration_number} - {$description}"
+                : $this->registration_number;
+        });
     }
 }

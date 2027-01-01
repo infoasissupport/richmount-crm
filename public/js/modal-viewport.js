@@ -7,7 +7,7 @@
 (function () {
   if (!(window.CSS && CSS.supports && CSS.supports('-webkit-touch-callout', 'none'))) return;
 
-  var POPUPS = '.modal-wrap, .drawer-wrap, .fp-wrap';
+  var POPUPS = '.modal-wrap, .drawer-wrap, .fp-wrap, .sel-sheet';
   var EDITABLE = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=true]';
   var SHORT_HEIGHT = 260; // landscape with keyboard: too low for a fixed header and footer
 

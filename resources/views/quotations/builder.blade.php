@@ -176,7 +176,7 @@
             <li class="{{ $curr >= 5 ? 'done' : '' }}"><span>5</span><em class="st-label">Awarded</em></li>
         </ol>
         @if($isReadOnly)
-        <div style="display: flex; align-items: center; gap: 10px;">
+        <div class="q-readonly-note" style="display: flex; align-items: center; gap: 10px;">
             <span style="font-size: 12px; color: var(--muted, #64748B); display: inline-flex; align-items: center; gap: 5px;">
                 <svg class="ic xs" style="width: 13px; height: 13px;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-bookmark"/></svg>
                 Read-only &mdash; {{ $statusLabel }}
@@ -1853,6 +1853,16 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
             if (btn) btn.setAttribute('aria-expanded', 'false');
         });
     }
+    // title and close button, shown only on phones where the menu is a bottom sheet (.menu-sheet-head in style.css)
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.catalog-wrap > .catalog-menu').forEach(function (menu) {
+            var head = document.createElement('div');
+            head.className = 'menu-sheet-head';
+            head.innerHTML = '<span></span><button type="button" class="act" data-menu-close aria-label="Close"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>';
+            head.querySelector('span').textContent = menuButtonFor(menu).textContent.trim();
+            menu.prepend(head);
+        });
+    });
     function toggleMenu(menu) {
         var open = menu.hidden;
         closeMenus(menu);
@@ -2146,6 +2156,10 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
         var menuBtn = e.target.closest('[data-menu-btn]');
         if (menuBtn) {
             toggleMenu(document.getElementById(menuBtn.dataset.menuBtn));
+            return;
+        }
+        if (e.target.closest('[data-menu-close]')) {
+            closeMenus();
             return;
         }
         var item = e.target.closest('[data-catalog-desc]');

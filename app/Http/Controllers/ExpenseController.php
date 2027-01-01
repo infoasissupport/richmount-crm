@@ -64,12 +64,12 @@ class ExpenseController extends Controller
             ->with('branch');
         $engineers = (clone $engineersQuery)->get();
 
-        // Active staff with petty cash access who can receive a cash transfer
+        // Active staff with petty cash access who can receive a cash transfer (across all branches)
         $transferRecipients = User::whereIn('role_name', $pettyCashRoles)
             ->where('is_active', true)
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
+            ->with('branch:id,name,short_name')
             ->orderBy('name')
-            ->get(['id', 'name', 'role_name']);
+            ->get(['id', 'name', 'role_name', 'branch_id']);
 
         // 3. Internal Transfers — those waiting for this user's approval always come first, however old
         $transfersAwaitingMyApproval = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])

@@ -105,7 +105,7 @@ class ExpenseApiController extends Controller
 
         $recipients = User::whereIn('role_name', User::pettyCashRoleNames())
             ->where('is_active', true)
-            ->when(! $user->all_branches && ! $user->isSuperAdmin() && ! $user->isAccountant(), fn ($q) => $q->where('branch_id', $user->branch_id))
+            ->with('branch:id,name,short_name')
             ->orderBy('name')
             ->get(['id', 'name', 'role_name', 'branch_id', 'cash_balance']);
 

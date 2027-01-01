@@ -472,9 +472,17 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
     } catch (_) {}
   }
 
+  bool get _canDirectApprove => widget.auth.can('quotes.approve');
+  bool get _canApproveAndSend =>
+      _canDirectApprove &&
+      widget.auth.can('quotes.send') &&
+      (widget.auth.role == 'estimation' || widget.auth.role == 'super_admin');
+
   Map<String, dynamic> _buildPayload({
     bool submitForApproval = false,
     bool includeLeadAndSaveMeta = true,
+    String? shareMode,
+    String? recipient,
   }) {
     final itemsPayload = _items.map((e) => e.toPayload()).toList();
     return {
@@ -509,6 +517,8 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
               })
           .toList(),
       if (submitForApproval) 'submit_for_approval': true,
+      if (submitForApproval && shareMode != null) 'share_mode': shareMode,
+      if (submitForApproval && recipient != null && recipient.isNotEmpty) 'recipient': recipient,
     };
   }
 
@@ -525,41 +535,91 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
       return;
     }
 
+    String? chosenShareMode;
+    String? chosenRecipient;
+
     if (submitForApproval) {
+      final shareModes = const ['Gmail', 'WhatsApp', 'Outlook', 'Client Portal', 'Tender Submission', 'In-Person'];
+      var selectedMode = shareModes.first;
+      final recipientCtrl = TextEditingController();
+
+      final titleText = _canApproveAndSend
+          ? 'Approve & Send Quotation?'
+          : (_canDirectApprove ? 'Approve Quotation?' : 'Submit for approval?');
+      final bodyText = _canApproveAndSend
+          ? 'This saves your latest edits, approves the quotation, generates its quote number, and marks it as Sent.'
+          : (_canDirectApprove
+              ? 'This saves your latest edits and marks the quotation as Approved.'
+              : 'This saves your latest edits and routes the quotation for approval.');
+      final confirmText = _canApproveAndSend
+          ? 'Approve & Send'
+          : (_canDirectApprove ? 'Approve Quotation' : 'Submit');
+
       final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Submit for approval?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _outputType == 'tech'
-                    ? 'Technical Quote (No Pricing)'
-                    : 'Grand Total: ${formatAed(_grandTotal)} (Subtotal ${formatAed(_subtotal)})',
-                style: const TextStyle(fontWeight: FontWeight.w700),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(titleText),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _outputType == 'tech'
+                        ? 'Technical Quote (No Pricing)'
+                        : 'Grand Total: ${formatAed(_grandTotal)} (Subtotal ${formatAed(_subtotal)})',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    bodyText,
+                    style: const TextStyle(fontSize: 13, color: RmColors.textMuted),
+                  ),
+                  if (_canApproveAndSend) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedMode,
+                      decoration: const InputDecoration(labelText: 'Mode of Share'),
+                      items: shareModes.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => selectedMode = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: recipientCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Send to (optional)',
+                        hintText: 'name@company.com',
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'This saves your latest edits and routes the quotation for approval.',
-                style: TextStyle(fontSize: 13, color: RmColors.textMuted),
-              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(confirmText)),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
-          ],
         ),
       );
+      chosenShareMode = selectedMode;
+      chosenRecipient = recipientCtrl.text.trim();
+      recipientCtrl.dispose();
       if (ok != true) return;
     }
 
     _autosaveTimer?.cancel();
     setState(() => _saving = true);
     try {
-      final payload = _buildPayload(submitForApproval: submitForApproval);
+      final payload = _buildPayload(
+        submitForApproval: submitForApproval,
+        shareMode: chosenShareMode,
+        recipient: chosenRecipient,
+      );
       final res = _isEdit
           ? await ApiClient.instance.putJson('/quotations/${widget.quotationId}', body: payload)
           : await ApiClient.instance.postJson('/quotations', body: payload);
@@ -1802,7 +1862,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                             child: Text(_quoteStatus == 'pending' ? 'Save Changes' : 'Save Draft'),
                           ),
                         ),
-                        if (_quoteStatus != 'pending' && widget.auth.can('quotes.submit')) ...[
+                        if (_quoteStatus != 'pending' && (_canDirectApprove || widget.auth.can('quotes.submit'))) ...[
                           const SizedBox(width: 10),
                           Expanded(
                             child: ElevatedButton(
@@ -1813,7 +1873,11 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                                       height: 18,
                                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                     )
-                                  : const Text('Submit for Approval'),
+                                  : Text(
+                                      _canApproveAndSend
+                                          ? 'Approve & Send'
+                                          : (_canDirectApprove ? 'Approve Quotation' : 'Submit for Approval'),
+                                    ),
                             ),
                           ),
                         ],

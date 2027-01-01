@@ -15,6 +15,7 @@ use App\Services\DashboardService;
 use App\Services\QuotationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class QuotationApiController extends Controller
 {
@@ -96,18 +97,26 @@ class QuotationApiController extends Controller
         }
 
         $quote = $this->quotationService->createDraft($lead, $request->validated(), $request->user());
-        $submitted = false;
-        if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote)) {
-            $this->quotationService->submitForApproval($quote, $request->user());
-            $submitted = true;
-        }
+        $outcome = $request->boolean('submit_for_approval')
+            ? $this->quotationService->finalizeAfterSave(
+                $quote,
+                $request->user(),
+                $request->only(['share_mode', 'output_mode', 'recipient', 'message'])
+            )
+            : null;
+        $quote = $quote->fresh();
+
+        $createMessage = match ($outcome) {
+            'approved_and_sent' => "Quotation {$quote->quote_number} created, approved and sent to customer.",
+            'approved' => $quote->quote_number ? "Quotation {$quote->quote_number} created and approved." : 'Quotation created and approved.',
+            'submitted' => $quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.',
+            default => 'Draft quotation created.',
+        };
 
         return response()->json([
             'success' => true,
-            'message' => $submitted
-                ? ($quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.')
-                : 'Draft quotation created.',
-            'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
+            'message' => $createMessage,
+            'quotation' => $quote->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ], 201);
     }
 
@@ -116,18 +125,27 @@ class QuotationApiController extends Controller
         $this->authorize('update', $quotation);
 
         $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
-        $submitted = false;
-        if ($request->boolean('submit_for_approval') && $request->user()->can('submit', $quote->fresh())) {
-            $this->quotationService->submitForApproval($quote, $request->user());
-            $submitted = true;
-        }
+        $outcome = $request->boolean('submit_for_approval')
+            ? $this->quotationService->finalizeAfterSave(
+                $quote,
+                $request->user(),
+                $request->only(['share_mode', 'output_mode', 'recipient', 'message'])
+            )
+            : null;
+        $quote = $quote->fresh();
 
         $quoteLabel = $quote->quote_number ? "Quotation {$quote->quote_number}" : 'Draft quotation';
+        $updateMessage = match ($outcome) {
+            'approved_and_sent' => "{$quoteLabel} approved and sent to customer.",
+            'approved' => "{$quoteLabel} saved and approved.",
+            'submitted' => "{$quoteLabel} saved and submitted for approval.",
+            default => "{$quoteLabel} saved.",
+        };
 
         return response()->json([
             'success' => true,
-            'message' => $submitted ? "{$quoteLabel} saved and submitted for approval." : "{$quoteLabel} saved.",
-            'quotation' => $quote->fresh()->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
+            'message' => $updateMessage,
+            'quotation' => $quote->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ]);
     }
 
@@ -320,6 +338,34 @@ class QuotationApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Quotation approved.',
+        ]);
+    }
+
+    public function approveAndSend(Quotation $quotation, Request $request): JsonResponse
+    {
+        $this->authorize('approve', $quotation);
+
+        $user = $request->user();
+        abort_unless(
+            ($user->isEstimation() || $user->isSuperAdmin())
+                && $user->can('quotes.send')
+                && $user->canAccessBranch($quotation->branch_id),
+            403
+        );
+
+        $sendData = $request->validate([
+            'share_mode' => ['nullable', 'string', Rule::in(Quotation::SHARE_MODES)],
+            'output_mode' => ['nullable', 'string', 'max:40'],
+            'recipient' => ['nullable', 'email', 'max:255'],
+            'message' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $sentQuote = $this->quotationService->approveAndSend($quotation, $user, $sendData);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Quotation {$sentQuote->quote_number} approved and sent to customer.",
+            'quotation' => $sentQuote->load(['lead.branch', 'lead.assignedEngineer', 'branch', 'preparedBy', 'approvedBy', 'lineItems', 'attachments', 'histories.user', 'project']),
         ]);
     }
 

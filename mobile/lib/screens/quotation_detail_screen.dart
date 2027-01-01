@@ -127,7 +127,12 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
     final canReopen = widget.auth.role != 'engineer' &&
         widget.auth.can('quotes.edit') &&
         (status == 'approved' || status == 'sent');
-    final canSubmit = widget.auth.can('quotes.submit') && (status == 'draft' || status == 'rejected');
+    final canApproveAndSend = widget.auth.can('quotes.approve') &&
+        widget.auth.can('quotes.send') &&
+        (widget.auth.role == 'estimation' || widget.auth.role == 'super_admin') &&
+        (status == 'draft' || status == 'rejected');
+    final canDirectApprove = !canApproveAndSend && widget.auth.can('quotes.approve') && (status == 'draft' || status == 'rejected');
+    final canSubmit = !canApproveAndSend && !canDirectApprove && widget.auth.can('quotes.submit') && (status == 'draft' || status == 'rejected');
     final canSend = widget.auth.can('quotes.send') && status == 'approved';
     final canAward = widget.auth.can('quotes.award') && status == 'sent';
     final projectId = q?['project'] is Map ? asInt(q!['project']['id']) : 0;
@@ -296,6 +301,30 @@ class _QuotationDetailScreenState extends State<QuotationDetailScreen> {
                               onPressed: _busy ? null : _reopenForEdit,
                               icon: const Icon(Icons.edit_outlined, size: 17),
                               label: const Text('Reopen to Edit'),
+                            ),
+                          if (canApproveAndSend)
+                            ElevatedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _performAction(
+                                        'Approve & Send',
+                                        () => ApiClient.instance.postJson('/quotations/${widget.quotationId}/approve-and-send'),
+                                      ),
+                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.green),
+                              icon: const Icon(Icons.send_and_archive_outlined, size: 17),
+                              label: const Text('Approve & Send'),
+                            ),
+                          if (canDirectApprove)
+                            ElevatedButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _performAction(
+                                        'Approve',
+                                        () => ApiClient.instance.postJson('/quotations/${widget.quotationId}/approve'),
+                                      ),
+                              style: ElevatedButton.styleFrom(backgroundColor: RmColors.green),
+                              icon: const Icon(Icons.check_circle_outline, size: 17),
+                              label: const Text('Approve Quotation'),
                             ),
                           if (canSubmit)
                             ElevatedButton.icon(

@@ -307,7 +307,8 @@ class QuotationController extends Controller
         }
 
         $quote = $this->quotationService->createDraft($lead, $request->validated(), $request->user());
-        $submitted = $this->submitAfterSave($request, $quote);
+        $actionOutcome = $this->submitAfterSave($request, $quote);
+        $quote = $quote->fresh();
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -328,10 +329,15 @@ class QuotationController extends Controller
             ], 201);
         }
 
+        $toast = match ($actionOutcome) {
+            'approved_and_sent' => "Quotation {$quote->quote_number} created, approved and sent to customer.",
+            'approved' => $quote->quote_number ? "Quotation {$quote->quote_number} created and approved." : 'Quotation created and approved. Ready to send to customer.',
+            'submitted' => $quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.',
+            default => $quote->quote_number ? "Quotation {$quote->quote_number} created as draft." : 'Quotation saved as draft.',
+        };
+
         return redirect()->to($this->builderUrl($quote->id, $request))
-            ->with('toast_success', $submitted
-                ? ($quote->quote_number ? "Quotation {$quote->quote_number} created and submitted for approval." : 'Draft quotation created and submitted for approval.')
-                : ($quote->quote_number ? "Quotation {$quote->quote_number} created as draft." : 'Quotation saved as draft.'));
+            ->with('toast_success', $toast);
     }
 
     /**
@@ -358,20 +364,26 @@ class QuotationController extends Controller
         $this->authorize('update', $quotation);
 
         $quote = $this->quotationService->autosaveDraft($quotation, $request->validated(), $request->user());
-        $submitted = $this->submitAfterSave($request, $quote);
+        $actionOutcome = $this->submitAfterSave($request, $quote);
+        $quote = $quote->fresh();
 
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
                 'message' => $quote->quote_number ? "Quotation {$quote->quote_number} updated." : 'Draft quotation updated.',
-                'quotation' => $quote->fresh()->load('lineItems'),
+                'quotation' => $quote->load('lineItems'),
             ]);
         }
 
+        $toast = match ($actionOutcome) {
+            'approved_and_sent' => "Quotation {$quote->quote_number} approved and sent to customer.",
+            'approved' => $quote->quote_number ? "Quotation {$quote->quote_number} saved and approved." : 'Quotation saved and approved. Ready to send to customer.',
+            'submitted' => $quote->quote_number ? "Quotation {$quote->quote_number} saved and submitted for approval." : 'Draft quotation saved and submitted for approval.',
+            default => $quote->quote_number ? "Quotation {$quote->quote_number} saved." : 'Draft quotation saved.',
+        };
+
         return redirect()->to($this->builderUrl($quote->id, $request))
-            ->with('toast_success', $submitted
-                ? ($quote->quote_number ? "Quotation {$quote->quote_number} saved and submitted for approval." : 'Draft quotation saved and submitted for approval.')
-                : ($quote->quote_number ? "Quotation {$quote->quote_number} saved." : 'Draft quotation saved.'));
+            ->with('toast_success', $toast);
     }
 
     /**
@@ -384,17 +396,20 @@ class QuotationController extends Controller
     }
 
     /**
-     * The builder's "Submit for Approval" saves the form first (store / update) and sends
-     * submit_for_approval=1, so unsaved edits are never lost; submits only when the policy allows it.
+     * The builder's finalize action saves the form first (store / update) and sends submit_for_approval=1.
+     * Estimation Users and Super Admins approve and send immediately; other approvers approve directly; submitters submit for approval.
      */
-    protected function submitAfterSave(Request $request, Quotation $quote): bool
+    protected function submitAfterSave(Request $request, Quotation $quote): ?string
     {
-        if (! $request->boolean('submit_for_approval') || ! $request->user()->can('submit', $quote->fresh())) {
-            return false;
+        if (! $request->boolean('submit_for_approval')) {
+            return null;
         }
-        $this->quotationService->submitForApproval($quote, $request->user());
 
-        return true;
+        return $this->quotationService->finalizeAfterSave(
+            $quote,
+            $request->user(),
+            $request->only(['share_mode', 'output_mode', 'recipient', 'message'])
+        );
     }
 
     /**

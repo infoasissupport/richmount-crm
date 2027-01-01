@@ -550,6 +550,49 @@ class QuotationService
     }
 
     /**
+     * Approve a quotation and immediately mark it as Sent to customer.
+     */
+    public function approveAndSend(Quotation $quotation, User $actor, array $sendOptions = []): Quotation
+    {
+        return DB::transaction(function () use ($quotation, $actor, $sendOptions) {
+            $approved = $this->approve($quotation, $actor);
+
+            return $this->sendToCustomer($approved->fresh(), $actor, $sendOptions);
+        });
+    }
+
+    /**
+     * Finalize a newly saved draft when the author triggers the primary workflow action:
+     * - Estimation User / Super Admin with send permission: approve and send immediately.
+     * - Any other authorized approver: approve directly without a Pending Approval step.
+     * - Submitter without approval authority: submit for approval.
+     */
+    public function finalizeAfterSave(Quotation $quotation, User $user, array $sendOptions = []): ?string
+    {
+        $fresh = $quotation->fresh();
+
+        if ($user->can('approve', $fresh)) {
+            if (($user->isEstimation() || $user->isSuperAdmin()) && $user->can('quotes.send') && $user->canAccessBranch($fresh->branch_id)) {
+                $this->approveAndSend($fresh, $user, $sendOptions);
+
+                return 'approved_and_sent';
+            }
+
+            $this->approve($fresh, $user);
+
+            return 'approved';
+        }
+
+        if ($user->can('submit', $fresh)) {
+            $this->submitForApproval($fresh, $user);
+
+            return 'submitted';
+        }
+
+        return null;
+    }
+
+    /**
      * Mark quotation as Sent to customer.
      * Crucial rule: Updates lead stage to 'sent' and status to 'Closed', hiding it from engineer's view.
      */

@@ -20,6 +20,11 @@
         default => ucfirst($quote?->status ?? 'Draft')
     };
     $isReadOnly = $quote && (in_array($quote->status, ['approved', 'sent', 'awarded'], true) || auth()->user()->cannot('update', $quote));
+    $canDirectApprove = auth()->user()?->can('quotes.approve')
+        && (! $quote || (in_array($quote->status, ['draft', 'rejected'], true) && auth()->user()->can('approve', $quote)));
+    $canApproveAndSend = $canDirectApprove
+        && auth()->user()?->can('quotes.send')
+        && (auth()->user()->isEstimation() || auth()->user()->isSuperAdmin());
 @endphp
 
 <section class="page-head q-head" id="pageHead">
@@ -43,9 +48,20 @@
             @include('quotations.partials.header-secondary-actions')
         </div>
 
-        @if($quote)
-            {{-- Workflow Buttons based on status & role --}}
-            @if(in_array($quote->status, ['draft', 'rejected']))
+        {{-- Workflow Buttons based on status & role --}}
+        @if(! $quote || in_array($quote->status, ['draft', 'rejected']))
+            @if($canApproveAndSend)
+                {{-- saves edits, approves immediately, and marks as sent --}}
+                <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
+                    Approve &amp; Send
+                </button>
+            @elseif($canDirectApprove)
+                <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                    Approve Quotation
+                </button>
+            @else
                 @can('quotes.submit')
                 {{-- saves the form first, so edits made since the last save are submitted too --}}
                 <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
@@ -53,66 +69,58 @@
                     Submit for Approval
                 </button>
                 @endcan
-            @elseif($quote->status === 'pending')
-                @can('approve', $quote)
-                <button class="btn btn-ghost" type="button" onclick="openRejectModal()" style="color: #DC2626; border-color: #FCA5A5;">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
-                    Reject
-                </button>
-                <button class="btn btn-primary" type="button" onclick="openApproveModal()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                    Approve
-                </button>
-                @endcan
-            @elseif($quote->status === 'approved')
-                @can('reopen', $quote)
-                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                    Edit
-                </button>
-                @endcan
-                @can('quotes.send')
-                <button class="btn btn-primary" type="button" onclick="openSendModal()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
-                    Send Quotation
-                </button>
-                @endcan
-            @elseif($quote->status === 'sent')
-                @can('reopen', $quote)
-                <button class="btn btn-edit" type="button" onclick="openReopenModal()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
-                    Edit
-                </button>
-                @endcan
-                @can('quotes.award')
-                <button class="btn btn-primary" type="button" onclick="openAwardModal()">
-                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-award"/></svg>
-                    Mark as Awarded
-                </button>
-                @endcan
-            @elseif($quote->status === 'awarded')
-                @if($quote->project)
-                    <a href="{{ route('projects.show', $quote->project) }}" class="btn btn-primary">
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                        Open Project
-                    </a>
-                @else
-                    @can('projects.create')
-                    <button class="btn btn-primary" type="button" onclick="openCreateProjectModal()">
-                        <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
-                        Create Project
-                    </button>
-                    @endcan
-                @endif
             @endif
-        @else
-            {{-- new quotation: Submit for Approval creates it and submits it in one go --}}
-            @can('quotes.submit')
-            <button class="btn btn-primary" type="button" onclick="openSubmitConfirm()">
-                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
-                Submit for Approval
+        @elseif($quote->status === 'pending')
+            @can('approve', $quote)
+            <button class="btn btn-ghost" type="button" onclick="openRejectModal()" style="color: #DC2626; border-color: #FCA5A5;">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
+                Reject
+            </button>
+            <button class="btn btn-primary" type="button" onclick="openApproveModal()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+                Approve
             </button>
             @endcan
+        @elseif($quote->status === 'approved')
+            @can('reopen', $quote)
+            <button class="btn btn-edit" type="button" onclick="openReopenModal()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                Edit
+            </button>
+            @endcan
+            @can('quotes.send')
+            <button class="btn btn-primary" type="button" onclick="openSendModal()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
+                Send Quotation
+            </button>
+            @endcan
+        @elseif($quote->status === 'sent')
+            @can('reopen', $quote)
+            <button class="btn btn-edit" type="button" onclick="openReopenModal()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-edit"/></svg>
+                Edit
+            </button>
+            @endcan
+            @can('quotes.award')
+            <button class="btn btn-primary" type="button" onclick="openAwardModal()">
+                <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-award"/></svg>
+                Mark as Awarded
+            </button>
+            @endcan
+        @elseif($quote->status === 'awarded')
+            @if($quote->project)
+                <a href="{{ route('projects.show', $quote->project) }}" class="btn btn-primary">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
+                    Open Project
+                </a>
+            @else
+                @can('projects.create')
+                <button class="btn btn-primary" type="button" onclick="openCreateProjectModal()">
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-briefcase"/></svg>
+                    Create Project
+                </button>
+                @endcan
+            @endif
         @endif
     </div>
 </section>
@@ -247,6 +255,12 @@
             <input type="hidden" name="lead_id" value="{{ $lead->id }}">
         @endif
         <input type="hidden" name="submit_for_approval" id="submitForApproval" value="0">
+        @if($canApproveAndSend)
+            <input type="hidden" name="share_mode" id="directSendShareMode" value="">
+            <input type="hidden" name="output_mode" id="directSendOutputMode" value="">
+            <input type="hidden" name="recipient" id="directSendRecipient" value="">
+            <input type="hidden" name="message" id="directSendMessage" value="">
+        @endif
 
         <div class="q-layout">
             <div class="q-main">
@@ -768,13 +782,21 @@
     </form>
 </div>
 
-{{-- Submit for approval confirmation (new quotation or draft): totals are read from the live Summary --}}
+{{-- Finalize confirmation (new quotation or draft): approve & send for Estimation/Super Admin, approve for other approvers, submit for approval otherwise --}}
 @if(!$quote || in_array($quote->status, ['draft', 'rejected']))
 <div class="modal-wrap" id="submitConfirmModal" style="display: none;" onclick="if (event.target === this) closeSubmitConfirm()">
-    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle">
+    <div class="modal {{ $canApproveAndSend ? 'modal-md' : 'modal-sm' }}" role="dialog" aria-modal="true" aria-labelledby="submitConfirmTitle" @if($canApproveAndSend) style="max-width: 600px;" @endif>
         <div class="modal-head">
             <div>
-                <h3 id="submitConfirmTitle">Submit for approval?</h3>
+                <h3 id="submitConfirmTitle">
+                    @if($canApproveAndSend)
+                        Approve &amp; Send quotation?
+                    @elseif($canDirectApprove)
+                        Approve quotation?
+                    @else
+                        Submit for approval?
+                    @endif
+                </h3>
             </div>
             <button class="icon-btn" type="button" onclick="closeSubmitConfirm()" aria-label="Close">
                 <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg>
@@ -784,12 +806,64 @@
             <p class="confirm-text">
                 <b>{{ $quote ? $quote->displayNumber('Draft quotation') : 'New quotation' }}</b> &middot; <span style="text-transform: capitalize;">{{ $lead->company_name }}</span><br>
                 Grand total <b id="submitConfirmTotal">AED 0.00</b> (incl. VAT <span id="submitConfirmVat">AED 0.00</span>).
-                The approver is notified and the quotation becomes read-only until it is approved or returned.
+                @if($canApproveAndSend)
+                    This approves the quotation, generates its quote number, and marks it as Sent to the customer.
+                @elseif($canDirectApprove)
+                    Once approved the quotation can be sent to the customer.
+                @else
+                    The approver is notified and the quotation becomes read-only until it is approved or returned.
+                @endif
             </p>
+
+            @if($canApproveAndSend)
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; margin-bottom: 14px;">
+                    <label class="field" style="margin: 0;">
+                        <span class="field-label">Mode of Share</span>
+                        <span class="select-wrap">
+                            <select id="modalSendShareMode">
+                                @foreach(\App\Models\Quotation::SHARE_MODES as $shareMode)
+                                    <option value="{{ $shareMode }}" @selected($loop->first)>{{ $shareMode }}</option>
+                                @endforeach
+                            </select>
+                        </span>
+                    </label>
+                    <label class="field" style="margin: 0;">
+                        <span class="field-label">Output</span>
+                        <span class="select-wrap">
+                            <select id="modalSendOutputMode">
+                                <option value="Total + Tax" selected>Total + Tax</option>
+                                <option value="Total without Tax">Total without Tax</option>
+                                <option value="Technical (No Pricing)">Technical (No Pricing)</option>
+                            </select>
+                        </span>
+                    </label>
+                </div>
+
+                <label class="field" style="margin-bottom: 14px;">
+                    <span class="field-label">Send to <small style="color: var(--muted); font-weight: 400;">(optional)</small></span>
+                    <input type="email" id="modalSendRecipient" value="{{ $lead->email ?? '' }}" placeholder="name@company.com">
+                </label>
+
+                <label class="field" style="margin-bottom: 4px;">
+                    <span class="field-label">Message</span>
+                    <textarea id="modalSendMessage" rows="3" placeholder="Message to customer...">Dear {{ $lead->contact_person ?: ($lead->customer_name ?: $lead->company_name) }},
+
+Please Find Attached Our Quotation For {{ $lead->subject }}.</textarea>
+                </label>
+            @endif
         </div>
         <div class="modal-foot">
             <button class="btn btn-ghost" type="button" onclick="closeSubmitConfirm()">Cancel</button>
-            <button class="btn btn-primary" type="button" onclick="submitQuoteForm(true, this)">Submit for Approval</button>
+            <button class="btn btn-primary" type="button" onclick="submitQuoteForm(true, this)">
+                @if($canApproveAndSend)
+                    <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-send"/></svg>
+                    Approve &amp; Send
+                @elseif($canDirectApprove)
+                    Approve Quotation
+                @else
+                    Submit for Approval
+                @endif
+            </button>
         </div>
     </div>
 </div>
@@ -1272,13 +1346,34 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
 </div>
 
 <script>
-    // Save Draft → submitQuoteForm(); Submit for Approval → submitQuoteForm(true): saves the form, then submits it
+    // Save Draft -> submitQuoteForm(); Finalize -> submitQuoteForm(true): saves the form, then applies workflow transition
     function submitQuoteForm(forApproval, triggerBtn) {
         var form = document.getElementById('quoteMainForm');
         if (!form || form.dataset.submitting === '1') return;
+        var modalRecipient = document.getElementById('modalSendRecipient');
+        if (forApproval && modalRecipient && modalRecipient.reportValidity && !modalRecipient.reportValidity()) {
+            return;
+        }
         if (form.reportValidity && !form.reportValidity()) {
             if (typeof closeSubmitConfirm === 'function') closeSubmitConfirm();
             return;
+        }
+        var shareHidden = document.getElementById('directSendShareMode');
+        if (shareHidden) {
+            if (forApproval) {
+                var modalShare = document.getElementById('modalSendShareMode');
+                var modalOut = document.getElementById('modalSendOutputMode');
+                var modalMsg = document.getElementById('modalSendMessage');
+                shareHidden.value = modalShare ? modalShare.value : '';
+                document.getElementById('directSendOutputMode').value = modalOut ? modalOut.value : '';
+                document.getElementById('directSendRecipient').value = modalRecipient ? modalRecipient.value : '';
+                document.getElementById('directSendMessage').value = modalMsg ? modalMsg.value : '';
+            } else {
+                shareHidden.value = '';
+                document.getElementById('directSendOutputMode').value = '';
+                document.getElementById('directSendRecipient').value = '';
+                document.getElementById('directSendMessage').value = '';
+            }
         }
         document.getElementById('submitForApproval').value = forApproval ? '1' : '0';
         window.lockFormSubmission && window.lockFormSubmission(form, triggerBtn);

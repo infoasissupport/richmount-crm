@@ -1703,4 +1703,159 @@ class QuotationTest extends TestCase
         $this->assertSame('draft', $cloned->status);
         $this->assertNull($cloned->quote_number);
     }
+
+    public function test_estimation_user_and_super_admin_approve_and_send_directly_without_submitting_for_approval(): void
+    {
+        $estimator = User::where('role_name', 'estimation')->firstOrFail();
+        $superAdmin = User::where('role_name', 'super_admin')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $branch = Branch::findOrFail($estimator->branch_id);
+        $estimator->update(['all_branches' => false]);
+
+        $leadNew = Lead::create([
+            'lead_number' => 'LD-2027-9901',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Estimator Direct Client LLC',
+            'subject' => 'Interior Works',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'new',
+            'status' => 'New',
+        ]);
+
+        // Estimator sees Approve & Send instead of Approve Quotation / Submit for Approval on new builder
+        $estimatorNewHtml = $this->actingAs($estimator)->get(route('quotations.builder', ['lead' => $leadNew->id]))
+            ->assertOk()
+            ->getContent();
+        $estimatorNewVisible = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $estimatorNewHtml);
+        $this->assertStringContainsString('Approve &amp; Send', $estimatorNewVisible);
+        $this->assertStringNotContainsString('Approve Quotation', $estimatorNewVisible);
+        $this->assertStringNotContainsString('Submit for Approval', $estimatorNewVisible);
+
+        // Super Admin also sees Approve & Send on new builder
+        $adminNewHtml = $this->actingAs($superAdmin)->get(route('quotations.builder', ['lead' => $leadNew->id]))
+            ->assertOk()
+            ->getContent();
+        $adminNewVisible = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $adminNewHtml);
+        $this->assertStringContainsString('Approve &amp; Send', $adminNewVisible);
+        $this->assertStringNotContainsString('Approve Quotation', $adminNewVisible);
+        $this->assertStringNotContainsString('Submit for Approval', $adminNewVisible);
+
+        // Engineer still sees Submit for Approval on new builder in their branch
+        $leadEng = Lead::create([
+            'lead_number' => 'LD-2027-9902',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Engineer Quote Client LLC',
+            'subject' => 'MEP Works',
+            'branch_id' => $branch->id,
+            'assigned_engineer_id' => $engineer->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'new',
+            'status' => 'Opened',
+        ]);
+
+        $engineerHtml = $this->actingAs($engineer)->get(route('quotations.builder', ['lead' => $leadEng->id]))
+            ->assertOk()
+            ->getContent();
+        $engineerVisible = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $engineerHtml);
+        $this->assertStringContainsString('Submit for Approval', $engineerVisible);
+        $this->assertStringNotContainsString('Approve &amp; Send', $engineerVisible);
+        $this->assertStringNotContainsString('Approve Quotation', $engineerVisible);
+
+        // Estimator creates & saves a draft, still sees Approve & Send (not Approve Quotation or Submit for Approval)
+        $this->actingAs($estimator)->post('/quotations', [
+            'lead_id' => $leadNew->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'items' => [
+                ['type' => 'item', 'description' => 'Gypsum ceiling', 'quantity' => 10, 'unit' => 'Sqm', 'unit_price' => 100],
+            ],
+        ])->assertRedirect();
+
+        $draft = Quotation::where('lead_id', $leadNew->id)->firstOrFail();
+        $this->assertSame('draft', $draft->status);
+
+        $estimatorDraftHtml = $this->actingAs($estimator)->get(route('quotations.builder', ['id' => $draft->id]))
+            ->assertOk()
+            ->getContent();
+        $estimatorDraftVisible = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $estimatorDraftHtml);
+        $this->assertStringContainsString('Approve &amp; Send', $estimatorDraftVisible);
+        $this->assertStringNotContainsString('Approve Quotation', $estimatorDraftVisible);
+        $this->assertStringNotContainsString('Submit for Approval', $estimatorDraftVisible);
+
+        // Saving with submit_for_approval=1 as Estimation User approves AND sends directly (generates quote_number, closes lead)
+        $this->actingAs($estimator)->put(route('quotations.update', $draft), [
+            'lead_id' => $leadNew->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'submit_for_approval' => 1,
+            'share_mode' => 'Gmail',
+            'recipient' => 'client@example.com',
+            'items' => [
+                ['type' => 'item', 'description' => 'Gypsum ceiling', 'quantity' => 10, 'unit' => 'Sqm', 'unit_price' => 120],
+            ],
+        ])->assertRedirect();
+
+        $draft->refresh();
+        $this->assertSame('sent', $draft->status);
+        $this->assertSame($estimator->id, $draft->approved_by_id);
+        $this->assertNotNull($draft->quote_number);
+        $this->assertSame('sent', $leadNew->fresh()->stage);
+        $this->assertSame('Closed', $leadNew->fresh()->status);
+
+        // Mobile API store with submit_for_approval=1 as Super Admin also approves and sends immediately
+        $leadApi = Lead::create([
+            'lead_number' => 'LD-2027-9903',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Admin Mobile Client LLC',
+            'subject' => 'Fitout Works',
+            'branch_id' => $branch->id,
+            'created_by_id' => $superAdmin->id,
+            'stage' => 'new',
+            'status' => 'New',
+        ]);
+
+        $res = $this->actingAs($superAdmin, 'sanctum')->postJson('/api/v1/quotations', [
+            'lead_id' => $leadApi->id,
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'submit_for_approval' => 1,
+            'share_mode' => 'WhatsApp',
+            'items' => [
+                ['type' => 'item', 'description' => 'Paint', 'quantity' => 1, 'unit' => 'Nos', 'unit_price' => 500],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('quotation.status', 'sent');
+        $this->assertNotEmpty($res->json('quotation.quote_number'));
+
+        // Mobile API approve-and-send endpoint on an existing draft works for Estimation User
+        $leadDetailApi = Lead::create([
+            'lead_number' => 'LD-2027-9904',
+            'lead_date' => now()->toDateString(),
+            'company_name' => 'Estimator Detail API LLC',
+            'subject' => 'Civil Works',
+            'branch_id' => $branch->id,
+            'created_by_id' => $estimator->id,
+            'stage' => 'new',
+            'status' => 'New',
+        ]);
+        $detailDraft = Quotation::create([
+            'lead_id' => $leadDetailApi->id,
+            'branch_id' => $branch->id,
+            'prepared_by_id' => $estimator->id,
+            'quote_date' => now()->toDateString(),
+            'validity_days' => 30,
+            'output_type' => 'tax',
+            'status' => 'draft',
+            'grand_total' => 1000,
+        ]);
+
+        $detailRes = $this->actingAs($estimator, 'sanctum')
+            ->postJson("/api/v1/quotations/{$detailDraft->id}/approve-and-send", [
+                'share_mode' => 'Client Portal',
+            ])
+            ->assertOk()
+            ->assertJsonPath('quotation.status', 'sent');
+        $this->assertNotEmpty($detailRes->json('quotation.quote_number'));
+    }
 }

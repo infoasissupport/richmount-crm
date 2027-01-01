@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Quotation;
 
+use App\Models\Quotation;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreQuotationRequest extends FormRequest
 {
@@ -30,8 +32,12 @@ class StoreQuotationRequest extends FormRequest
             'technical_description' => ['nullable', 'string', 'max:5000'],
             'terms_conditions' => ['nullable', 'string', 'max:5000'],
             'internal_notes' => ['nullable', 'string', 'max:2000'],
-            // "Submit for Approval" in the builder: save, then submit (QuotationController::submitAfterSave)
+            // "Submit for Approval" / "Approve & Send" in the builder
             'submit_for_approval' => ['nullable', 'boolean'],
+            'share_mode' => ['nullable', 'string', Rule::in(Quotation::SHARE_MODES)],
+            'output_mode' => ['nullable', 'string', 'max:40'],
+            'recipient' => ['nullable', 'email', 'max:255'],
+            'message' => ['nullable', 'string', 'max:5000'],
             // Attachments card: the full current list (QuotationService::syncAttachments)
             'attachments_sync' => ['nullable', 'boolean'],
             'attachments' => ['nullable', 'array', 'max:30'],

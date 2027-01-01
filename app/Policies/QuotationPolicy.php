@@ -101,7 +101,7 @@ class QuotationPolicy
 
     public function approve(User $user, Quotation $quote): bool
     {
-        if (! $user->can('quotes.approve') || $quote->status !== 'pending') {
+        if (! $user->can('quotes.approve') || ! in_array($quote->status, ['pending', 'draft', 'rejected'], true)) {
             return false;
         }
 

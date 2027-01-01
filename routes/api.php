@@ -61,6 +61,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/quotations/{quotation}/clone', [QuotationApiController::class, 'clone']);
         Route::post('/quotations/{quotation}/submit', [QuotationApiController::class, 'submit']);
         Route::post('/quotations/{quotation}/approve', [QuotationApiController::class, 'approve']);
+        Route::post('/quotations/{quotation}/approve-and-send', [QuotationApiController::class, 'approveAndSend']);
         Route::post('/quotations/{quotation}/reject', [QuotationApiController::class, 'reject']);
         Route::post('/quotations/{quotation}/send', [QuotationApiController::class, 'send']);
         Route::post('/quotations/{quotation}/award', [QuotationApiController::class, 'award']);

@@ -39,9 +39,8 @@
                 <input class="input" id="newVehicleRegistration" name="registration_number" required maxlength="32" placeholder="e.g. DXB A 12345">
             </div>
             <div class="field">
-                <label class="label req" for="newVehicleOwnership">Ownership</label>
+                <label class="label req" for="newVehicleOwnership">Vehicle Type</label>
                 <select class="select" id="newVehicleOwnership" name="ownership" required>
-                    <option value="">Select ownership</option>
                     @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
                         <option value="{{ $ownershipKey }}" @selected(old('ownership') === $ownershipKey)>{{ $ownershipLabel }}</option>
                     @endforeach
@@ -68,7 +67,7 @@
                     <tr>
                         <th>Vehicle Name</th>
                         <th>Registration Number</th>
-                        <th>Ownership</th>
+                        <th>Vehicle Type</th>
                         <th>Make / Model</th>
                         <th>Status</th>
                         <th class="ta-c">Action</th>
@@ -84,7 +83,7 @@
                                         @method('PUT')
                                         <input class="input" name="name" aria-label="Vehicle name" required maxlength="100" value="{{ $vehicle->name }}">
                                         <input class="input" name="registration_number" aria-label="Registration number" required maxlength="32" value="{{ $vehicle->registration_number }}">
-                                        <select class="select" name="ownership" aria-label="Ownership" required>
+                                        <select class="select" name="ownership" aria-label="Vehicle type" required>
                                             @foreach(\App\Models\Vehicle::OWNERSHIPS as $ownershipKey => $ownershipLabel)
                                                 <option value="{{ $ownershipKey }}" @selected($vehicle->ownership === $ownershipKey)>{{ $ownershipLabel }}</option>
                                             @endforeach

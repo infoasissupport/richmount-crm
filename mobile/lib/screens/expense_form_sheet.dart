@@ -994,7 +994,7 @@ class _ExpenseFormSheetState extends State<ExpenseFormSheet> {
                             items: _vehicles
                                 .map((v) => DropdownMenuItem<int?>(
                                       value: asInt(v['id']),
-                                      child: Text('${v['registration_number']} (${v['name']})', overflow: TextOverflow.ellipsis),
+                                      child: Text((v['display_label'] ?? v['registration_number']).toString(), overflow: TextOverflow.ellipsis),
                                     ))
                                 .toList(),
                             onChanged: (v) => setState(() => _vehicleId = v),

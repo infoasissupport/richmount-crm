@@ -377,7 +377,7 @@
                         <select class="select" id="trToUser" name="to_user_id" required>
                             <option value="" disabled @selected(! old('to_user_id'))>Select Recipient</option>
                             @foreach($transferRecipients as $eng)
-                                <option value="{{ $eng->id }}" @selected(old('to_user_id') == $eng->id)>{{ $eng->name }} ({{ $eng->role_label }})</option>
+                                <option value="{{ $eng->id }}" @selected(old('to_user_id') == $eng->id)>{{ $eng->name }} ({{ $eng->role_label }}{{ $eng->branch ? ' · ' . $eng->branch->name : '' }})</option>
                             @endforeach
                         </select>
                     </div>

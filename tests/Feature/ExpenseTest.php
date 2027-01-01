@@ -265,25 +265,57 @@ class ExpenseTest extends TestCase
         $this->assertEquals($recipient->id, $transfer->to_user_id);
     }
 
-    public function test_engineer_can_choose_same_branch_engineers_as_transfer_receiver(): void
+    public function test_engineer_can_choose_cross_branch_petty_cash_recipients_for_transfer(): void
     {
         $engineer = User::where('role_name', 'engineer')->where('all_branches', false)->firstOrFail();
+        $otherBranch = Branch::where('id', '!=', $engineer->branch_id)->firstOrFail();
+        $otherBranchEngineer = User::create([
+            'name' => 'Branch Two Engineer',
+            'email' => 'branch2eng@richmount.test',
+            'password' => 'password',
+            'role_name' => 'engineer',
+            'branch_id' => $otherBranch->id,
+            'all_branches' => false,
+            'is_active' => true,
+        ]);
+        $otherBranchEngineer->assignRole('engineer');
+
         $this->actingAs($engineer);
 
         $response = $this->get('/expenses');
 
         $response->assertOk();
         $response->assertSee('const selfId = "";', false);
-        $response->assertViewHas('transferRecipients', function ($recipients) use ($engineer) {
-            $expected = User::whereIn('role_name', User::PETTY_CASH_ROLES)
+        $response->assertViewHas('transferRecipients', function ($recipients) use ($otherBranchEngineer) {
+            $expected = User::whereIn('role_name', User::pettyCashRoleNames())
                 ->where('is_active', true)
-                ->where('branch_id', $engineer->branch_id)
                 ->pluck('id')
                 ->sort()
                 ->values();
 
-            return $recipients->pluck('id')->sort()->values()->all() === $expected->all();
+            return $recipients->pluck('id')->sort()->values()->all() === $expected->all()
+                && $recipients->contains('id', $otherBranchEngineer->id);
         });
+
+        // Mobile API also returns cross-branch recipients
+        $apiRecipients = collect($this->actingAs($engineer, 'sanctum')
+            ->getJson('/api/v1/expenses/meta')
+            ->assertOk()
+            ->json('transfer_recipients'));
+        $this->assertTrue($apiRecipients->contains('id', $otherBranchEngineer->id));
+
+        // Submitting an internal transfer to the other branch engineer succeeds
+        $this->actingAs($engineer)->post('/transfers', [
+            'from_user_id' => $engineer->id,
+            'to_user_id' => $otherBranchEngineer->id,
+            'amount' => 250,
+            'payment_method' => 'cash',
+            'notes' => 'Cross-branch petty cash transfer',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $transfer = Transfer::where('notes', 'Cross-branch petty cash transfer')->firstOrFail();
+        $this->assertSame($otherBranchEngineer->id, $transfer->to_user_id);
+        $this->assertSame('pending', $transfer->status);
     }
 
     public function test_transfer_rejects_same_disbursing_and_receiving_engineer(): void

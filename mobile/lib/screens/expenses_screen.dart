@@ -165,13 +165,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     String recipientLabel(Map<String, dynamic> r) {
       final roleName = (r['role_name'] ?? '').toString();
-      final roleSuffix = switch (roleName) {
-        'estimation' => ' (Estimation)',
-        'accountant' => ' (Accountant)',
-        'engineer' => ' (Engineer)',
+      final roleText = switch (roleName) {
+        'estimation' => 'Estimation',
+        'accountant' => 'Accountant',
+        'engineer' => 'Engineer',
         _ => '',
       };
-      return '${r['name']}$roleSuffix';
+      final branchText = (r['branch']?['name'] ?? r['branch']?['short_name'] ?? '').toString();
+      final metaParts = [if (roleText.isNotEmpty) roleText, if (branchText.isNotEmpty) branchText];
+      return metaParts.isEmpty ? '${r['name']}' : '${r['name']} (${metaParts.join(' · ')})';
     }
 
     final ok = await showModalBottomSheet<bool>(

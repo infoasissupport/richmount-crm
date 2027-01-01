@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\CompanyCard;
 use App\Models\Vehicle;
+use App\Models\Vendor;
 use App\Support\ExpenseCategory;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -71,8 +72,8 @@ class ReceiptScannerService
         $normalized = $this->normalizeText($rawText);
         $lines = array_values(array_filter(array_map('trim', preg_split('/\R+/', $normalized) ?: [])));
 
-        [$vendorName, $vendorBrand] = $this->extractVendor($lines, $normalized);
         $vendorTrn = $this->extractTrn($normalized);
+        [$vendorName, $vendorBrand] = $this->extractVendor($lines, $normalized, $vendorTrn);
         $vendorAddress = $this->extractVendorAddress($lines, $vendorName);
         $category = $this->detectCategory($normalized, $vendorBrand);
         $date = $this->extractDate($normalized);
@@ -158,6 +159,25 @@ class ReceiptScannerService
             }
         }
 
+        if (! empty($data['vendor_trn'])) {
+            $matchedVendor = Vendor::where('trn', (string) $data['vendor_trn'])->first();
+            if ($matchedVendor) {
+                if (empty($data['vendor_name']) || $this->isOcrNoiseLine((string) $data['vendor_name'])) {
+                    $data['vendor_name'] = $matchedVendor->name;
+                }
+                if (empty($data['vendor_address']) && ! empty($matchedVendor->address)) {
+                    $data['vendor_address'] = $matchedVendor->address;
+                }
+            }
+        }
+
+        if (! empty($data['vendor_name']) && $this->isOcrNoiseLine((string) $data['vendor_name'])) {
+            $data['vendor_name'] = null;
+        }
+        if (! empty($data['vendor_address']) && $this->isOcrNoiseLine((string) $data['vendor_address'])) {
+            $data['vendor_address'] = null;
+        }
+
         return $data;
     }
 
@@ -174,10 +194,10 @@ class ReceiptScannerService
      * @param  list<string>  $lines
      * @return array{0: ?string, 1: ?string}
      */
-    protected function extractVendor(array $lines, string $text): array
+    protected function extractVendor(array $lines, string $text, ?string $vendorTrn = null): array
     {
         $knownVendors = [
-            ['pattern' => '/\bEMARAT\b/i', 'name' => 'Emarat', 'brand' => 'emarat'],
+            ['pattern' => '/\bEM[AO]R[AO]T\b/i', 'name' => 'Emarat', 'brand' => 'emarat'],
             ['pattern' => '/\bENOC(?:\s+RETAIL(?:\s+LLC)?)?\b/i', 'name' => 'ENOC Retail LLC', 'brand' => 'enoc'],
             ['pattern' => '/\bEPPCO\b/i', 'name' => 'EPPCO', 'brand' => 'eppco'],
             ['pattern' => '/\bADNOC(?:\s+DISTRIBUTION)?\b/i', 'name' => 'ADNOC Distribution', 'brand' => 'adnoc'],
@@ -202,6 +222,21 @@ class ReceiptScannerService
 
                 return [$name, $known['brand']];
             }
+        }
+
+        // Known UAE supplier TRNs when stylized logos (e.g. Emarat eagle) are not OCR'd
+        $knownTrns = [
+            '100293326300003' => ['name' => 'Emarat', 'brand' => 'emarat'],
+            '100221692500003' => ['name' => 'ENOC Retail LLC', 'brand' => 'enoc'],
+        ];
+        if ($vendorTrn && isset($knownTrns[$vendorTrn])) {
+            $entry = $knownTrns[$vendorTrn];
+            $name = $entry['name'];
+            if ($entry['brand'] === 'emarat' && preg_match('/\bDana\b/i', $text)) {
+                $name = 'Emarat - Dana';
+            }
+
+            return [$name, $entry['brand']];
         }
 
         // Restrict generic company detection to supplier header lines before Bill To / Customer block
@@ -232,7 +267,7 @@ class ReceiptScannerService
         }
 
         foreach (array_slice($headerLines, 0, 8) as $line) {
-            if (preg_match('/(TAX\s+INVOICE|INVOICE\s*(?:NO|DATE|#)|RECEIPT|TRN\b|VAT\b|DATE\b|TEL|PHONE|P\.?\s*O\.?\s*BOX|DUBAI|ABU\s+DHABI|SHARJAH|UAE|SITE\s+\d|PAGE\s+\d)/i', $line)) {
+            if (preg_match('/\b(TAX\s+INVOICE|INVOICE\s*(?:NO|DATE|#)|RECEIPT|TRN|VAT|DATE|TEL|PHONE|P\.?\s*O\.?\s*BOX|DUBAI|ABU\s+DHABI|SHARJAH|UAE|SITE\s+\d|PAGE\s+\d|GRAND\s*TOTAL|TOTAL\s*AMOUNT|NET\s*TOTAL|SUB[\s\-]*TOTAL|AMOUNT\s*(?:PAID|DUE)?|PAYMENT|AUTH\s*CODE|APPROVAL|TERMINAL|MEMBER\s*ID|PUMP\s*NO|BATCH)\b/i', $line)) {
                 continue;
             }
             $clean = $this->cleanVendorLine($this->stripVendorLineNoise($line));
@@ -253,10 +288,14 @@ class ReceiptScannerService
 
     protected function cleanVendorLine(string $line): ?string
     {
+        if ($this->isOcrNoiseLine($line)) {
+            return null;
+        }
+
         $clean = preg_replace('/[^A-Za-z0-9&\-\.\'\s]/', ' ', $line) ?? $line;
         $clean = trim(preg_replace('/\s+/', ' ', $clean) ?? $clean);
 
-        if (mb_strlen($clean) < 3 || is_numeric($clean)) {
+        if (mb_strlen($clean) < 3 || is_numeric($clean) || preg_match_all('/[A-Za-z]/', $clean) < 3 || $this->isOcrNoiseLine($clean)) {
             return null;
         }
 
@@ -268,6 +307,57 @@ class ReceiptScannerService
         }
 
         return mb_substr($clean, 0, 120);
+    }
+
+    /**
+     * Detect background texture / logo OCR gibberish (e.g. fabric weave producing many 1-2 char fragments or brackets).
+     */
+    protected function isOcrNoiseLine(string $line): bool
+    {
+        $trimmed = trim($line);
+        if ($trimmed === '') {
+            return true;
+        }
+
+        if (preg_match_all('/[{}\[\]~^<>`]/', $trimmed) >= 2) {
+            return true;
+        }
+
+        $tokens = preg_split('/\s+/', $trimmed) ?: [];
+        $count = count($tokens);
+        if ($count < 4) {
+            return false;
+        }
+
+        $shortCount = 0;
+        $strangeMixCount = 0;
+        $totalAlphaLen = 0;
+
+        foreach ($tokens as $tok) {
+            $alnum = preg_replace('/[^A-Za-z0-9]/', '', $tok) ?? '';
+            $len = mb_strlen($alnum);
+            $totalAlphaLen += $len;
+            if ($len <= 2) {
+                $shortCount++;
+            }
+            if ($len >= 2 && $len <= 4 && preg_match('/^[a-z]{2,3}$|^[A-Z][a-z]$/', $alnum)) {
+                $strangeMixCount++;
+            }
+        }
+
+        if (($shortCount / $count) >= 0.45) {
+            return true;
+        }
+
+        if ($count >= 6 && ($totalAlphaLen / $count) < 2.9 && ! preg_match('/\b(?:L\.?L\.?C|DUBAI|UAE|BOX|TRN|VAT|TOTAL|AED)\b/i', $trimmed)) {
+            return true;
+        }
+
+        if ($count >= 6 && ($strangeMixCount / $count) >= 0.55) {
+            return true;
+        }
+
+        return false;
     }
 
     protected function extractTrn(string $text): ?string
@@ -424,7 +514,7 @@ class ReceiptScannerService
             }
         }
 
-        $addressHint = '/(?:\b(?:P\.?\s?O\.?\s*BOX|POBOX|OFFICE|BUILDING|BLDG|TOWER|STREET|ST\.|ROAD|RD\.?|AREA|INDUSTRIAL|IND\.?|SHOP|WAREHOUSE|PLOT|SUITE|FLAT|FLOOR|NEAR|OPP\.?|BEHIND|PARK|BRANCH|CENTRE|CENTER|QUOZ|DEIRA|BUR\s+DUBAI|NAIF|KARAMA|QUSAIS|JEBEL\s+ALI|MUSSAFAH|ABU\s+HAIL|DUBAI|SHARJAH|ABU\s*DHABI|AJMAN|AL\s*AIN|RAS\s*AL\s*KHAIMAH|FUJAIRAH|UMM\s*AL|U\.?A\.?E\.?|TEL|PH(?:ONE)?|MOB|FAX|EMAIL|E-MAIL|WEB|WWW\.)\b|\+971\b|\b0[24679][\-\s]\d{6,7}\b)/i';
+        $addressHint = '/(?:\b(?:P\.?\s?O\.?\s*BOX|POBOX|OFFICE|BUILDING|BLDG|TOWER|STREET|ST\.|ROAD|RD\.?|AREA|INDUSTRIAL|IND\.?|SHOP|WAREHOUSE|PLOT|SUITE|FLAT|FLOOR|NEAR|OPP\.?|BEHIND|PARK|BRANCH|CENTRE|CENTER|QUOZ|DEIRA|BUR\s+DUBAI|NAIF|KARAMA|QUSAIS|JEBEL\s+ALI|MUSSAFAH|ABU\s+HAIL|DUBAI|SHARJAH|ABU\s*DHABI|AJMAN|AL\s*AIN|RAS\s*AL\s*KHAIMAH|FUJAIRAH|UMM\s*AL|U\.?A\.?E\.?)\b|\b(?:TEL|PH(?:ONE)?|MOB(?:ILE)?|FAX)\.?\s*(?::|\+?\d[\d\s\-]{5,})|\b(?:E-?MAIL|EMAIL)\s*[:.]\s*\S+|[\w.+\-]+@[\w\-]+\.[\w.]+|\bWWW\.[A-Z0-9\-]+\.[A-Z]{2,}|\+971\b|\b0[24679][\-\s]\d{6,7}\b)/i';
         $hardStop = '/\b(BILL\s+TO|SHIP\s+TO|SOLD\s+TO|CUSTOMER|BUYER|SL#?|SR\.?\s*NO|ITEM\s+DESC|DESCRIPTION\s+QTY|RECEIPT\s*NO|PAYMENT\s*METHOD)\b/i';
         $metaStop = '/\b(TRN|TAX\s+REG|VAT\s+REG|TAX\s+INVOICE|INVOICE|DATE)\b/i';
 
@@ -433,10 +523,13 @@ class ReceiptScannerService
             if (preg_match($hardStop, $line)) {
                 break;
             }
+            if ($this->isOcrNoiseLine($line)) {
+                continue;
+            }
             if (preg_match($metaStop, $line)) {
                 // If an address fragment sits beside TRN / Invoice No in a 2-column PDF row, keep the left address part
                 $leftPart = trim((string) (preg_split('/\s*(?:\bTRN\b|\bTAX\s+REG|\bVAT\s+REG|\bTAX\s+INVOICE\b|\bINVOICE\s*(?:NO|#|DATE)\b|\bDATE\b)[:.\s]?/i', $line)[0] ?? ''), " \t,;|");
-                if ($leftPart !== '' && preg_match($addressHint, $leftPart)) {
+                if ($leftPart !== '' && ! $this->isOcrNoiseLine($leftPart) && preg_match($addressHint, $leftPart)) {
                     $address[] = $leftPart;
                 }
                 if ($address && ! $matchedVendor) {
@@ -637,7 +730,6 @@ class ReceiptScannerService
      */
     protected function extractAmounts(string $text, array $lines): array
     {
-        $grandTotal = $this->findGrandTotal($lines, $text);
         $vatAmount = $this->findVatAmount($lines, $text);
         $explicitSubtotal = $this->findSubtotal($lines, $text);
         $hasVatMention = (bool) preg_match('/\b(VAT|TAX\s*INVOICE|TRN|5\s*%)\b/i', $text);
@@ -648,6 +740,38 @@ class ReceiptScannerService
         // If VAT amount found is 0 and explicitly shown as 0.00
         if ($vatAmount !== null && $vatAmount == 0.0 && $isZeroVat) {
             $vatRate = 0.0;
+        }
+
+        $expectedFromVat = ($vatAmount !== null && $vatAmount > 0 && $vatRate > 0)
+            ? round($vatAmount * (1 + $vatRate) / $vatRate, 2)
+            : null;
+
+        $grandTotal = $this->findGrandTotal($lines, $text, $expectedFromVat);
+
+        // Fallback to fuel Qty * Price = Total row (e.g. "50.24 4.28 215.03") or VAT consistency match
+        if ($grandTotal === null) {
+            $grandTotal = $this->findFuelLineTotal($lines, $text);
+        }
+
+        if ($grandTotal === null && $expectedFromVat !== null) {
+            foreach ($this->findDecimalCandidates($text) as $cand) {
+                if (abs($cand - $expectedFromVat) <= 0.25) {
+                    $grandTotal = $cand;
+                    break;
+                }
+                // Recover leading Dirham glyph merged as an extra digit (e.g. "Đ215.03" read as "2215.03")
+                $candStr = number_format($cand, 2, '.', '');
+                if (strlen($candStr) >= 7) {
+                    $trimmed = (float) substr($candStr, 1);
+                    if ($trimmed > 0 && abs($trimmed - $expectedFromVat) <= 0.25) {
+                        $grandTotal = $trimmed;
+                        break;
+                    }
+                }
+            }
+            if ($grandTotal === null && $explicitSubtotal === null) {
+                $grandTotal = $expectedFromVat;
+            }
         }
 
         $subtotal = null;
@@ -702,39 +826,103 @@ class ReceiptScannerService
     }
 
     /**
+     * Extract fuel-row total when Qty * Rate ≈ Line Total (e.g. "50.24 4.28 215.03").
+     *
      * @param  list<string>  $lines
      */
-    protected function findGrandTotal(array $lines, string $text): ?float
+    protected function findFuelLineTotal(array $lines, string $text): ?float
+    {
+        foreach ($lines as $line) {
+            if (preg_match('/\b(\d{1,4}[.,]\d{1,2})\s+(\d{1,2}[.,]\d{2})\s+(?:[^\d\r\n]{0,4}\s*)?(\d{1,6}(?:,\d{3})*[.,]\d{2})\b/u', $line, $m)) {
+                $qty = (float) str_replace(',', '.', $m[1]);
+                $rate = (float) str_replace(',', '.', $m[2]);
+                $total = (float) str_replace(',', '.', preg_replace('/,(?=\d{3}[.,])/', '', $m[3]) ?? $m[3]);
+                if ($qty > 0 && $rate > 0 && $total > 0 && abs(($qty * $rate) - $total) <= 0.15) {
+                    return round($total, 2);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    protected function findGrandTotal(array $lines, string $text, ?float $expectedFromVat = null): ?float
     {
         $candidates = [];
+        $totalKeyword = '/(?:\b(?:GRAND\s*T[O0]T[AEIL1!|]+|NET\s*T[O0]T[AEIL1!|]+|AMOUNT\s*(?:PAID|DUE)|B[AO]NK)\b|\bT[O0]T[AEIL1!|]{2,}\s*(?:AMOUNT|DUE|PAYABLE)?)/iu';
+        $skipLine = '/\b(SUB[\s\-]*TOTAL|TAXABLE|VAT\s*AMT|VAT\s*RATE|UNIT\s*PRICE|ODOMETER|POINTS|DISCOUNT|TOTAL\s*QTY|PAYMENT\s*METHOD)\b/i';
 
-        foreach ($lines as $line) {
+        foreach ($lines as $i => $line) {
             // Skip subtotal / VAT lines when hunting for Grand Total
-            if (preg_match('/\b(SUB\s*TOTAL|TAXABLE|VAT\s*AMT|VAT\s*RATE|UNIT\s*PRICE|ODOMETER|POINTS|DISCOUNT)\b/i', $line)) {
+            if (preg_match($skipLine, $line)) {
                 continue;
             }
 
-            if (preg_match('/\b(GRAND\s*TOTAL|TOTAL\s*AMOUNT|NET\s*TOTAL|AMOUNT\s*PAID|AMOUNT\s*DUE|TOTAL|BANK)\b/i', $line)) {
-                // Prefer decimal amounts like 215.01
-                if (preg_match_all('/(?:AED|DHS|D|B|Đ|S|\$|€)?\s*(\d{1,6}(?:,\d{3})*\.\d{2})\b/i', $line, $m)) {
-                    foreach ($m[1] as $val) {
-                        $num = (float) str_replace(',', '', $val);
-                        if ($num > 0) {
-                            $candidates[] = ['val' => $num, 'priority' => 3];
+            if (preg_match($totalKeyword, $line)) {
+                $lineCandidates = [$line];
+                if (isset($lines[$i + 1]) && ! preg_match($skipLine, $lines[$i + 1])) {
+                    $lineCandidates[] = $lines[$i + 1];
+                }
+
+                $foundOnThisLine = false;
+                foreach ($lineCandidates as $idx => $targetLine) {
+                    $priorityBase = $idx === 0 ? 3 : 2;
+                    // Match standard 2-decimal currency amounts even when prefixed by new UAE Dirham glyph (Đ/Ð/D/B/etc.) or commas
+                    if (preg_match_all('/(?:^|[\s:A-Za-zÐĐ€£¥¢$=|#~\[\](){}])(\d{1,6}(?:,\d{3})*[.,]\s*\d{2})\b/u', $targetLine, $m)) {
+                        foreach ($m[1] as $val) {
+                            $cleanVal = preg_replace('/\s+/', '', $val) ?? $val;
+                            if (substr_count($cleanVal, '.') === 0 && substr_count($cleanVal, ',') === 1 && preg_match('/,\d{2}$/', $cleanVal)) {
+                                $cleanVal = str_replace(',', '.', $cleanVal);
+                            } else {
+                                $cleanVal = str_replace(',', '', $cleanVal);
+                            }
+                            $num = (float) $cleanVal;
+                            // If a leading Dirham glyph was OCR'd as an extra digit (e.g. "2215.03" when VAT implies ~215), strip leading digit
+                            if ($expectedFromVat !== null && strlen((string) (int) $num) >= 4 && abs($num - $expectedFromVat) > 1) {
+                                $numStr = number_format($num, 2, '.', '');
+                                $trimmed = (float) substr($numStr, 1);
+                                if ($trimmed > 0 && abs($trimmed - $expectedFromVat) <= 0.25) {
+                                    $num = $trimmed;
+                                }
+                            }
+                            if ($num > 0) {
+                                $candidates[] = [
+                                    'val' => $num,
+                                    'priority' => $priorityBase + (($expectedFromVat !== null && abs($num - $expectedFromVat) <= 0.25) ? 2 : 0),
+                                ];
+                                $foundOnThisLine = true;
+                            }
                         }
                     }
-                } elseif (preg_match('/\bTOTAL[:\s]+(?:AED|DHS)\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)\b/i', $line, $m)) {
+                    if ($foundOnThisLine) {
+                        break;
+                    }
+                }
+
+                if (! $foundOnThisLine && preg_match('/\bTOTAL[:\s]+(?:AED|DHS)\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)\b/i', $line, $m)) {
                     // Integer total explicitly prefixed with AED/DHS (e.g. "TOTAL: AED 180")
                     $num = (float) str_replace(',', '', $m[1]);
                     if ($num > 0) {
                         $candidates[] = ['val' => $num, 'priority' => 2];
                     }
-                } elseif (preg_match('/\b(?:TOTAL\s*AMOUNT|BANK)\b[^\d]{0,8}[BĐD]?(\d{3,6})\b/i', $line, $m)) {
-                    // Recover OCR missing decimal point on thermal print (e.g. "B21501" -> 215.01 if > 100 and matched elsewhere or 2 decimal places implied)
+                } elseif (! $foundOnThisLine && preg_match('/(?:TOTAL\s*AMOUNT|AMOUNT|BANK)\b[^\d\r\n]{0,8}[BĐÐDPE]?(\d{3,6})\b/iu', $line, $m)) {
+                    // Recover OCR missing decimal point on thermal print (e.g. "B21501" -> 215.01)
                     $digits = $m[1];
                     if (strlen($digits) >= 4) {
                         $implied = (float) (substr($digits, 0, -2).'.'.substr($digits, -2));
-                        $candidates[] = ['val' => $implied, 'priority' => 1];
+                        if ($expectedFromVat !== null && strlen((string) (int) $implied) >= 4 && abs($implied - $expectedFromVat) > 1) {
+                            $trimmed = (float) substr(number_format($implied, 2, '.', ''), 1);
+                            if ($trimmed > 0 && abs($trimmed - $expectedFromVat) <= 0.25) {
+                                $implied = $trimmed;
+                            }
+                        }
+                        $candidates[] = [
+                            'val' => $implied,
+                            'priority' => 1 + (($expectedFromVat !== null && abs($implied - $expectedFromVat) <= 0.25) ? 2 : 0),
+                        ];
                     }
                 }
             }

@@ -356,7 +356,8 @@ class ZohoSyncTest extends TestCase
         $this->assertNotNull($createLog);
         $this->assertEquals('synced', $createLog->status);
 
-        // 2. Updating the pending expense with a new vendor name syncs the updated vendor
+        // 2. Updating the rejected expense with a new vendor name syncs the updated vendor
+        $expense->update(['status' => 'rejected']);
         $this->put("/expenses/{$expense->id}", [
             'branch_id' => $engineer->branch_id,
             'category' => 'purchase',

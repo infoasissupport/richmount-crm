@@ -460,6 +460,8 @@ class LeadTest extends TestCase
         $otherBranchLead = Lead::where('branch_id', '!=', $estimator->branch_id)->first();
         $this->assertNotNull($ownBranchLead);
         $this->assertNotNull($otherBranchLead);
+        $ownBranchLead->update(['status' => 'New']);
+        $otherBranchLead->update(['status' => 'New']);
 
         $payload = fn (Lead $lead) => [
             'company_name' => $lead->company_name,
@@ -491,6 +493,7 @@ class LeadTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $lead = Lead::where('branch_id', $estimator->branch_id)->firstOrFail();
+        $lead->update(['status' => 'New']);
         $otherBranch = Branch::where('id', '!=', $estimator->branch_id)->firstOrFail();
         $payload = ['company_name' => $lead->company_name, 'subject' => $lead->subject ?: 'Subject', 'branch_id' => $otherBranch->id];
 
@@ -668,7 +671,7 @@ class LeadTest extends TestCase
         $this->assertSame('0.00', number_format((float) $lead->fresh()->estimated_value, 2, '.', ''));
     }
 
-    public function test_closed_leads_are_not_editable_by_estimation_user(): void
+    public function test_estimation_user_can_only_edit_new_status_leads(): void
     {
         $estimator = User::where('role_name', 'estimation')->firstOrFail();
         $branch = Branch::firstOrFail();
@@ -676,75 +679,110 @@ class LeadTest extends TestCase
         Role::findByName('estimation', 'web')->givePermissionTo('leads.edit');
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $openLead = Lead::create([
+        $newLead = Lead::create([
             'lead_number' => 'LD-2026-9901',
             'lead_date' => now()->toDateString(),
-            'company_name' => 'Active Prospect LLC',
-            'subject' => 'Active Project',
+            'company_name' => 'New Prospect LLC',
+            'subject' => 'New Project',
             'branch_id' => $branch->id,
             'created_by_id' => $estimator->id,
-            'stage' => 'draft',
-            'status' => 'Opened',
+            'stage' => 'new',
+            'status' => 'New',
             'estimated_value' => 1000,
         ]);
 
-        $closedLead = Lead::create([
-            'lead_number' => 'LD-2026-9902',
-            'lead_date' => now()->toDateString(),
-            'company_name' => 'Closed Prospect LLC',
-            'subject' => 'Closed Project',
-            'branch_id' => $branch->id,
-            'created_by_id' => $estimator->id,
-            'stage' => 'sent',
-            'status' => 'Closed',
-            'estimated_value' => 2000,
-        ]);
+        $nonNewLeads = [
+            Lead::create([
+                'lead_number' => 'LD-2026-9902',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Revision Prospect LLC',
+                'subject' => 'Revision Project',
+                'branch_id' => $branch->id,
+                'created_by_id' => $estimator->id,
+                'stage' => 'draft',
+                'status' => 'Revision Req.',
+                'estimated_value' => 1500,
+            ]),
+            Lead::create([
+                'lead_number' => 'LD-2026-9903',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Proposal Prospect LLC',
+                'subject' => 'Proposal Project',
+                'branch_id' => $branch->id,
+                'created_by_id' => $estimator->id,
+                'stage' => 'sent',
+                'status' => 'Proposal',
+                'estimated_value' => 2000,
+            ]),
+            Lead::create([
+                'lead_number' => 'LD-2026-9904',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Won Prospect LLC',
+                'subject' => 'Won Project',
+                'branch_id' => $branch->id,
+                'created_by_id' => $estimator->id,
+                'stage' => 'awarded',
+                'status' => 'Won',
+                'estimated_value' => 2500,
+            ]),
+            Lead::create([
+                'lead_number' => 'LD-2026-9905',
+                'lead_date' => now()->toDateString(),
+                'company_name' => 'Closed Prospect LLC',
+                'subject' => 'Closed Project',
+                'branch_id' => $branch->id,
+                'created_by_id' => $estimator->id,
+                'stage' => 'closed',
+                'status' => 'Closed',
+                'estimated_value' => 3000,
+            ]),
+        ];
 
         $this->actingAs($estimator);
 
-        // Dashboard & Leads index show Edit Lead button on open lead, hide it on closed lead
+        // Dashboard & Leads index show Edit Lead button ONLY on New status lead
         foreach (['/', '/leads'] as $url) {
-            $this->get($url)
-                ->assertOk()
-                ->assertSee($openLead->lead_number)
-                ->assertSee("aria-label=\"Edit {$openLead->company_name}\"", false)
-                ->assertSee($closedLead->lead_number)
-                ->assertDontSee("aria-label=\"Edit {$closedLead->company_name}\"", false);
+            $resp = $this->get($url)->assertOk();
+            $resp->assertSee($newLead->lead_number)
+                ->assertSee("aria-label=\"Edit {$newLead->company_name}\"", false);
+
+            foreach ($nonNewLeads as $blocked) {
+                $resp->assertDontSee("aria-label=\"Edit {$blocked->company_name}\"", false);
+            }
         }
 
-        // Lead detail page hides Edit Lead button & modal on closed lead
-        $this->get(route('leads.show', $openLead))
+        // Lead detail page shows Edit Lead button on New lead, hides it on non-New leads
+        $this->get(route('leads.show', $newLead))
             ->assertOk()
             ->assertSee('onclick="openEditLeadModal(editLeadData)"', false);
 
-        $this->get(route('leads.show', $closedLead))
-            ->assertOk()
-            ->assertDontSee('onclick="openEditLeadModal(editLeadData)"', false)
-            ->assertDontSee('id="leadForm"', false);
+        foreach ($nonNewLeads as $blocked) {
+            $this->get(route('leads.show', $blocked))
+                ->assertOk()
+                ->assertDontSee('onclick="openEditLeadModal(editLeadData)"', false)
+                ->assertDontSee('id="leadForm"', false);
 
-        // Estimation gets 403 when updating the closed lead (web + API), succeeds on open lead
-        $this->put(route('leads.update', $closedLead), [
-            'company_name' => 'Closed Prospect LLC',
-            'subject' => 'Tampered Subject',
-            'branch_id' => $branch->id,
-        ])->assertForbidden();
-
-        $this->actingAs($estimator, 'sanctum')
-            ->putJson("/api/v1/leads/{$closedLead->id}", [
-                'company_name' => 'Closed Prospect LLC',
+            $this->put(route('leads.update', $blocked), [
+                'company_name' => $blocked->company_name,
                 'subject' => 'Tampered Subject',
                 'branch_id' => $branch->id,
             ])->assertForbidden();
 
-        $this->assertSame('Closed Project', $closedLead->fresh()->subject);
+            $this->actingAs($estimator, 'sanctum')
+                ->putJson("/api/v1/leads/{$blocked->id}", [
+                    'company_name' => $blocked->company_name,
+                    'subject' => 'Tampered Subject',
+                    'branch_id' => $branch->id,
+                ])->assertForbidden();
+        }
 
-        $this->actingAs($estimator)->put(route('leads.update', $openLead), [
-            'company_name' => 'Active Prospect LLC',
-            'subject' => 'Updated Active Project',
+        $this->actingAs($estimator)->put(route('leads.update', $newLead), [
+            'company_name' => 'New Prospect LLC',
+            'subject' => 'Updated New Project',
             'branch_id' => $branch->id,
         ])->assertRedirect();
 
-        $this->assertSame('Updated Active Project', $openLead->fresh()->subject);
+        $this->assertSame('Updated New Project', $newLead->fresh()->subject);
     }
 
     public function test_estimation_user_cannot_edit_generated_lead_unless_super_admin_grants_access(): void

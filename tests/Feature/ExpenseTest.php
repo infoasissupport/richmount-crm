@@ -156,6 +156,7 @@ class ExpenseTest extends TestCase
             'receipt' => UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf'),
         ] + $data)->assertSessionHasNoErrors();
         $expense = Expense::where('vendor_name', 'Credit Supplier')->sole();
+        $expense->update(['status' => 'rejected']);
 
         $this->put(route('expenses.update', $expense), ['type' => 'cash'] + $data)->assertSessionHasNoErrors();
 
@@ -203,6 +204,7 @@ class ExpenseTest extends TestCase
         ] + $data)->assertSessionHasNoErrors();
         $expense = Expense::where('vendor_name', 'Receipt Supplier')->sole();
         Storage::disk('public')->assertExists($expense->receipt_file);
+        $expense->update(['status' => 'rejected']);
 
         $this->put(route('expenses.update', $expense), ['grand_total' => 210] + $data)->assertSessionHasNoErrors();
 
@@ -668,6 +670,7 @@ TXT;
         $this->assertSame(['696', '0', 'P-5445', '100495802900003'], [$expense->lpo_number, $expense->payment_terms, $expense->job_reference, $expense->vendor_trn]);
         $this->assertSame('696', $expense->editPayload()['lpo_number']);
 
+        $expense->update(['status' => 'rejected']);
         $this->put("/expenses/{$expense->id}", [
             'category' => 'purchase', 'type' => 'cash', 'subtotal' => 1500, 'date' => now()->toDateString(),
             'lpo_number' => '700', 'payment_terms' => '30 days', 'job_reference' => '',
@@ -700,7 +703,8 @@ TXT;
         $this->assertEquals([1500.00, 75.00, 1575.00], [(float) $expense->items[0]->gross, (float) $expense->items[0]->vat_amount, (float) $expense->items[0]->amount]);
         $this->assertSame('Delivery', $expense->editPayload()['items'][1]['description']);
 
-        // editing replaces the lines; removing them all falls back to the typed amount
+        // editing a rejected expense replaces the lines; removing them all falls back to the typed amount
+        $expense->update(['status' => 'rejected']);
         $this->put("/expenses/{$expense->id}", [
             'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0',
             'items' => [['description' => 'Tank only', 'quantity' => '1', 'rate' => '1500']],
@@ -709,6 +713,7 @@ TXT;
         $this->assertCount(1, $expense->items);
         $this->assertEquals(1500.00, (float) $expense->grand_total);
 
+        $expense->update(['status' => 'rejected']);
         $this->put("/expenses/{$expense->id}", [
             'category' => 'purchase', 'type' => 'cash', 'date' => now()->toDateString(), 'vat_rate' => '0.05', 'subtotal' => '200',
         ])->assertSessionHasNoErrors();
@@ -1228,7 +1233,8 @@ TXT;
         $this->assertEquals(180.00, (float) $expense->grand_total);
         $this->assertEquals(180.00, (float) ($expense->editPayload()['grand_total'] ?? 0));
 
-        // Updating with AED 210 recalculates subtotal = 200.00 and VAT = 10.00
+        // Updating after rejection with AED 210 recalculates subtotal = 200.00 and VAT = 10.00
+        $expense->update(['status' => 'rejected']);
         $this->put("/expenses/{$expense->id}", [
             'project_id' => $project->id,
             'vendor_name' => 'ENOC Retail LLC',
@@ -1330,6 +1336,7 @@ TXT;
             ->assertSessionHasNoErrors();
 
         $expense = Expense::where('vendor_name', 'Date Guard Vendor')->latest('id')->firstOrFail();
+        $expense->update(['status' => 'rejected']);
 
         $this->put("/expenses/{$expense->id}", [
             'category' => 'purchase',
@@ -1771,5 +1778,137 @@ TXT;
 
         $this->assertSame('pending', $expense->fresh()->status);
         $this->assertSame('POPULAR COMPUTERS LLC', $expense->fresh()->vendor_name);
+    }
+
+    public function test_receipt_scanner_ignores_background_gibberish_and_detects_dirham_symbol_totals(): void
+    {
+        $this->actingAs(User::where('role_name', 'engineer')->firstOrFail());
+
+        // 1. Noisy Emarat thermal receipt on dark fabric (missing Emarat text, Dirham symbol read as Ð / fused digit 2215.03, fold across Tota!)
+        $noisyEmaratText = <<<'TXT'
+EVE pdt eer MMR Ee eh ORB Je Tc Bt AL sl WE Bem
+i i A i Al { tel 1H hots elif i [idl an it Wr Wr hn By
+Dana
+04-2613658
+TRN:100293326300003
+Tax Invoice
+Date 24-10-2026 13:03:28
+Receipt No: 777581
+Special (C) 50.24 4.28 215.03
+Tota! Amount Ð215.03
+VAT SUMMARY
+CODE PERCENT VAT Amt
+C 5% 10.24
+Payment:
+Bank 2215.03
+TXT;
+
+        $data = $this->postJson(route('expenses.scan'), ['ocr_text' => $noisyEmaratText])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame('Emarat - Dana', $data['vendor_name']);
+        $this->assertSame('100293326300003', $data['vendor_trn']);
+        $this->assertNull($data['vendor_address']);
+        $this->assertSame('2026-10-24', $data['date']);
+        $this->assertSame('777581', $data['bill_number']);
+        $this->assertEquals(215.03, $data['grand_total']);
+        $this->assertEquals(10.24, $data['vat_amount']);
+
+        // 2. Unknown vendor with gibberish header and split "Total Amount" line + "tel" noise
+        $unknownNoisy = <<<'TXT'
+EVE pdt eer MMR Ee eh ORB Je Tc Bt AL sl WE Bem
+i i A i Al { tel 1H hots elif i [idl an it Wr Wr hn By
+Tax Invoice
+Date 24-10-2026
+Total Amount
+Ð215,03
+TXT;
+
+        $unknownData = $this->postJson(route('expenses.scan'), ['ocr_text' => $unknownNoisy])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertNull($unknownData['vendor_name']);
+        $this->assertNull($unknownData['vendor_address']);
+        $this->assertEquals(215.03, $unknownData['grand_total']);
+    }
+
+    public function test_project_engineer_cannot_edit_pending_expense_until_rejected(): void
+    {
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $accountant = User::where('role_name', 'accountant')->firstOrFail();
+        $branch = Branch::firstOrFail();
+
+        $expense = Expense::create([
+            'branch_id' => $branch->id,
+            'expense_number' => 'RMC-EXP-9960-27',
+            'user_id' => $engineer->id,
+            'category' => 'purchase',
+            'type' => 'card',
+            'vendor_name' => 'Emarat',
+            'date' => now()->toDateString(),
+            'amount' => 50,
+            'vat_amount' => 0,
+            'grand_total' => 50,
+            'status' => 'pending',
+        ]);
+
+        // While pending, engineer sees no edit button on web/mobile and gets 403 on update
+        $this->actingAs($engineer)->get('/expenses')
+            ->assertOk()
+            ->assertDontSee('data-edit-expense>', false)
+            ->assertDontSee('aria-label="Edit ' . $expense->expense_number . '"', false);
+
+        $this->actingAs($engineer, 'sanctum')->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $expense->id)
+            ->assertJsonPath('data.data.0.can_edit', false);
+
+        $this->actingAs($engineer)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'purchase',
+                'type' => 'card',
+                'vendor_name' => 'Edited Before Reject',
+                'date' => now()->toDateString(),
+                'grand_total' => 50,
+                'vat_rate' => '0',
+            ])
+            ->assertForbidden();
+
+        // Accountant still can edit pending expenses
+        $this->assertTrue($accountant->can('update', $expense));
+
+        // Accountant rejects it -> now engineer can edit and resubmit
+        $this->actingAs($accountant)
+            ->post("/finance/expenses/{$expense->id}/reject", ['reason' => 'Wrong category'])
+            ->assertRedirect();
+
+        $this->actingAs($engineer)->get('/expenses')
+            ->assertOk()
+            ->assertSee('data-edit-expense', false)
+            ->assertSee('Edit &amp; Resubmit', false);
+
+        $this->actingAs($engineer, 'sanctum')->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $expense->id)
+            ->assertJsonPath('data.data.0.can_edit', true);
+
+        $this->actingAs($engineer)
+            ->put("/expenses/{$expense->id}", [
+                'category' => 'fuel',
+                'type' => 'card',
+                'vehicle_id' => Vehicle::active()->first()?->id ?? Vehicle::create(['name' => 'V1', 'registration_number' => 'DXB-1', 'ownership' => 'company', 'is_active' => true])->id,
+                'company_card_id' => CompanyCard::active()->first()?->id ?? CompanyCard::create(['card_name' => 'C1', 'is_active' => true])->id,
+                'vendor_name' => 'Emarat Corrected',
+                'date' => now()->toDateString(),
+                'grand_total' => 50,
+                'vat_rate' => '0',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('pending', $expense->fresh()->status);
+        $this->assertSame('Emarat Corrected', $expense->fresh()->vendor_name);
     }
 }

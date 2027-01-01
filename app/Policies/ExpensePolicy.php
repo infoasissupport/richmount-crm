@@ -60,21 +60,13 @@ class ExpensePolicy
     }
 
     /**
-     * Pending expenses can be corrected by the approver or non-estimation submitter;
+     * Pending expenses can only be corrected by Accounts / Super Admin;
      * rejected expenses can be edited and resubmitted by the user who submitted them.
      */
     public function update(User $user, Expense $expense): bool
     {
         if ($expense->status === 'pending') {
-            if ($user->isSuperAdmin() || $user->can('expenses.approve')) {
-                return true;
-            }
-
-            if ($user->isEstimation()) {
-                return false;
-            }
-
-            return $user->can('expenses.create') && $expense->user_id === $user->id;
+            return $user->isSuperAdmin() || $user->can('expenses.approve');
         }
 
         if ($expense->status === 'rejected') {

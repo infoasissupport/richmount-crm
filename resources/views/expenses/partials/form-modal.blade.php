@@ -1119,17 +1119,17 @@
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             if ('filter' in ctx) {
-                ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.06)';
+                ctx.filter = 'grayscale(1) contrast(1.6) brightness(1.12)';
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                 ctx.filter = 'none';
             } else {
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const d = imgData.data;
-                const factor = 1.45;
+                const factor = 1.6;
                 for (let i = 0; i < d.length; i += 4) {
                     const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                    const enhanced = Math.max(0, Math.min(255, (gray - 128) * factor + 135));
+                    const enhanced = Math.max(0, Math.min(255, (gray - 128) * factor + 142));
                     d[i] = d[i + 1] = d[i + 2] = enhanced;
                 }
                 ctx.putImageData(imgData, 0, 0);

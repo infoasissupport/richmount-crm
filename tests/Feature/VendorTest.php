@@ -118,6 +118,7 @@ class VendorTest extends TestCase
     {
         $vendor = Vendor::factory()->create();
         $expense = $this->makePendingExpense();
+        $expense->update(['status' => 'rejected']);
 
         $this->actingAs($this->engineer)
             ->put("/expenses/{$expense->id}", $this->payload(['vendor_id' => $vendor->id]))
@@ -135,7 +136,7 @@ class VendorTest extends TestCase
     {
         $vendor = Vendor::factory()->create(['name' => 'Linked Supplier', 'trn' => '123456789012345']);
         $expense = $this->makePendingExpense();
-        $expense->update(['vendor_id' => $vendor->id]);
+        $expense->update(['vendor_id' => $vendor->id, 'status' => 'rejected']);
 
         $this->actingAs($this->engineer)
             ->put("/expenses/{$expense->id}", $this->payload(['vendor_name' => 'Changed', 'vendor_trn' => '000']))

@@ -91,6 +91,8 @@
                                         'action' => route('finance.expenses.approve', $exp),
                                         'expense_number' => $exp->expense_number,
                                         'submitted_by' => $exp->user->name,
+                                        'category' => $exp->category,
+                                        'wages_party' => $exp->wages_party,
                                         'amount' => number_format($exp->grand_total, 2),
                                         'vendor_id' => $exp->vendor_id,
                                         'vendor_name' => $exp->vendor_name,
@@ -296,7 +298,7 @@
             </div>
 
             <div class="field" style="margin-bottom: 10px;">
-                <label class="label" for="approveExpenseVendorPick">Select Vendor (Zoho Books)</label>
+                <label class="label" for="approveExpenseVendorPick" id="approveExpenseVendorPickLabel">Select Vendor (Zoho Books)</label>
                 <div style="display: flex; gap: 8px; align-items: center;">
                     <select class="select" id="approveExpenseVendorPick" onchange="syncApproveVendorPick(true)" style="flex: 1;">
                         <option value="">Keep scanned vendor as entered</option>
@@ -438,9 +440,20 @@
 
         const scannedName = (payload.vendor_name || '').trim();
         const scannedTrn = (payload.vendor_trn || '').trim();
-        const scannedText = scannedName
+        const partyName = (payload.wages_party || '').trim();
+        const isWages = payload.category === 'wages';
+
+        const pickLabel = document.getElementById('approveExpenseVendorPickLabel');
+        if (pickLabel) {
+            pickLabel.textContent = isWages ? 'Select Party Name / Vendor (Zoho Books)' : 'Select Vendor (Zoho Books)';
+        }
+
+        let scannedText = scannedName
             ? ('Scanned vendor: ' + scannedName + (scannedTrn ? ' (TRN: ' + scannedTrn + ')' : ''))
             : 'No vendor name scanned from receipt.';
+        if (partyName) {
+            scannedText = (isWages ? 'Party Name entered: ' + partyName : 'Party: ' + partyName) + (scannedName ? ' · ' + scannedText : '');
+        }
         document.getElementById('approveScannedVendorText').textContent = scannedText;
 
         const pick = document.getElementById('approveExpenseVendorPick');
@@ -451,7 +464,7 @@
             preselected = String(payload.vendor_id);
         } else {
             const trnDigits = normalizeTrnDigits(scannedTrn);
-            const nameLower = scannedName.toLowerCase();
+            const nameLower = (scannedName || (isWages ? partyName : '')).toLowerCase();
             const matchOpt = Array.from(pick.options).find(o => {
                 if (!o.value || o.value === 'new') return false;
                 if (trnDigits && normalizeTrnDigits(o.dataset.trn) === trnDigits) return true;

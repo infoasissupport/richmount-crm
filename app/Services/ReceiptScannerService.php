@@ -401,14 +401,26 @@ class ReceiptScannerService
             return 'parking';
         }
 
+        if (preg_match('/\b(AIRLINE|FLIGHT|AIRWAYS|EMIRATES|ETIHAD|FLYDUBAI|METRO|NOL\s*CARD|TAXI|UBER|CAREEM)\b/i', $text)) {
+            return 'travelling';
+        }
+
         if (in_array($vendorBrand, ['salik', 'rta'], true)
-            || preg_match('/\b(TOLL|TAXI|UBER|CAREEM|TRANSPORT|DELIVERY|FREIGHT|COURIER)\b/i', $text)) {
+            || preg_match('/\b(TOLL|TRANSPORT|DELIVERY|FREIGHT|COURIER)\b/i', $text)) {
             return 'transport';
         }
 
         if (in_array($vendorBrand, ['municipality'], true)
-            || preg_match('/\b(MUNICIPALITY|PERMIT|APPROVAL\s+FEE|TASHEEL|AMER|LICENSE\s+FEE)\b/i', $text)) {
+            || preg_match('/\b(MUNICIPALITY|PERMIT|GATE\s*PASS|APPROVAL\s+FEE|TASHEEL|AMER|LICENSE\s+FEE)\b/i', $text)) {
             return 'permits';
+        }
+
+        if (preg_match('/\b(CLEANING|HOUSEKEEPING|JANITORIAL|SANITATION)\b/i', $text)) {
+            return 'housekeeping';
+        }
+
+        if (preg_match('/\b(SOFTWARE|SUBSCRIPTION|CLOUD|DOMAIN|HOSTING|IT\s*SERVICE|INTERNET|DIGITAL)\b/i', $text)) {
+            return 'digital_it';
         }
 
         if (preg_match('/\b(DRILL|GRINDER|SAW|HAMMER|WRENCH|DISC|BLADE|TOOLS?|EQUIPMENT|COMPRESSOR)\b/i', $text)) {
@@ -1096,7 +1108,7 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
   "vendor_name": string|null,
   "vendor_trn": string|null,
   "vendor_address": string|null,
-  "category": "purchase"|"asset_purchase"|"transport"|"fuel"|"wages"|"meals"|"parking"|"permits"|"other",
+  "category": "purchase"|"asset_purchase"|"asset_purchase_vehicle"|"transport"|"travelling"|"fuel"|"meals"|"parking"|"permits"|"wages"|"housekeeping"|"digital_it"|"other",
   "date": "YYYY-MM-DD"|null,
   "bill_number": string|null,
   "lpo_number": string|null,
@@ -1115,7 +1127,7 @@ Extract fields from this UAE expense receipt/tax invoice and return ONLY valid J
 Notes:
 - UAE receipts show dates in DD/MM/YYYY or DD-MM-YYYY; convert to YYYY-MM-DD.
 - "subtotal" must be the pre-VAT amount (excluding 5% VAT). If receipt only prints Total incl. 5% VAT and VAT amount, subtract VAT amount from Total.
-- category: "purchase" = materials / rental bought for a job, "asset_purchase" = tools, equipment or a vehicle, "transport" = delivery, freight, taxi, toll, "meals" = food & refreshment, "parking" = parking fees, "permits" = permit / government fees, "wages" = labour payments, else "other".
+- category: "purchase" = materials/tools/site fuel/rental, "asset_purchase" = FA & equipments, "asset_purchase_vehicle" = vehicle purchase, "transport" = delivery & transportation/freight/toll, "travelling" = air/metro/taxi travel, "fuel" = vehicle fuel, "meals" = food & refreshment, "parking" = vehicle parking fees, "permits" = permit & gate pass / government fees, "wages" = outside labour wages, "housekeeping" = cleaning/housekeeping, "digital_it" = digital & IT service/software, else "other".
 - For fuel receipts (Emarat, ENOC, ADNOC, EPPCO), set category="fuel" and extract vehicle_number (e.g. "87910", "29980") and fuel summary in description.
 - If paid by bank/card/Visa/Mastercard, set type="card" and extract 4-digit card_last_four if visible.
 - "items" lists every product/service row of the invoice table (Description, Qty, Rate, Gross, VAT, Amount Inc. VAT); use [] when the receipt has no item table (e.g. fuel slips).

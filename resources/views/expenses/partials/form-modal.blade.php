@@ -38,26 +38,40 @@
                         </select>
                     </div>
 
-                    {{-- Wages: the party's name, so Accounts can post it to the right ledger --}}
+                    {{-- Wages (Outside Labour) & Travelling Expense: Party Name --}}
                     <div class="field" id="expWagesPartyField" hidden>
-                        <label class="label req" for="expWagesParty">Party Name</label>
+                        <label class="label req" for="expWagesParty" id="expWagesPartyLabel">Party Name</label>
+                        @can('expenses.approve')
+                            <div id="expWagesPartySyncWrap" hidden style="margin-bottom: 6px;">
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <select class="select" id="expWagesPartyPick" onchange="syncWagesPartyPick(true)" style="flex: 1;">
+                                        <option value="">Select Party from Zoho Books</option>
+                                        @foreach($vendors ?? [] as $vendorOption)
+                                            <option value="{{ $vendorOption->id }}" data-name="{{ $vendorOption->name }}" data-trn="{{ $vendorOption->trn }}" data-address="{{ $vendorOption->address }}">{{ $vendorOption->displayLabel() }}</option>
+                                        @endforeach
+                                        <option value="custom">+ Enter party name manually</option>
+                                    </select>
+                                    @if($canSyncZohoVendors)
+                                        <button class="btn btn-soft btn-sm" type="button" onclick="syncZohoVendorsFromExpense(this)" title="Refresh party list from Zoho Books" style="white-space: nowrap;">
+                                            Sync Zoho
+                                        </button>
+                                    @endif
+                                </div>
+                            </div>
+                        @endcan
                         <input class="input" id="expWagesParty" name="wages_party" type="text" maxlength="150" placeholder="Labour supplier / worker name" disabled>
-                        <span class="hint">Helps Accounts post the wages to the correct ledger.</span>
+                        <span class="hint" id="expWagesPartyHint">Helps Accounts post the wages to the correct ledger.</span>
                     </div>
 
-                    {{-- Parking: charged to a project or a vehicle, exactly one --}}
-                    <div class="field" id="expParkingForField" hidden>
-                        <span class="label req">Charge Parking To</span>
-                        <div class="seg">
-                            <label>
-                                <input id="expParkingForProject" name="parking_for" type="radio" value="project" checked>
-                                <span>Project</span>
-                            </label>
-                            <label>
-                                <input id="expParkingForVehicle" name="parking_for" type="radio" value="vehicle">
-                                <span>Vehicle</span>
-                            </label>
-                        </div>
+                    {{-- Travelling Expense: Mode (Air / Metro / Taxi / Others) --}}
+                    <div class="field" id="expTravelModeField" hidden>
+                        <label class="label req" for="expTravelMode">Travel Mode</label>
+                        <select class="select" id="expTravelMode" name="travel_mode" disabled>
+                            <option value="">Select Mode</option>
+                            @foreach(\App\Models\Expense::TRAVEL_MODES as $modeValue => $modeLabel)
+                                <option value="{{ $modeValue }}">{{ $modeLabel }}</option>
+                            @endforeach
+                        </select>
                     </div>
 
                     <div class="field" id="expProjectField">
@@ -447,17 +461,36 @@
                 return;
             }
             const currentVal = pick.value;
+            const partyPick = document.getElementById('expWagesPartyPick');
+            const currentPartyVal = partyPick ? partyPick.value : '';
             pick.innerHTML = '';
             const unlinked = new Option('Not linked (keep vendor as entered)', '');
             pick.add(unlinked);
+            if (partyPick) {
+                partyPick.innerHTML = '';
+                partyPick.add(new Option('Select Party from Zoho Books', ''));
+            }
             result.vendors.forEach(v => {
                 const opt = new Option(v.label || v.name, String(v.id));
                 opt.dataset.name = v.name || '';
                 opt.dataset.trn = v.trn || '';
                 opt.dataset.address = v.address || '';
                 pick.add(opt);
+                if (partyPick) {
+                    const pOpt = new Option(v.label || v.name, String(v.id));
+                    pOpt.dataset.name = v.name || '';
+                    pOpt.dataset.trn = v.trn || '';
+                    pOpt.dataset.address = v.address || '';
+                    partyPick.add(pOpt);
+                }
             });
             pick.add(new Option('+ Create new vendor', 'new'));
+            if (partyPick) {
+                partyPick.add(new Option('+ Enter party name manually', 'custom'));
+                if (currentPartyVal && Array.from(partyPick.options).some(o => o.value === currentPartyVal)) {
+                    partyPick.value = currentPartyVal;
+                }
+            }
             if (currentVal && Array.from(pick.options).some(o => o.value === currentVal)) {
                 pick.value = currentVal;
                 syncVendorPick(false);
@@ -500,7 +533,18 @@
 
         document.getElementById('expCat').value = expense.category;
         document.getElementById('expWagesParty').value = expense.wages_party || '';
-        document.getElementById(expense.category === 'parking' && expense.vehicle_id ? 'expParkingForVehicle' : 'expParkingForProject').checked = true;
+        document.getElementById('expTravelMode').value = expense.travel_mode || '';
+        const wagesPartyPick = document.getElementById('expWagesPartyPick');
+        if (wagesPartyPick) {
+            if (expense.category === 'wages' && expense.vendor_id && Array.from(wagesPartyPick.options).some(o => o.value === String(expense.vendor_id))) {
+                wagesPartyPick.value = String(expense.vendor_id);
+            } else if (expense.category === 'wages' && expense.wages_party) {
+                const matchedParty = Array.from(wagesPartyPick.options).find(o => o.value && o.value !== 'custom' && (o.dataset.name || '').trim().toLowerCase() === expense.wages_party.trim().toLowerCase());
+                wagesPartyPick.value = matchedParty ? matchedParty.value : 'custom';
+            } else {
+                wagesPartyPick.value = '';
+            }
+        }
         syncFuelVehicleField();
         setSelectValue(document.getElementById('expVehicle'), expense.vehicle_id, expense.vehicle_label);
         syncVehicleDeleteButton();
@@ -597,17 +641,56 @@
     const projectSelect = document.getElementById('expProject');
     const wagesPartyField = document.getElementById('expWagesPartyField');
     const wagesPartyInput = document.getElementById('expWagesParty');
-    const parkingForField = document.getElementById('expParkingForField');
+    const wagesPartySyncWrap = document.getElementById('expWagesPartySyncWrap');
+    const wagesPartyPick = document.getElementById('expWagesPartyPick');
+    const wagesPartyHint = document.getElementById('expWagesPartyHint');
+    const travelModeField = document.getElementById('expTravelModeField');
+    const travelModeSelect = document.getElementById('expTravelMode');
+
+    function syncWagesPartyPick(fromUser = false) {
+        if (!wagesPartyPick || !wagesPartyInput) return;
+        const val = wagesPartyPick.value;
+        const opt = wagesPartyPick.selectedOptions[0];
+        const isZohoLinked = val !== '' && val !== 'custom';
+        const isCustom = val === 'custom';
+
+        if (expenseCategorySelect.value !== 'wages') {
+            wagesPartyInput.hidden = false;
+            wagesPartyInput.readOnly = false;
+            return;
+        }
+
+        if (isZohoLinked && opt) {
+            wagesPartyInput.value = opt.dataset.name || '';
+            wagesPartyInput.readOnly = true;
+            wagesPartyInput.hidden = false;
+            const vendorPick = document.getElementById('expVendorPick');
+            if (vendorPick && Array.from(vendorPick.options).some(o => o.value === val)) {
+                vendorPick.value = val;
+                syncVendorPick(false);
+            }
+        } else {
+            if (fromUser && isCustom && wagesPartyInput.readOnly) {
+                wagesPartyInput.value = '';
+            }
+            wagesPartyInput.readOnly = false;
+            wagesPartyInput.hidden = false;
+        }
+    }
 
     /**
-     * Shows the fields the chosen expense type needs: fuel → vehicle; parking → a project or a vehicle (one of them);
-     * wages → the party's name. Kept under its old name because the open / edit / scan code calls it.
+     * Shows the fields the chosen expense type needs:
+     * - Vehicle Fuel & Vehicle Parking -> Select Vehicle (Project hidden)
+     * - Travelling Expense -> Party Name (text) + Travel Mode (Air/Metro/Taxi/Others)
+     * - Wages (Outside Labour) -> Party Name (Zoho-synced picker for Accountants; text input otherwise)
      */
     function syncFuelVehicleField() {
         const category = expenseCategorySelect.value;
+        const isFuel = category === 'fuel';
         const isParking = category === 'parking';
-        const parkingOnVehicle = isParking && document.getElementById('expParkingForVehicle').checked;
-        const requiresVehicle = category === 'fuel' || parkingOnVehicle;
+        const isWages = category === 'wages';
+        const isTravelling = category === 'travelling';
+        const requiresVehicle = isFuel || isParking;
 
         vehicleField.hidden = !requiresVehicle;
         vehicleSelect.disabled = !requiresVehicle;
@@ -617,21 +700,47 @@
             if (newVehicleField) newVehicleField.hidden = true;
         }
 
-        parkingForField.hidden = !isParking;
-
-        // fuel and parking on a vehicle: no project; parking on a project: a real project, not General Overhead
-        const withoutProject = category === 'fuel' || parkingOnVehicle;
-        projectField.hidden = withoutProject;
-        projectSelect.disabled = withoutProject;
-        projectSelect.required = isParking && !parkingOnVehicle;
-        if (withoutProject && projectSelect.querySelector('option[value=""]')) {
+        // Vehicle Fuel & Vehicle Parking charge to a vehicle, not a project
+        projectField.hidden = requiresVehicle;
+        projectSelect.disabled = requiresVehicle;
+        projectSelect.required = false;
+        if (requiresVehicle && projectSelect.querySelector('option[value=""]')) {
             projectSelect.value = '';
         }
 
-        const isWages = category === 'wages';
-        wagesPartyField.hidden = !isWages;
-        wagesPartyInput.disabled = !isWages;
-        wagesPartyInput.required = isWages;
+        const requiresParty = isWages || isTravelling;
+        wagesPartyField.hidden = !requiresParty;
+        wagesPartyInput.disabled = !requiresParty;
+        wagesPartyInput.required = requiresParty;
+        wagesPartyInput.placeholder = isTravelling ? 'Traveller / passenger / party name' : 'Labour supplier / worker name';
+        if (wagesPartyHint) {
+            wagesPartyHint.textContent = isTravelling
+                ? 'Mandatory for Travelling Expense.'
+                : (wagesPartySyncWrap ? 'Select the outside labour party from Zoho sync or enter manually.' : 'Helps Accounts post the wages to the correct ledger.');
+        }
+
+        if (wagesPartySyncWrap) {
+            wagesPartySyncWrap.hidden = !isWages;
+            if (wagesPartyPick) {
+                wagesPartyPick.disabled = !isWages;
+            }
+        }
+        if (isWages && wagesPartySyncWrap) {
+            syncWagesPartyPick(false);
+        } else if (wagesPartyInput) {
+            wagesPartyInput.hidden = false;
+            wagesPartyInput.readOnly = false;
+        }
+
+        if (travelModeField && travelModeSelect) {
+            travelModeField.hidden = !isTravelling;
+            travelModeSelect.disabled = !isTravelling;
+            travelModeSelect.required = isTravelling;
+            if (!isTravelling) {
+                travelModeSelect.value = '';
+            }
+        }
+
         syncVehicleDeleteButton();
     }
 
@@ -646,10 +755,6 @@
         const val = companyCardSelect.value;
         deleteExpenseCardButton.hidden = companyCardField.hidden || !val || val === '__add_new_card__';
     }
-
-    document.querySelectorAll('#expParkingForField input[name="parking_for"]').forEach(function (radio) {
-        radio.addEventListener('change', syncFuelVehicleField);
-    });
 
     // fields that belong to one payment method only: the company card, or a credit bill's due date and vendor
     function syncPaymentFields() {

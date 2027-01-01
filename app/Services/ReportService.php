@@ -781,9 +781,9 @@ class ReportService
         return match ($category) {
             'purchase', 'materials' => 'Material Costs',
             'wages', 'labor' => 'Labour Costs',
-            'transport', 'fuel', 'parking' => 'Transportation Costs',
-            'asset_purchase', 'tools' => 'Equipment / Tools Costs',
-            'meals', 'permits', 'other', 'miscellaneous' => 'Other Expenses',
+            'transport', 'travelling', 'fuel', 'parking' => 'Transportation Costs',
+            'asset_purchase', 'asset_purchase_vehicle', 'tools' => 'Equipment / Tools Costs',
+            'meals', 'permits', 'housekeeping', 'digital_it', 'other', 'miscellaneous' => 'Other Expenses',
             default => ucfirst((string) $category ?: 'Other Expenses'),
         };
     }

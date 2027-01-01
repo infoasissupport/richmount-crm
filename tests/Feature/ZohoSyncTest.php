@@ -489,6 +489,23 @@ class ZohoSyncTest extends TestCase
             'status' => 'approved',
         ]);
 
+        $vehicleExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-1004-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'Al Futtaim Motors',
+            'bill_number' => 'INV-VEH-04',
+            'date' => now()->toDateString(),
+            'type' => 'card',
+            'category' => 'asset_purchase_vehicle',
+            'subtotal' => 45000.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 2250.00,
+            'grand_total' => 47250.00,
+            'description' => 'Site pickup van',
+            'status' => 'approved',
+        ]);
+
         $fuelExpense = Expense::create([
             'expense_number' => 'RMC-EXP-1003-27',
             'branch_id' => $engineer->branch_id,
@@ -509,6 +526,7 @@ class ZohoSyncTest extends TestCase
 
         $purchaseLog = $zohoService->syncExpense($purchaseExpense);
         $assetLog = $zohoService->syncExpense($assetExpense);
+        $vehicleLog = $zohoService->syncExpense($vehicleExpense);
         $fuelLog = $zohoService->syncExpense($fuelExpense);
 
         $this->assertSame('create_bill', $purchaseLog->action);
@@ -517,6 +535,9 @@ class ZohoSyncTest extends TestCase
 
         $this->assertSame('create_bill', $assetLog->action);
         $this->assertSame('zh_bill_999', $assetLog->zoho_id);
+
+        $this->assertSame('create_bill', $vehicleLog->action);
+        $this->assertSame('zh_bill_999', $vehicleLog->zoho_id);
 
         $this->assertSame('record_expense', $fuelLog->action);
         $this->assertSame('zh_exp_888', $fuelLog->zoho_id);

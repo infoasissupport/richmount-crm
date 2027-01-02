@@ -249,7 +249,18 @@ class VendorTest extends TestCase
                         'contact_id' => 'zc_102',
                         'contact_name' => 'Danube Hardware LLC',
                         'status' => 'active',
-                        // No tax_reg_no key on list item -> triggers contact detail lookup
+                        'tax_reg_no' => '',
+                        // Empty tax_reg_no key on list item -> still triggers contact detail lookup
+                    ],
+                    [
+                        'contact_id' => 'zc_103',
+                        'contact_name' => 'Abu Shahid Auto Elect LLC',
+                        'status' => 'active',
+                        'tax_reg_no' => '',
+                        'tax_info_list' => [
+                            ['place_of_supply' => 'DU'],
+                            ['tax_reg_no' => '100777111222333'],
+                        ],
                     ],
                 ],
                 'page_context' => ['has_more_page' => false],
@@ -260,7 +271,8 @@ class VendorTest extends TestCase
             ->assertOk()
             ->assertSee('id="syncZohoVendorsBtn"', false)
             ->assertSee('Al Futtaim L.L C (TRN: 100555666777888)')
-            ->assertSee('Danube Hardware LLC (TRN: 100999888777666)');
+            ->assertSee('Danube Hardware LLC (TRN: 100999888777666)')
+            ->assertSee('Abu Shahid Auto Elect LLC (TRN: 100777111222333)');
 
         $this->assertDatabaseHas('vendors', [
             'zoho_contact_id' => 'zc_101',
@@ -274,6 +286,12 @@ class VendorTest extends TestCase
             'name' => 'Danube Hardware LLC',
             'trn' => '100999888777666',
             'address' => 'Al Quoz Industrial 2, Dubai',
+        ]);
+
+        $this->assertDatabaseHas('vendors', [
+            'zoho_contact_id' => 'zc_103',
+            'name' => 'Abu Shahid Auto Elect LLC',
+            'trn' => '100777111222333',
         ]);
 
         // Manual sync endpoint works for Accountant and denies Engineer

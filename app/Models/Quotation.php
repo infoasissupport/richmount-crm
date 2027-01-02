@@ -24,6 +24,17 @@ class Quotation extends Model
     /** How a quotation was shared with the customer (Send Quotation popup's Mode of Share). */
     public const SHARE_MODES = ['Gmail', 'Domain Email (Info)', 'Client Portal', 'Tender Submission (Physical)', 'WhatsApp'];
 
+    /** UAE Emirate choices offered for client_address in the Quotation Builder. */
+    public const CLIENT_ADDRESSES = [
+        'Dubai, UAE',
+        'Abu Dhabi, UAE',
+        'Sharjah, UAE',
+        'Ajman, UAE',
+        'Ras Al Khaimah, UAE',
+        'Fujairah, UAE',
+        'Umm Al Quwain, UAE',
+    ];
+
     public const TYPES = [
         'simple' => 'Simple Quotation',
         'multiple' => 'Multiple Items Quotation',
@@ -70,7 +81,7 @@ class Quotation extends Model
         return [
             'quote_type' => static::defaultTypeForBranch($lead->branch),
             'client_company' => $lead->company_name,
-            'client_address' => strtoupper(trim(preg_replace('/\s*branch\s*$/i', '', (string) $lead->branch?->name))) ?: null,
+            'client_address' => 'Dubai, UAE',
             'pr_number' => $lead->rfq_number,
             'site_visited_by' => $engineer?->name,
             'project_title' => $lead->subject,

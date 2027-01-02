@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SyncTransferToZohoJob;
+use App\Models\CompanyCard;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Notifications\TransferApprovalRequestedNotification;
@@ -27,30 +28,51 @@ class TransferService
         $transfer = DB::transaction(function () use ($data, $author) {
             $isAccountant = $author->isSuperAdmin() || $author->isAccountant();
             $pettyCashRoles = User::pettyCashRoleNames();
-            // Engineers, estimation & custom petty-cash users send their own cash; Accounts and Admins default to Main Float / Company (null).
-            $fromUserId = $data['from_user_id'] ?? (($author->isEngineer() || $author->isEstimation() || ($author->isCustomRole() && $author->canHoldPettyCash())) ? $author->id : null);
-            $isEngineerToEngineer = $fromUserId !== null
-                && (int) $fromUserId !== (int) $data['to_user_id']
-                && User::whereKey([$fromUserId, $data['to_user_id']])->whereIn('role_name', $pettyCashRoles)->count() === 2;
-            $isCashAllocation = $fromUserId === null
-                && User::whereKey($data['to_user_id'])->whereIn('role_name', $pettyCashRoles)->exists();
+            $transferType = ($data['transfer_type'] ?? Transfer::TYPE_INTERNAL) === Transfer::TYPE_CARD_BILL_PAYMENT
+                ? Transfer::TYPE_CARD_BILL_PAYMENT
+                : Transfer::TYPE_INTERNAL;
+            $isCardBillPayment = $transferType === Transfer::TYPE_CARD_BILL_PAYMENT;
 
-            // Engineer-to-engineer transfers wait for the receiving engineer, and cash allocations
-            // wait for the engineer to confirm receipt, so neither is ever auto-approved.
-            $status = $isAccountant && ! $isEngineerToEngineer && ! $isCashAllocation && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
+            if ($isCardBillPayment) {
+                $fromUserId = $author->canHoldPettyCash() ? $author->id : null;
+                $toUserId = null;
+                $companyCardId = (int) $data['company_card_id'];
+                $isEngineerToEngineer = false;
+                $isCashAllocation = false;
+                // Accounts / Super Admin credit card bill payments have no peer recipient to confirm, so they post as approved immediately.
+                $status = ($isAccountant || $author->can('transfers.approve')) ? 'approved' : 'pending';
+                $paymentMethod = 'cash';
+            } else {
+                // Engineers, estimation & custom petty-cash users send their own cash; Accounts and Admins default to Main Float / Company (null).
+                $fromUserId = $data['from_user_id'] ?? (($author->isEngineer() || $author->isEstimation() || ($author->isCustomRole() && $author->canHoldPettyCash())) ? $author->id : null);
+                $toUserId = (int) $data['to_user_id'];
+                $companyCardId = null;
+                $isEngineerToEngineer = $fromUserId !== null
+                    && (int) $fromUserId !== $toUserId
+                    && User::whereKey([$fromUserId, $toUserId])->whereIn('role_name', $pettyCashRoles)->count() === 2;
+                $isCashAllocation = $fromUserId === null
+                    && User::whereKey($toUserId)->whereIn('role_name', $pettyCashRoles)->exists();
+
+                // Engineer-to-engineer transfers wait for the receiving engineer, and cash allocations
+                // wait for the engineer to confirm receipt, so neither is ever auto-approved.
+                $status = $isAccountant && ! $isEngineerToEngineer && ! $isCashAllocation && ($data['auto_approve'] ?? false) ? 'approved' : 'pending';
+                $paymentMethod = $data['payment_method'] ?? 'cash';
+            }
 
             $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : $author->branch_id;
 
             $transfer = Transfer::create([
                 'transfer_number' => Transfer::nextTransferNumber($branchId),
+                'transfer_type' => $transferType,
                 'date' => $data['date'] ?? now()->toDateString(),
                 'from_user_id' => $fromUserId,
-                'to_user_id' => $data['to_user_id'],
+                'to_user_id' => $toUserId,
+                'company_card_id' => $companyCardId,
                 'branch_id' => $branchId,
                 'created_by_id' => $author->id,
                 'amount' => $data['amount'],
                 'original_amount' => $data['amount'],
-                'payment_method' => $data['payment_method'] ?? 'cash',
+                'payment_method' => $paymentMethod,
                 'reference_number' => $data['reference_number'] ?? null,
                 'status' => $status,
                 'approved_by_id' => $status === 'approved' ? $author->id : null,
@@ -62,12 +84,16 @@ class TransferService
                 $this->moveCash($transfer);
             }
 
+            $cardLabel = $isCardBillPayment ? (CompanyCard::find($companyCardId)?->displayLabel() ?? 'Company Card') : null;
+
             AuditService::log(
                 'created',
                 $transfer,
-                $isCashAllocation
-                    ? "Allocated AED {$transfer->amount} from Main Float / Company to {$transfer->toUser->name} ({$transfer->transfer_number}); pending receipt"
-                    : "Submitted internal transfer {$transfer->transfer_number} of AED {$transfer->amount}",
+                match (true) {
+                    $isCardBillPayment => ($status === 'approved' ? 'Recorded' : 'Submitted')." credit card bill payment of AED {$transfer->amount} for {$cardLabel} ({$transfer->transfer_number})",
+                    $isCashAllocation => "Allocated AED {$transfer->amount} from Main Float / Company to {$transfer->toUser->name} ({$transfer->transfer_number}); pending receipt",
+                    default => "Submitted internal transfer {$transfer->transfer_number} of AED {$transfer->amount}",
+                },
                 null,
                 ['status' => $status, 'role' => $author->role_label, 'remarks' => $transfer->notes],
                 $author->id
@@ -80,7 +106,7 @@ class TransferService
             ZohoService::dispatchEntitySync(SyncTransferToZohoJob::class, $transfer);
         }
 
-        if ($transfer->status === 'pending' && ($transfer->isEngineerToEngineer() || $transfer->isCashAllocation())) {
+        if ($transfer->status === 'pending' && ($transfer->isEngineerToEngineer() || $transfer->isCashAllocation()) && $transfer->toUser) {
             $transfer->toUser->notify(new TransferApprovalRequestedNotification($transfer));
         }
 
@@ -96,7 +122,8 @@ class TransferService
     {
         $isPeerTransfer = $transfer->isEngineerToEngineer();
         $isCashAllocation = $transfer->isCashAllocation();
-        $isReceiverApproving = (int) $approver->id === (int) $transfer->to_user_id;
+        $isCardPayment = $transfer->isCardBillPayment();
+        $isReceiverApproving = ! $isCardPayment && (int) $approver->id === (int) $transfer->to_user_id;
 
         $transfer = DB::transaction(function () use ($transfer, $approver, $remarks, $isPeerTransfer, $isCashAllocation, $isReceiverApproving) {
             $previousStatus = $this->lockAndEnsureStatus($transfer, ['pending']);
@@ -138,6 +165,11 @@ class TransferService
             if ((int) $transfer->to_user_id !== (int) $approver->id) {
                 $transfer->toUser?->notify(new TransferDecidedNotification($transfer));
             }
+        }
+
+        if ($isCardPayment && $transfer->created_by_id && (int) $transfer->created_by_id !== (int) $approver->id) {
+            $transfer->load(['approvedBy', 'createdBy', 'companyCard']);
+            $transfer->createdBy?->notify(new TransferDecidedNotification($transfer));
         }
 
         return $transfer;
@@ -240,11 +272,13 @@ class TransferService
                 $this->ensureCashAvailable($transfer->fromUser, $difference, 'increase this transfer');
             }
 
-            if ($difference < 0) {
+            if ($difference < 0 && $transfer->to_user_id && $transfer->toUser) {
                 $this->ensureCashAvailable($transfer->toUser, -$difference, 'return the reduced amount');
             }
 
-            User::whereKey($transfer->to_user_id)->increment('cash_balance', $difference);
+            if ($transfer->to_user_id) {
+                User::whereKey($transfer->to_user_id)->increment('cash_balance', $difference);
+            }
             if ($senderIsEngineer) {
                 User::whereKey($transfer->from_user_id)->decrement('cash_balance', $difference);
             }
@@ -344,6 +378,11 @@ class TransferService
             }
         }
 
+        if ($transfer->isCardBillPayment() && $transfer->created_by_id && (int) $transfer->created_by_id !== (int) $approver->id) {
+            $transfer->load(['approvedBy', 'createdBy', 'companyCard']);
+            $transfer->createdBy?->notify(new TransferDecidedNotification($transfer));
+        }
+
         return $transfer;
     }
 
@@ -352,7 +391,9 @@ class TransferService
      */
     private function moveCash(Transfer $transfer): void
     {
-        User::whereKey($transfer->to_user_id)->increment('cash_balance', $transfer->amount);
+        if ($transfer->to_user_id) {
+            User::whereKey($transfer->to_user_id)->increment('cash_balance', $transfer->amount);
+        }
 
         // A user's own top-up request names them as both sender and receiver: only credit them.
         if ($transfer->from_user_id && $transfer->from_user_id !== $transfer->to_user_id && $transfer->fromUser?->canHoldPettyCash()) {
@@ -433,11 +474,12 @@ class TransferService
             $newAmount = (float) $data['amount'];
 
             $transfer->forceFill([
-                'to_user_id' => $data['to_user_id'] ?? $transfer->to_user_id,
+                'to_user_id' => $transfer->isCardBillPayment() ? null : ($data['to_user_id'] ?? $transfer->to_user_id),
+                'company_card_id' => $transfer->isCardBillPayment() ? ($data['company_card_id'] ?? $transfer->company_card_id) : null,
                 'date' => $data['date'] ?? $transfer->date,
                 'amount' => $newAmount,
                 'original_amount' => $newAmount,
-                'payment_method' => $data['payment_method'] ?? $transfer->payment_method,
+                'payment_method' => $transfer->isCardBillPayment() ? 'cash' : ($data['payment_method'] ?? $transfer->payment_method),
                 'reference_number' => array_key_exists('reference_number', $data) ? $data['reference_number'] : $transfer->reference_number,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $transfer->notes,
                 'status' => 'pending',

@@ -14,11 +14,17 @@ class Transfer extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const TYPE_INTERNAL = 'internal';
+
+    public const TYPE_CARD_BILL_PAYMENT = 'card_bill_payment';
+
     protected $fillable = [
         'transfer_number',
+        'transfer_type',
         'date',
         'from_user_id',
         'to_user_id',
+        'company_card_id',
         'branch_id',
         'created_by_id',
         'amount',
@@ -163,9 +169,25 @@ class Transfer extends Model
             ->whereNotIn('id', static::query()->cashAllocation()->select('id'));
     }
 
+    public function isCardBillPayment(): bool
+    {
+        return $this->transfer_type === self::TYPE_CARD_BILL_PAYMENT
+            || ($this->company_card_id !== null && $this->to_user_id === null);
+    }
+
+    public function recipientLabel(): string
+    {
+        if ($this->isCardBillPayment()) {
+            return $this->companyCard?->displayLabel() ?? 'Company Credit Card';
+        }
+
+        return $this->toUser?->name ?? '—';
+    }
+
     public function isEngineerToEngineer(): bool
     {
-        return $this->from_user_id !== null
+        return ! $this->isCardBillPayment()
+            && $this->from_user_id !== null
             && $this->from_user_id !== $this->to_user_id
             && (bool) $this->fromUser?->canHoldPettyCash()
             && (bool) $this->toUser?->canHoldPettyCash();
@@ -176,7 +198,8 @@ class Transfer extends Model
      */
     public function isCashAllocation(): bool
     {
-        return (bool) $this->toUser?->canHoldPettyCash()
+        return ! $this->isCardBillPayment()
+            && (bool) $this->toUser?->canHoldPettyCash()
             && ($this->from_user_id === null || ! $this->fromUser?->canHoldPettyCash());
     }
 
@@ -203,6 +226,11 @@ class Transfer extends Model
     public function toUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'to_user_id');
+    }
+
+    public function companyCard(): BelongsTo
+    {
+        return $this->belongsTo(CompanyCard::class);
     }
 
     public function branch(): BelongsTo
@@ -246,10 +274,15 @@ class Transfer extends Model
         $canAdjust = ! $isViewerLocked && $viewer->can('adjust', $this);
         $showBalances = $canVerify || $canAdjust;
         $isAllocation = $this->isCashAllocation();
+        $isCardPayment = $this->isCardBillPayment();
 
         return [
             'id' => $this->id,
             'number' => $this->transfer_number,
+            'transferType' => $this->transfer_type ?: self::TYPE_INTERNAL,
+            'isCardPayment' => $isCardPayment,
+            'companyCardId' => $this->company_card_id,
+            'companyCardLabel' => $this->companyCard?->displayLabel(),
             'date' => $this->date->format('d M Y'),
             'from' => $isAllocation ? 'Main Float / Company' : ($this->fromUser?->name ?? 'Main Float / Company'),
             'fromBranch' => $isAllocation ? null : $this->fromUser?->branch?->name,
@@ -264,8 +297,8 @@ class Transfer extends Model
             'receivedAtIso' => $isAllocation && $this->status === 'approved'
                 ? ($this->receiver_approved_at ?? $this->approved_at)?->toIso8601String()
                 : null,
-            'to' => $this->toUser?->name,
-            'toBranch' => $this->toUser?->branch?->name,
+            'to' => $this->recipientLabel(),
+            'toBranch' => $isCardPayment ? null : $this->toUser?->branch?->name,
             'amount' => (float) $this->amount,
             'original' => (float) ($this->original_amount ?? $this->amount),
             'corrected' => $this->wasCorrected(),
@@ -280,7 +313,7 @@ class Transfer extends Model
             'isPeer' => $this->isEngineerToEngineer(),
             'viewerIsReceiver' => $this->to_user_id === $viewer->id,
             'fromBalance' => $showBalances ? (float) $this->fromUser?->cash_balance : null,
-            'toBalance' => $showBalances ? (float) $this->toUser?->cash_balance : null,
+            'toBalance' => ($showBalances && ! $isCardPayment) ? (float) $this->toUser?->cash_balance : null,
             'acceptedBy' => $this->receiverApprovedBy?->name,
             'acceptedAt' => $this->receiver_approved_at?->format('d M Y, h:i A'),
             'acceptedAtIso' => $this->receiver_approved_at?->toIso8601String(),
@@ -314,7 +347,9 @@ class Transfer extends Model
             'raw' => [
                 'id' => $this->id,
                 'transfer_number' => $this->transfer_number,
+                'transfer_type' => $this->transfer_type ?: self::TYPE_INTERNAL,
                 'to_user_id' => $this->to_user_id,
+                'company_card_id' => $this->company_card_id,
                 'date' => $this->date?->format('Y-m-d'),
                 'amount' => (float) $this->amount,
                 'payment_method' => $this->payment_method,

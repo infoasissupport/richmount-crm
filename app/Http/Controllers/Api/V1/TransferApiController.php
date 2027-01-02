@@ -20,7 +20,7 @@ class TransferApiController extends Controller
         $user = $request->user();
 
         $transfers = Transfer::accessibleBy($user)
-            ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->with(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->latest('date')
             ->latest('id')
             ->paginate((int) $request->get('per_page', 20));
@@ -87,7 +87,7 @@ class TransferApiController extends Controller
     {
         $updated = $this->transferService->resubmitTransfer($transfer, $request->validated(), $request->user());
 
-        $updated->load(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user']);
+        $updated->load(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user']);
 
         return response()->json([
             'success' => true,

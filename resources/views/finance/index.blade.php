@@ -106,8 +106,13 @@
                             <dd>{{ $transferDetails['from'] }}</dd>
                         </div>
                         <div>
-                            <dt>Recipient Engineer</dt>
-                            <dd>{{ $tr->toUser->name }}<small>Balance: AED {{ number_format($tr->toUser->cash_balance, 2) }}</small></dd>
+                            @if($tr->isCardBillPayment())
+                                <dt>Credit Card</dt>
+                                <dd>{{ $transferDetails['to'] }}<small>Credit Card Bill Payment</small></dd>
+                            @else
+                                <dt>Recipient Engineer</dt>
+                                <dd>{{ $tr->toUser?->name }}<small>Balance: AED {{ number_format((float) ($tr->toUser?->cash_balance ?? 0), 2) }}</small></dd>
+                            @endif
                         </div>
                         @if($tr->receiverApprovedBy)
                             <div class="bill-wide">

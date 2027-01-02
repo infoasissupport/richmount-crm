@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\CompanyCard;
 use App\Models\Transfer;
 use App\Models\User;
 use App\Notifications\TransferApprovalRequestedNotification;
 use App\Notifications\TransferDecidedNotification;
+use App\Services\ReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -167,5 +169,112 @@ class CashAllocationTest extends TestCase
             ->assertOk()
             ->assertSee('window.formatLocalDateTime', false)
             ->assertSee('submittedAtIso', false);
+    }
+
+    public function test_credit_card_bill_payment_validates_cash_method_current_year_date_and_saved_card(): void
+    {
+        $card = CompanyCard::create(['card_name' => 'FAB', 'last_four' => '2616', 'is_active' => true]);
+
+        $this->actingAs($this->accountant)->post('/transfers', [
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'payment_method' => 'bank_transfer',
+            'date' => now()->toDateString(),
+            'amount' => 500,
+        ])->assertSessionHasErrors(['company_card_id', 'payment_method']);
+
+        $this->actingAs($this->accountant)->post('/transfers', [
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'company_card_id' => $card->id,
+            'payment_method' => 'cash',
+            'date' => now()->addDay()->toDateString(),
+            'amount' => 500,
+        ])->assertSessionHasErrors('date');
+
+        $this->actingAs($this->accountant)->post('/transfers', [
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'company_card_id' => $card->id,
+            'payment_method' => 'cash',
+            'date' => now()->subYear()->toDateString(),
+            'amount' => 500,
+        ])->assertSessionHasErrors('date');
+    }
+
+    public function test_accountant_credit_card_bill_payment_auto_approves_deducts_cash_and_renders_cleanly(): void
+    {
+        $card = CompanyCard::create(['card_name' => 'FAB', 'last_four' => '2616', 'is_active' => true]);
+        $this->accountant->update(['cash_balance' => 25000]);
+
+        $this->actingAs($this->accountant)->post('/transfers', [
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'company_card_id' => $card->id,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'amount' => 20000,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $transfer = Transfer::where('transfer_type', Transfer::TYPE_CARD_BILL_PAYMENT)->latest('id')->firstOrFail();
+        $this->assertNull($transfer->to_user_id);
+        $this->assertEquals($this->accountant->id, $transfer->from_user_id);
+        $this->assertEquals($card->id, $transfer->company_card_id);
+        $this->assertEquals('cash', $transfer->payment_method);
+        $this->assertEquals('approved', $transfer->status);
+        $this->assertEquals(5000.0, (float) $this->accountant->fresh()->cash_balance);
+
+        $this->actingAs($this->accountant)->get('/expenses')
+            ->assertOk()
+            ->assertSee('Credit Card Bill Payment')
+            ->assertSee($card->displayLabel());
+
+        $ledger = app(ReportService::class)->engineerCashLedger($this->accountant->fresh());
+        $entry = collect($ledger['entries'])->firstWhere('ref', $transfer->transfer_number);
+        $this->assertNotNull($entry);
+        $this->assertEquals(20000.0, (float) $entry['out']);
+        $this->assertSame('Card Bill Payment', $entry['type_label']);
+    }
+
+    public function test_engineer_credit_card_bill_payment_waits_for_accountant_approval_then_deducts_cash(): void
+    {
+        $card = CompanyCard::create(['card_name' => 'ADCB', 'last_four' => '9728', 'is_active' => true]);
+        $this->engineer->update(['cash_balance' => 3000]);
+
+        $this->actingAs($this->engineer)->post('/transfers', [
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'company_card_id' => $card->id,
+            'payment_method' => 'cash',
+            'date' => now()->toDateString(),
+            'amount' => 1200,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $transfer = Transfer::where('company_card_id', $card->id)->latest('id')->firstOrFail();
+        $this->assertEquals('pending', $transfer->status);
+        $this->assertEquals(3000.0, (float) $this->engineer->fresh()->cash_balance);
+
+        $this->actingAs($this->accountant)->get('/finance')
+            ->assertOk()
+            ->assertSee($transfer->transfer_number)
+            ->assertSee($card->displayLabel());
+
+        $this->actingAs($this->accountant)->post(route('finance.transfers.approve', $transfer), [
+            'remarks' => 'Paid bank statement confirmed.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals('approved', $transfer->fresh()->status);
+        $this->assertEquals(1800.0, (float) $this->engineer->fresh()->cash_balance);
+
+        $cardTwo = CompanyCard::create(['card_name' => 'CITI', 'last_four' => '1685', 'is_active' => true]);
+        $token = $this->accountant->createToken('test-device')->plainTextToken;
+        $this->withHeaders(['Authorization' => 'Bearer '.$token])
+            ->postJson('/api/v1/transfers', [
+                'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+                'company_card_id' => $cardTwo->id,
+                'payment_method' => 'cash',
+                'date' => now()->toDateString(),
+                'amount' => 450,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('transfer.transfer_type', Transfer::TYPE_CARD_BILL_PAYMENT)
+            ->assertJsonPath('transfer.company_card_id', $cardTwo->id)
+            ->assertJsonPath('transfer.to_user_id', null);
     }
 }

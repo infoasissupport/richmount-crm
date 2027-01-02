@@ -174,11 +174,19 @@
                             </td>
                             <td class="strong t-to" data-label="To">
                                 <span class="cell-who">
-                                    <span class="avatar sm av-{{ \App\Support\Avatar::tone($tr->toUser->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($tr->toUser->name) }}</span>
-                                    <span class="cell-text">
-                                        {{ $tr->toUser->name }}
-                                        <small>Receiver</small>
-                                    </span>
+                                    @if($tr->isCardBillPayment())
+                                        <span class="avatar sm" style="background: var(--green-soft); color: var(--green);" aria-hidden="true"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-credit-card"/></svg></span>
+                                        <span class="cell-text">
+                                            {{ $transferDetails['to'] }}
+                                            <small>Credit Card Bill</small>
+                                        </span>
+                                    @else
+                                        <span class="avatar sm av-{{ \App\Support\Avatar::tone($transferDetails['to'] ?? 'User') }}" aria-hidden="true">{{ \App\Support\Avatar::initials($transferDetails['to'] ?? 'U') }}</span>
+                                        <span class="cell-text">
+                                            {{ $transferDetails['to'] }}
+                                            <small>Receiver</small>
+                                        </span>
+                                    @endif
                                 </span>
                             </td>
                             <td class="t-method">
@@ -336,6 +344,8 @@
         @php
             // Accounts and Admins allocate cash from Main Float / Company; Accountants may also send from their own petty cash.
             $isCashAllocationForm = auth()->user()->isAccountant() || auth()->user()->isSuperAdmin();
+            $activeCompanyCards = $companyCards ?? \App\Models\CompanyCard::active()->orderBy('card_name')->get();
+            $selectedTransferType = old('transfer_type', 'internal');
         @endphp
         <div class="modal-head">
             <div>
@@ -346,17 +356,37 @@
             </button>
         </div>
 
-        <form action="{{ route('transfers.store') }}" method="POST">
+        <form action="{{ route('transfers.store') }}" method="POST" onsubmit="const btn = document.getElementById('trSubmitBtn'); if (btn) { btn.disabled = true; }">
             @csrf
             <div class="modal-body">
                 @if($isCashAllocationForm)
-                    <div class="info-box" style="margin-bottom: 12px;">
+                    <div class="info-box" id="trAllocationHint" style="margin-bottom: 12px;">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>
                         <span>The recipient must confirm receipt before the cash is added to their petty cash balance.</span>
                     </div>
                 @endif
                 <div class="form-grid">
-                    <div class="field">
+                    <div class="field span-2">
+                        <label class="label req" for="trType">Transfer Type</label>
+                        <select class="select" id="trType" name="transfer_type" onchange="onTransferTypeChange()">
+                            <option value="internal" @selected($selectedTransferType === 'internal')>{{ $isCashAllocationForm ? 'Engineer Cash Allocation' : 'Petty Cash Transfer' }}</option>
+                            <option value="card_bill_payment" @selected($selectedTransferType === 'card_bill_payment')>Credit Card Bill Payment</option>
+                        </select>
+                    </div>
+
+                    <div class="field span-2" id="trCardField" hidden>
+                        <label class="label req" for="trCard">Card</label>
+                        <select class="select" id="trCard" name="company_card_id" disabled>
+                            <option value="" disabled @selected(! old('company_card_id'))>Select Saved Card</option>
+                            @forelse($activeCompanyCards as $card)
+                                <option value="{{ $card->id }}" @selected(old('company_card_id') == $card->id)>{{ $card->displayLabel() }}</option>
+                            @empty
+                                <option value="" disabled>No saved company cards available</option>
+                            @endforelse
+                        </select>
+                    </div>
+
+                    <div class="field" id="trFromField">
                         <label class="label req" for="trFromUser">{{ $isCashAllocationForm ? 'Transfer From' : 'Transfer From (Sender)' }}</label>
                         <select class="select" id="trFromUser" name="from_user_id" onchange="onTransferSenderChange()" @unless($isCashAllocationForm) required @endunless>
                             @if($isCashAllocationForm)
@@ -372,7 +402,7 @@
                         </select>
                     </div>
 
-                    <div class="field">
+                    <div class="field" id="trToField">
                         <label class="label req" for="trToUser">{{ $isCashAllocationForm ? 'Transfer To' : 'Transfer To (Receiver)' }}</label>
                         <select class="select" id="trToUser" name="to_user_id" required>
                             <option value="" disabled @selected(! old('to_user_id'))>Select Recipient</option>
@@ -382,21 +412,28 @@
                         </select>
                     </div>
 
-                    <div class="field">
-                        <label class="label req" for="trAmt">Transfer Amount (AED)</label>
-                        <input class="input" id="trAmt" name="amount" type="number" step="0.01" min="1" required placeholder="Enter amount" value="{{ old('amount') }}">
-                    </div>
-
-                    <div class="field">
-                        <label class="label req" for="trMethod">Transfer Method</label>
+                    <div class="field" id="trMethodField">
+                        <label class="label req" for="trMethod">Payment Method</label>
                         <select class="select" id="trMethod" name="payment_method" required>
                             <option value="cash" @selected(old('payment_method') === 'cash')>Cash</option>
                             <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Bank Transfer</option>
                             <option value="card" @selected(old('payment_method') === 'card')>Card</option>
                         </select>
+                        <input class="input" id="trMethodCashDisplay" type="text" value="Cash" readonly hidden>
+                        <input type="hidden" id="trMethodCash" name="payment_method" value="cash" disabled>
                     </div>
 
-                    <div class="field span-2">
+                    <div class="field" id="trDateField" hidden>
+                        <label class="label req" for="trDate">Date</label>
+                        <input class="input" id="trDate" name="date" type="date" value="{{ old('date', now()->toDateString()) }}" min="{{ now()->startOfYear()->toDateString() }}" max="{{ now()->toDateString() }}" disabled>
+                    </div>
+
+                    <div class="field" id="trAmtField">
+                        <label class="label req" for="trAmt">Amount (AED)</label>
+                        <input class="input" id="trAmt" name="amount" type="number" step="0.01" min="1" required placeholder="Enter amount" value="{{ old('amount') }}">
+                    </div>
+
+                    <div class="field span-2" id="trNotesField">
                         <label class="label" for="trNotes">Notes & Remarks</label>
                         <textarea class="textarea" id="trNotes" name="notes" rows="2" placeholder="Enter transfer details...">{{ old('notes') }}</textarea>
                     </div>
@@ -405,9 +442,9 @@
 
             <div class="modal-foot">
                 <button class="btn btn-ghost" type="button" onclick="closeTransferModal()">Cancel</button>
-                <button class="btn btn-primary" type="submit">
+                <button class="btn btn-primary" type="submit" id="trSubmitBtn">
                     <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
-                    {{ $isCashAllocationForm ? 'Send Cash' : 'Submit Transfer' }}
+                    <span id="trSubmitLabel">{{ $isCashAllocationForm ? 'Send Cash' : 'Submit Transfer' }}</span>
                 </button>
             </div>
         </form>
@@ -468,12 +505,74 @@
 <script>
     function openTransferModal() {
         document.getElementById('transferModal').style.display = 'grid';
+        onTransferTypeChange();
         onTransferSenderChange();
     }
 
-    @if($errors->hasAny(['from_user_id', 'to_user_id']))
+    @if($errors->hasAny(['transfer_type', 'company_card_id', 'from_user_id', 'to_user_id', 'date', 'amount', 'payment_method']))
     document.addEventListener('DOMContentLoaded', openTransferModal);
     @endif
+
+    function onTransferTypeChange() {
+        const typeSelect = document.getElementById('trType');
+        if (!typeSelect) return;
+
+        const isCardPayment = typeSelect.value === 'card_bill_payment';
+        const defaultTitle = @json($isCashAllocationForm ? 'Engineer Cash Allocation' : 'Petty Cash Transfer');
+        const defaultSubmit = @json($isCashAllocationForm ? 'Send Cash' : 'Submit Transfer');
+        const senderWasRequired = @json(! $isCashAllocationForm);
+
+        const titleEl = document.getElementById('transferModalTitle');
+        const submitLabel = document.getElementById('trSubmitLabel');
+        const submitBtn = document.getElementById('trSubmitBtn');
+        if (titleEl) titleEl.textContent = isCardPayment ? 'Credit Card Bill Payment' : defaultTitle;
+        if (submitLabel) submitLabel.textContent = isCardPayment ? 'Submit Card Payment' : defaultSubmit;
+        if (submitBtn) submitBtn.disabled = false;
+
+        const hint = document.getElementById('trAllocationHint');
+        if (hint) hint.hidden = isCardPayment;
+
+        const cardField = document.getElementById('trCardField');
+        const cardSelect = document.getElementById('trCard');
+        cardField.hidden = !isCardPayment;
+        cardSelect.disabled = !isCardPayment;
+        cardSelect.required = isCardPayment;
+
+        const fromField = document.getElementById('trFromField');
+        const fromSelect = document.getElementById('trFromUser');
+        fromField.hidden = isCardPayment;
+        fromSelect.disabled = isCardPayment;
+        fromSelect.required = !isCardPayment && senderWasRequired;
+
+        const toField = document.getElementById('trToField');
+        const toSelect = document.getElementById('trToUser');
+        toField.hidden = isCardPayment;
+        toSelect.disabled = isCardPayment;
+        toSelect.required = !isCardPayment;
+
+        const methodSelect = document.getElementById('trMethod');
+        const methodCashDisplay = document.getElementById('trMethodCashDisplay');
+        const methodCashHidden = document.getElementById('trMethodCash');
+        methodSelect.hidden = isCardPayment;
+        methodSelect.disabled = isCardPayment;
+        methodSelect.required = !isCardPayment;
+        methodCashDisplay.hidden = !isCardPayment;
+        methodCashHidden.disabled = !isCardPayment;
+
+        const dateField = document.getElementById('trDateField');
+        const dateInput = document.getElementById('trDate');
+        dateField.hidden = !isCardPayment;
+        dateInput.disabled = !isCardPayment;
+        dateInput.required = isCardPayment;
+
+        const amtField = document.getElementById('trAmtField');
+        amtField.classList.toggle('span-2', isCardPayment);
+
+        const notesField = document.getElementById('trNotesField');
+        const notesInput = document.getElementById('trNotes');
+        notesField.hidden = isCardPayment;
+        notesInput.disabled = isCardPayment;
+    }
 
     // Stop the sender (or the user allocating from Main Float) being picked as their own receiver.
     function onTransferSenderChange() {

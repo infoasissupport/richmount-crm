@@ -36,7 +36,16 @@ class TransferDecidedNotification extends Notification
         [$title, $text] = $this->adjusted ? [
             "Transfer Adjusted: {$number}",
             "Accountant {$transfer->correctedBy?->name} adjusted this transfer to AED {$amount}: {$transfer->correction_reason}. Cash balances have been updated by the difference.",
-        ] : ($transfer->isCashAllocation() ? match ($transfer->status) {
+        ] : ($transfer->isCardBillPayment() ? match ($transfer->status) {
+            'approved' => [
+                "Credit Card Payment Approved: {$number}",
+                ($transfer->approvedBy?->name ?? 'Accounts')." approved your credit card bill payment of AED {$amount} for {$transfer->recipientLabel()}.",
+            ],
+            default => [
+                "Credit Card Payment Rejected: {$number}",
+                ($transfer->approvedBy?->name ?? 'Accounts')." rejected the credit card bill payment of AED {$amount} for {$transfer->recipientLabel()}: {$transfer->rejection_reason}.",
+            ],
+        } : ($transfer->isCashAllocation() ? match ($transfer->status) {
             'approved' => [
                 "Cash Received: {$number}",
                 ($transfer->toUser?->name ?? 'The engineer')." confirmed receipt of AED {$amount}. It has been added to their petty cash balance.",
@@ -61,7 +70,7 @@ class TransferDecidedNotification extends Notification
                 "Transfer Rejected: {$number}",
                 ($transfer->approvedBy?->name ?? 'The approver')." rejected the transfer of AED {$amount}: {$transfer->rejection_reason}. Balances are unchanged.",
             ],
-        });
+        }));
 
         return [
             'type' => 'transfer',

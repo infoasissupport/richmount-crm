@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Services\AuditService;
@@ -41,7 +42,9 @@ class LoginController extends Controller
             if (! $user->is_active) {
                 Auth::logout();
 
-                return back()->withErrors(['email' => 'This account has been deactivated. Please contact an administrator.']);
+                return back()
+                    ->withInput($request->only('email', 'remember'))
+                    ->withErrors(['email' => EnsureUserIsActive::LOCKED_MESSAGE]);
             }
 
             $request->session()->regenerate();
@@ -89,6 +92,10 @@ class LoginController extends Controller
 
         $originAdminId = $actor->isSuperAdmin() ? $actor->id : $impersonator->id;
         $user = User::findOrFail($request->user_id);
+
+        if (! $user->is_active) {
+            return redirect()->back()->with('toast_error', "Cannot switch to {$user->name}: account is locked.");
+        }
 
         Auth::login($user);
         $request->session()->regenerate();

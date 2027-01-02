@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\LeadApiController;
 use App\Http\Controllers\Api\V1\ProjectApiController;
 use App\Http\Controllers\Api\V1\QuotationApiController;
 use App\Http\Middleware\EnforcePendingTransferLock;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,7 +21,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthApiController::class, 'login']);
 
     // Protected API Endpoints (Sanctum)
-    Route::middleware(['auth:sanctum', EnforcePendingTransferLock::class])->group(function () {
+    Route::middleware(['auth:sanctum', EnsureUserIsActive::class, EnforcePendingTransferLock::class])->group(function () {
         Route::post('/auth/logout', [AuthApiController::class, 'logout']);
         Route::get('/user/me', [AuthApiController::class, 'me']);
         Route::put('/user/profile', [AuthApiController::class, 'updateProfile']);

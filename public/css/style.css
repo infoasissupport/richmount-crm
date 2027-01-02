@@ -878,6 +878,10 @@ a.pop-item { text-decoration: none; }
 .act.switch-user:hover { background: #1F55AD; border-color: #1F55AD; }
 .act.delete { color: #fff; background: var(--red); border-color: var(--red); }
 .act.delete:hover { background: #B02A2A; border-color: #B02A2A; }
+.act.lock-user { color: #fff; background: #D97706; border-color: #D97706; }
+.act.lock-user:hover { background: #B45309; border-color: #B45309; }
+.act.unlock-user { color: #fff; background: var(--green); border-color: var(--green); }
+.act.unlock-user:hover { background: #18733F; border-color: #18733F; }
 /* hover tooltip bubble for action buttons (public/js/tooltips.js) */
 .ui-tip {
   position: fixed; z-index: 3000; pointer-events: none;

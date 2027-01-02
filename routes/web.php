@@ -28,6 +28,7 @@ use App\Http\Controllers\VehicleController;
 use App\Http\Controllers\WorkCompletionCertificateController;
 use App\Http\Controllers\ZohoController;
 use App\Http\Middleware\EnforcePendingTransferLock;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -46,7 +47,7 @@ Route::middleware('guest')->group(function () {
 });
 
 // Authenticated Application Routes
-Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function () {
+Route::middleware(['auth', EnsureUserIsActive::class, EnforcePendingTransferLock::class])->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::post('/switch-user', [LoginController::class, 'switchUser'])->name('auth.switch-user');
     Route::post('/switch-back-admin', [LoginController::class, 'switchBackToAdmin'])->name('auth.switch-back');
@@ -55,6 +56,7 @@ Route::middleware(['auth', EnforcePendingTransferLock::class])->group(function (
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     // Users & Roles Management (Super Admin)
+    Route::post('/users/{user}/toggle-lock', [UserController::class, 'toggleLock'])->name('users.toggle-lock');
     Route::resource('users', UserController::class);
     Route::post('/roles', [RoleController::class, 'store'])->name('roles.store');
     Route::put('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');

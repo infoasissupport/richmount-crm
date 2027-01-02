@@ -208,4 +208,96 @@ class AuthTest extends TestCase
         $response->assertSessionHasErrors(['name', 'email', 'password']);
         $this->assertGuest();
     }
+
+    public function test_super_admin_can_lock_and_unlock_user_and_block_access_with_locked_message(): void
+    {
+        $admin = User::where('role_name', 'super_admin')->firstOrFail();
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+
+        // Issue a Sanctum token before locking to verify active API sessions are revoked too
+        $token = $engineer->createToken('test-device')->plainTextToken;
+
+        // Non-admin cannot lock accounts
+        $this->actingAs($engineer)
+            ->post(route('users.toggle-lock', $admin))
+            ->assertForbidden();
+
+        // Super Admin cannot lock themselves
+        $this->actingAs($admin)
+            ->post(route('users.toggle-lock', $admin))
+            ->assertRedirect();
+        $this->assertTrue((bool) $admin->fresh()->is_active);
+
+        // Super Admin sees lock button on /users and locks engineer
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertOk()
+            ->assertSee(route('users.toggle-lock', $engineer), false);
+
+        $this->actingAs($admin)
+            ->post(route('users.toggle-lock', $engineer))
+            ->assertRedirect(route('users.index'));
+
+        $this->assertFalse((bool) $engineer->fresh()->is_active);
+        $this->assertSame(0, $engineer->tokens()->count());
+
+        // Users table displays Locked pill for locked account
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertOk()
+            ->assertSee('Locked');
+
+        // Web login shows locked message
+        auth()->logout();
+        $this->post('/login', [
+            'email' => $engineer->email,
+            'password' => 'demo1234',
+        ])->assertSessionHasErrors([
+            'email' => 'Your account is locked. Please contact Super Admin.',
+        ]);
+        $this->assertGuest();
+
+        // Existing web session for a locked user is signed out and shown locked message
+        $this->actingAs($engineer->fresh())
+            ->get('/')
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors([
+                'email' => 'Your account is locked. Please contact Super Admin.',
+            ]);
+        $this->assertGuest();
+
+        // Mobile API login shows locked message
+        $this->postJson('/api/v1/auth/login', [
+            'email' => $engineer->email,
+            'password' => 'demo1234',
+        ])->assertStatus(403)
+            ->assertJsonPath('account_locked', true)
+            ->assertJsonPath('message', 'Your account is locked. Please contact Super Admin.');
+
+        // Old bearer token is unauthorized (revoked) and even actingAs sanctum hits EnsureUserIsActive
+        $this->withToken($token)->getJson('/api/v1/user/me')->assertUnauthorized();
+        $this->actingAs($engineer->fresh(), 'sanctum')
+            ->getJson('/api/v1/user/me')
+            ->assertStatus(403)
+            ->assertJsonPath('account_locked', true)
+            ->assertJsonPath('message', 'Your account is locked. Please contact Super Admin.');
+
+        // Super Admin unlocks engineer -> web & mobile login work again
+        auth()->shouldUse('web');
+        $this->actingAs($admin)
+            ->post(route('users.toggle-lock', $engineer))
+            ->assertRedirect(route('users.index'));
+        $this->assertTrue((bool) $engineer->fresh()->is_active);
+
+        $this->post('/logout');
+        $this->post('/login', [
+            'email' => $engineer->email,
+            'password' => 'demo1234',
+        ])->assertRedirect('/');
+        $this->assertAuthenticatedAs($engineer, 'web');
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => $engineer->email,
+            'password' => 'demo1234',
+        ])->assertOk()
+            ->assertJsonPath('success', true);
+    }
 }

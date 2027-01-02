@@ -5,17 +5,34 @@ import 'api_client.dart';
 class AuthState extends ChangeNotifier {
   AuthState() {
     _api = ApiClient.instance;
+    ApiClient.onAccountLocked = _handleAccountLocked;
   }
 
   late final ApiClient _api;
   bool _initialized = false;
   bool _loading = false;
   Map<String, dynamic>? _user;
+  String? _lockedNotice;
 
   bool get initialized => _initialized;
   bool get loading => _loading;
   bool get isAuthenticated => _api.token != null && _api.token!.isNotEmpty && _user != null;
   Map<String, dynamic>? get user => _user;
+  String? get lockedNotice => _lockedNotice;
+
+  Future<void> _handleAccountLocked(String message) async {
+    _lockedNotice = message;
+    await _api.clearSession();
+    _user = null;
+    notifyListeners();
+  }
+
+  void clearLockedNotice() {
+    if (_lockedNotice != null) {
+      _lockedNotice = null;
+      notifyListeners();
+    }
+  }
 
   String get name => (_user?['name'] ?? 'Engineer').toString();
   String get email => (_user?['email'] ?? '').toString();
@@ -77,6 +94,7 @@ class AuthState extends ChangeNotifier {
 
   Future<void> login(String email, String password) async {
     _loading = true;
+    _lockedNotice = null;
     notifyListeners();
     try {
       final res = await _api.postJson('/auth/login', body: {

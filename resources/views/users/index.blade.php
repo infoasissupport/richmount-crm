@@ -102,7 +102,7 @@
                             <td class="u-phone"><svg class="ic sm u-ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg><span>{{ $u->phone ?: '—' }}</span></td>
                             <td class="u-status">
                                 <span class="pill {{ $u->is_active ? 'pill-green' : 'pill-red' }}">
-                                    <i></i>{{ $u->is_active ? 'Active' : 'Inactive' }}
+                                    <i></i>{{ $u->is_active ? 'Active' : 'Locked' }}
                                 </span>
                             </td>
                             <td class="ta-c u-act">
@@ -113,7 +113,22 @@
                                     </button>
                                     @endcan
 
-                                    @if(auth()->user()?->isSuperAdmin() && auth()->id() !== $u->id)
+                                    @if(auth()->user()?->isSuperAdmin() && auth()->id() !== $u->id && ! $u->isSuperAdmin())
+                                    <form action="{{ route('users.toggle-lock', $u) }}" method="POST" style="display:inline;"
+                                          data-confirm="{{ $u->is_active ? "Lock {$u->name}'s account? They will be signed out immediately and cannot access the account." : "Unlock {$u->name}'s account so they can sign in again?" }}"
+                                          data-confirm-title="{{ $u->is_active ? 'Lock user account?' : 'Unlock user account?' }}"
+                                          data-confirm-ok="{{ $u->is_active ? 'Lock Account' : 'Unlock Account' }}"
+                                          data-confirm-tone="{{ $u->is_active ? 'danger' : 'success' }}">
+                                        @csrf
+                                        <button class="act {{ $u->is_active ? 'lock-user' : 'unlock-user' }}" type="submit"
+                                                title="{{ $u->is_active ? 'Lock account' : 'Unlock account' }}"
+                                                aria-label="{{ $u->is_active ? 'Lock account for ' . $u->name : 'Unlock account for ' . $u->name }}">
+                                            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ $u->is_active ? 'lock' : 'unlock' }}"/></svg>
+                                        </button>
+                                    </form>
+                                    @endif
+
+                                    @if(auth()->user()?->isSuperAdmin() && auth()->id() !== $u->id && $u->is_active)
                                     <form action="{{ route('auth.switch-user') }}" method="POST" style="display:inline;">
                                         @csrf
                                         <input type="hidden" name="user_id" value="{{ $u->id }}">
@@ -359,8 +374,8 @@
                     @forelse($auditLogs as $log)
                         @php
                             $actionTone = match (true) {
-                                in_array($log->action, ['created', 'approved', 'login', 'permission_granted'], true) => 'green',
-                                in_array($log->action, ['deleted', 'rejected', 'permission_revoked'], true) => 'red',
+                                in_array($log->action, ['created', 'approved', 'login', 'permission_granted', 'unlocked'], true) => 'green',
+                                in_array($log->action, ['deleted', 'rejected', 'permission_revoked', 'locked'], true) => 'red',
                                 default => 'blue',
                             };
                         @endphp
@@ -502,8 +517,8 @@
 
                     <label class="switch-row" for="userIsActive">
                         <span class="switch-row-text">
-                            <b>Account is active</b>
-                            <small>Turn off to block this user from signing in</small>
+                            <b>Account unlocked (Active)</b>
+                            <small>Turn off to lock this user and prevent access</small>
                         </span>
                         <span class="switch">
                             <input type="checkbox" name="is_active" id="userIsActive" value="1" checked>

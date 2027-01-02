@@ -368,7 +368,7 @@
             setText('trdNotes', t.notes);
             setText('trdRemarks', [t.remarks, t.status === 'rejected' ? t.rejectionReason : null].filter(Boolean).join(' · '));
 
-            $id('trdTitle').textContent = t.isAllocation ? 'Cash Allocation Details' : 'Internal Transfer Details';
+            $id('trdTitle').textContent = t.isCardPayment ? 'Credit Card Bill Payment Details' : (t.isAllocation ? 'Cash Allocation Details' : 'Internal Transfer Details');
             $id('trdAllocation').style.display = t.isAllocation ? '' : 'none';
             setText('trdInitiatedBy', t.initiatedBy);
             setText('trdSubmittedAt', (t.submittedAtIso && window.formatLocalDateTime(t.submittedAtIso, 'datetime')) || t.submittedAt);
@@ -419,7 +419,12 @@
             $id('trrsSummary').textContent = current.number + ' · ' + current.from + ' → ' + current.to;
             $id('trrsAmount').value = raw.amount ?? current.amount ?? '';
             $id('trrsDate').value = raw.date || new Date().toISOString().slice(0, 10);
-            $id('trrsMethod').value = raw.payment_method || 'cash';
+            const methodEl = $id('trrsMethod');
+            methodEl.value = current.isCardPayment ? 'cash' : (raw.payment_method || 'cash');
+            Array.from(methodEl.options).forEach(function (opt) {
+                if (opt.value === 'cheque') return;
+                opt.hidden = !!(current.isCardPayment && opt.value !== 'cash');
+            });
             $id('trrsRef').value = raw.reference_number || '';
             $id('trrsNotes').value = raw.notes || '';
             const reason = (current.rejectionReason || '').trim();
@@ -441,7 +446,9 @@
             $id('traSummary').textContent = current.number + ' · ' + aed(current.amount);
             $id('traTitle').textContent = current.isAllocation ? 'Confirm Cash Received' : 'Confirm Approval';
             $id('traSubmitLabel').textContent = current.isAllocation ? 'Yes, Cash Received' : 'Yes, Approve';
-            $id('traNote').textContent = current.isAllocation
+            $id('traNote').textContent = current.isCardPayment
+                ? 'Approve credit card bill payment of ' + aed(current.amount) + ' for ' + current.to + '?' + (current.fromIsEngineer ? ' Cash will be deducted from ' + current.from + "'s petty cash balance and synced to Zoho Books." : ' It will be synced to Zoho Books.')
+                : current.isAllocation
                 ? 'Confirm you have received ' + aed(current.amount) + ' from Main Float / Company? It will be added to your petty cash balance.'
                 : current.isPeer && current.viewerIsReceiver
                 ? 'Confirm approval of ' + aed(current.amount) + ' from ' + current.from + ' to ' + current.to + '? Cash balances will update immediately.'
@@ -508,7 +515,7 @@
             const diff = adjustDiff();
             if (diff === 0) return 'Enter a new amount different from the current amount.';
             if (diff > 0 && current.fromIsEngineer && current.fromBalance < diff) return current.from + ' has only ' + aed(current.fromBalance) + '; ' + aed(diff) + ' more is needed.';
-            if (diff < 0 && current.toBalance < -diff) return current.to + ' has only ' + aed(current.toBalance) + '; ' + aed(-diff) + ' must be returned.';
+            if (diff < 0 && !current.isCardPayment && current.toBalance < -diff) return current.to + ' has only ' + aed(current.toBalance) + '; ' + aed(-diff) + ' must be returned.';
             return null;
         };
 
@@ -538,7 +545,7 @@
                 effect.append(div);
             };
             if (current.fromIsEngineer) row(current.from + ' (sender)', aed(current.fromBalance) + ' → ' + aed(current.fromBalance - diff));
-            row(current.to + ' (receiver)', aed(current.toBalance) + ' → ' + aed(current.toBalance + diff));
+            if (!current.isCardPayment && current.to) row(current.to + ' (receiver)', aed(current.toBalance) + ' → ' + aed(current.toBalance + diff));
             const problem = adjustProblem();
             $id('trjError').hidden = !problem || diff === 0;
             $id('trjErrorText').textContent = problem || '';

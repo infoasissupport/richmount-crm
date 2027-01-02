@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CompanyCard;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Project;
@@ -976,22 +977,14 @@ class ZohoService
             return $this->ensurePettyCashAccount($expense->user);
         }
 
-        $accounts = $this->getChartOfAccounts();
-
-        // Try matching saved Company Card by name or last 4 digits
         if ($expense->companyCard) {
-            $card = $expense->companyCard;
-            $matchedCard = collect($accounts)->first(function (array $a) use ($card) {
-                $name = strtolower((string) ($a['account_name'] ?? ''));
-
-                return str_contains($name, strtolower($card->card_name))
-                    || ($card->last_four && str_contains($name, $card->last_four));
-            });
-
-            if ($matchedCard && ! empty($matchedCard['account_id'])) {
-                return (string) $matchedCard['account_id'];
+            $matchedCardId = $this->resolveCompanyCardAccountId($expense->companyCard);
+            if ($matchedCardId !== null) {
+                return $matchedCardId;
             }
         }
+
+        $accounts = $this->getChartOfAccounts();
 
         // Fall back to any active Credit Card or Bank account in Zoho
         $bankOrCard = collect($accounts)->first(function (array $a) {
@@ -1009,6 +1002,57 @@ class ZohoService
         }
 
         throw new \RuntimeException('No Bank, Credit Card, or Cash account found in Zoho Books.');
+    }
+
+    /**
+     * Resolve a saved CompanyCard to its matching Credit Card account ID in Zoho Books Chart of Accounts.
+     */
+    protected function resolveCompanyCardAccountId(CompanyCard $card, bool $strictCreditCard = false): ?string
+    {
+        $accounts = collect($this->getChartOfAccounts())
+            ->filter(fn (array $a) => (($a['is_active'] ?? true) === true) && ! empty($a['account_id']));
+
+        $creditCardAccounts = $accounts->filter(
+            fn (array $a) => strtolower((string) ($a['account_type'] ?? '')) === 'credit_card'
+        );
+
+        $pools = $creditCardAccounts->isNotEmpty()
+            ? ($strictCreditCard ? [$creditCardAccounts] : [$creditCardAccounts, $accounts])
+            : ($strictCreditCard ? [] : [$accounts]);
+
+        $nameNeedle = strtolower(trim((string) $card->card_name));
+        $digitsNeedle = preg_replace('/\D+/', '', (string) $card->last_four);
+
+        foreach ($pools as $pool) {
+            $matched = null;
+
+            // Match both bank/card name and last 4 digits first so two cards from the same bank never collide.
+            if ($nameNeedle !== '' && $digitsNeedle !== '') {
+                $matched = $pool->first(function (array $a) use ($nameNeedle, $digitsNeedle) {
+                    $accName = strtolower((string) ($a['account_name'] ?? ''));
+
+                    return str_contains($accName, $digitsNeedle) && str_contains($accName, $nameNeedle);
+                });
+            }
+
+            if (! $matched && $digitsNeedle !== '') {
+                $matched = $pool->first(fn (array $a) => str_contains((string) ($a['account_name'] ?? ''), $digitsNeedle));
+            }
+
+            if (! $matched && $nameNeedle !== '') {
+                $matched = $pool->first(fn (array $a) => str_contains(strtolower((string) ($a['account_name'] ?? '')), $nameNeedle));
+            }
+
+            if ($matched && ! empty($matched['account_id'])) {
+                return (string) $matched['account_id'];
+            }
+        }
+
+        if ($strictCreditCard) {
+            throw new \RuntimeException("No matching Credit Card account found in Zoho Books for {$card->displayLabel()}.");
+        }
+
+        return null;
     }
 
     /**
@@ -1874,29 +1918,35 @@ class ZohoService
     }
 
     /**
-     * Sync Approved Internal Transfer (Transfer Fund) to Zoho Books Petty Cash account.
+     * Sync Approved Internal Transfer (Transfer Fund or Credit Card Bill Payment) to Zoho Books Banking.
      */
     public function syncTransfer(Transfer $transfer): ZohoSyncLog
     {
-        $transfer->loadMissing(['fromUser', 'toUser', 'branch']);
-        $toAccountName = 'Petty Cash - '.($transfer->toUser?->name ?? 'Engineer');
+        $transfer->loadMissing(['fromUser', 'toUser', 'companyCard', 'branch']);
+        $isCardPayment = $transfer->isCardBillPayment();
+        $transactionType = $isCardPayment ? 'card_payment' : 'transfer_fund';
+        $toAccountName = $isCardPayment
+            ? ($transfer->companyCard?->displayLabel() ?? 'Company Credit Card')
+            : ('Petty Cash - '.($transfer->toUser?->name ?? 'Engineer'));
 
         $payload = [
-            'transaction_type' => 'transfer_fund',
+            'transaction_type' => $transactionType,
             'to_account_name' => $toAccountName,
             'date' => $transfer->date->toDateString(),
             'amount' => (float) $transfer->amount,
             'reference_number' => $transfer->reference_number ?: $transfer->transfer_number,
-            'description' => $transfer->notes ?: "Petty cash float transfer {$transfer->transfer_number}",
+            'description' => $transfer->notes ?: ($isCardPayment
+                ? "Credit card bill payment ({$toAccountName}) {$transfer->transfer_number}"
+                : "Petty cash float transfer {$transfer->transfer_number}"),
         ];
 
         return $this->executeSync(
             entityType: 'transfer',
             entityId: $transfer->id,
             reference: $transfer->transfer_number,
-            action: 'transfer_fund',
+            action: $transactionType,
             payload: $payload,
-            callback: function () use ($transfer, $payload) {
+            callback: function () use ($transfer, $payload, $isCardPayment, $transactionType) {
                 if ($this->isMock) {
                     $zohoId = 'zh_trf_'.time().'_'.$transfer->id;
                     $transfer->update([
@@ -1907,15 +1957,22 @@ class ZohoService
                     return ['code' => 0, 'message' => 'Fund transfer recorded in Zoho Books', 'banktransaction' => ['transaction_id' => $zohoId]];
                 }
 
-                if (! $transfer->toUser) {
-                    throw new \RuntimeException('Transfer recipient user not found.');
+                if ($isCardPayment) {
+                    if (! $transfer->companyCard) {
+                        throw new \RuntimeException('Company card not found for this credit card bill payment.');
+                    }
+                    $toAccountId = (string) $this->resolveCompanyCardAccountId($transfer->companyCard, strictCreditCard: true);
+                } else {
+                    if (! $transfer->toUser) {
+                        throw new \RuntimeException('Transfer recipient user not found.');
+                    }
+                    $toAccountId = $this->ensurePettyCashAccount($transfer->toUser);
                 }
 
-                $toAccountId = $this->ensurePettyCashAccount($transfer->toUser);
                 $fromAccountId = $this->resolveSourceFundAccountId($transfer);
 
                 $apiPayload = [
-                    'transaction_type' => 'transfer_fund',
+                    'transaction_type' => $transactionType,
                     'from_account_id' => $fromAccountId,
                     'to_account_id' => $toAccountId,
                     'date' => $payload['date'],

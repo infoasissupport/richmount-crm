@@ -269,7 +269,7 @@ class ReportService
                         $transfer->transfer_number,
                         $transfer->date,
                         $transfer->fromUser?->name ?? 'Main Float / Company',
-                        $transfer->toUser?->name,
+                        $transfer->recipientLabel(),
                         (float) $transfer->amount,
                         ReportCell::pill($transfer->status === 'rejected' ? 'Rejected - '.$transfer->resubmitLabelFor($user) : $transfer->statusLabel(), $transfer->statusTone()),
                     ])->all(),
@@ -509,17 +509,21 @@ class ReportService
 
         $transfersOut = Transfer::where('from_user_id', $engineer->id)
             ->where('status', 'approved')
-            ->with('toUser')
+            ->with(['toUser', 'companyCard'])
             ->get()
             ->map(fn ($t) => [
                 'date' => $t->date->toDateString(),
                 'sort_at' => $t->date->timestamp * 1000000 + $t->id,
                 'type' => 'transfer_out',
-                'type_label' => 'Transfer Out',
+                'type_label' => $t->isCardBillPayment() ? 'Card Bill Payment' : 'Transfer Out',
                 'ref' => $t->transfer_number,
                 'reference' => $t->transfer_number,
-                'description' => "Cash transferred to {$t->toUser?->name}",
-                'notes' => $t->notes ?: "Cash transferred to {$t->toUser?->name}",
+                'description' => $t->isCardBillPayment()
+                    ? "Credit card bill payment ({$t->recipientLabel()})"
+                    : "Cash transferred to {$t->toUser?->name}",
+                'notes' => $t->notes ?: ($t->isCardBillPayment()
+                    ? "Credit card bill payment ({$t->recipientLabel()})"
+                    : "Cash transferred to {$t->toUser?->name}"),
                 'amount' => (float) $t->amount,
                 'is_credit' => false,
                 'in' => 0.00,
@@ -1157,7 +1161,7 @@ class ReportService
         }
 
         $pendingTransfers = Transfer::query()
-            ->with(['fromUser', 'toUser'])
+            ->with(['fromUser', 'toUser', 'companyCard'])
             ->whereIn('status', ['pending', Transfer::STATUS_RECEIVER_APPROVED])
             ->get();
 
@@ -1170,10 +1174,10 @@ class ReportService
                 'direction_label' => 'Transfer Out',
                 'direction_tone' => 'amber',
                 'reference' => $transfer->transfer_number,
-                'kind' => 'Pending Transfer',
+                'kind' => $transfer->isCardBillPayment() ? 'Pending Card Payment' : 'Pending Transfer',
                 'date' => $transfer->date,
                 'date_label' => $transfer->date?->format('d M Y') ?? '—',
-                'party' => ($transfer->fromUser?->name ?? 'Main Float / Company').' → '.($transfer->toUser?->name ?? '—'),
+                'party' => ($transfer->fromUser?->name ?? 'Main Float / Company').' → '.$transfer->recipientLabel(),
                 'project_id' => null,
                 'project_number' => null,
                 'project_name' => 'Staff Petty Cash Transfer',
@@ -1466,7 +1470,7 @@ class ReportService
                         $tr->transfer_number,
                         $tr->date,
                         $tr->fromUser?->name ?? 'Main Float / Company',
-                        $tr->toUser?->name,
+                        $tr->recipientLabel(),
                         (float) $tr->amount,
                         ReportCell::pill($tr->statusLabel(), $tr->statusTone()),
                     ])->all(),

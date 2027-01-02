@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\CompanyCard;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Project;
@@ -832,5 +833,74 @@ class ZohoSyncTest extends TestCase
             && ($r['account_id'] ?? null) === 'acc_exp_fuel'
             && ($r['tags'][0]['tag_id'] ?? null) === 'tag_comp_veh'
             && ($r['tags'][0]['tag_option_id'] ?? null) === 'opt_dd_58759');
+    }
+
+    public function test_credit_card_bill_payment_syncs_to_matching_zoho_credit_card_account(): void
+    {
+        config()->set('zoho.mock_driver', false);
+
+        ZohoConnection::create([
+            'client_id' => 'client_123',
+            'client_secret' => 'secret_123',
+            'refresh_token' => 'refresh_123',
+            'access_token' => 'valid_access_token',
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'token_expires_at' => now()->addHour(),
+            'organization_id' => 'org_999',
+            'organization_name' => 'Rich Mount Contracting LLC',
+        ]);
+
+        Http::fake([
+            'https://www.zohoapis.com/books/v3/chartofaccounts*' => Http::response([
+                'code' => 0,
+                'chartofaccounts' => [
+                    ['account_id' => 'acc_petty_eng_1', 'account_name' => 'Petty Cash - Ramesh Nair', 'account_type' => 'cash', 'is_active' => true],
+                    ['account_id' => 'acc_card_cbd_4791', 'account_name' => 'CREDIT CARD - 4791 (CBD)', 'account_type' => 'credit_card', 'is_active' => true],
+                    ['account_id' => 'acc_card_cbd_4809', 'account_name' => 'CREDIT CARD - 4809 (CBD)', 'account_type' => 'credit_card', 'is_active' => true],
+                    ['account_id' => 'acc_card_fab_2616', 'account_name' => 'CREDIT CARD - 2616 (FAB)', 'account_type' => 'credit_card', 'is_active' => true],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/banktransactions*' => Http::response([
+                'code' => 0,
+                'banktransaction' => ['transaction_id' => 'zh_card_pay_901'],
+            ], 201),
+        ]);
+
+        $engineer = User::where('name', 'Ramesh Nair')->firstOrFail();
+        $engineer->update(['zoho_petty_cash_account_id' => 'acc_petty_eng_1']);
+
+        $cbdSecondCard = CompanyCard::create([
+            'card_name' => 'CBD',
+            'last_four' => '4809',
+            'is_active' => true,
+        ]);
+
+        $transfer = Transfer::create([
+            'transfer_number' => 'RMC-TRF-9001-27',
+            'transfer_type' => Transfer::TYPE_CARD_BILL_PAYMENT,
+            'date' => now()->toDateString(),
+            'from_user_id' => $engineer->id,
+            'to_user_id' => null,
+            'company_card_id' => $cbdSecondCard->id,
+            'branch_id' => $engineer->branch_id,
+            'created_by_id' => $engineer->id,
+            'amount' => 20000,
+            'original_amount' => 20000,
+            'payment_method' => 'cash',
+            'status' => 'approved',
+        ]);
+
+        $log = app(ZohoService::class)->syncTransfer($transfer);
+        $this->assertSame('synced', $log->status);
+        $this->assertSame('card_payment', $log->action);
+        $this->assertSame('zh_card_pay_901', $transfer->fresh()->zoho_transfer_id);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/banktransactions')
+            && ($r['transaction_type'] ?? null) === 'card_payment'
+            && ($r['from_account_id'] ?? null) === 'acc_petty_eng_1'
+            && ($r['to_account_id'] ?? null) === 'acc_card_cbd_4809'
+            && (float) ($r['amount'] ?? 0) === 20000.0);
     }
 }

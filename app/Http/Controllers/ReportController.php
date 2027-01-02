@@ -258,9 +258,10 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
                 ->where('transfer_number', 'like', "%{$search}%")
                 ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
-                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
+                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
+                ->orWhereHas('companyCard', fn (Builder $c) => $c->where('card_name', 'like', "%{$search}%")->orWhere('last_four', 'like', "%{$search}%"))))
             ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED], true), fn (Builder $query) => $query->where('status', $status))
-            ->with(['fromUser', 'toUser'])
+            ->with(['fromUser', 'toUser', 'companyCard'])
             ->orderBy('date', DateSort::direction('transfer_sort'))
             ->orderBy('id', DateSort::direction('transfer_sort'));
     }
@@ -451,9 +452,10 @@ class ReportController extends Controller
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $q) => $q
                 ->where('transfer_number', 'like', "%{$search}%")
                 ->orWhereHas('fromUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
-                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))))
+                ->orWhereHas('toUser', fn (Builder $u) => $u->where('name', 'like', "%{$search}%"))
+                ->orWhereHas('companyCard', fn (Builder $c) => $c->where('card_name', 'like', "%{$search}%")->orWhere('last_four', 'like', "%{$search}%"))))
             ->when(in_array($status, ['pending', Transfer::STATUS_RECEIVER_APPROVED, 'rejected'], true), fn (Builder $query) => $query->where('status', $status))
-            ->with(['fromUser', 'toUser'])
+            ->with(['fromUser', 'toUser', 'companyCard'])
             ->tap(fn (Builder $query) => TableSort::query($query, 'transfer_sort', 'date', [
                 'number' => 'transfer_number',
                 'from' => User::select('name')->whereColumn('users.id', 'transfers.from_user_id'),

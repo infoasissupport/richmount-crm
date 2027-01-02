@@ -19,9 +19,17 @@ class ResubmitTransferRequest extends FormRequest
     {
         $transfer = $this->route('transfer');
         $pettyCashRoles = User::pettyCashRoleNames();
+        $isCardPayment = $transfer?->isCardBillPayment() ?? false;
 
         return [
+            'company_card_id' => [
+                Rule::excludeIf(! $isCardPayment),
+                'sometimes',
+                'required',
+                Rule::exists('company_cards', 'id')->where('is_active', true),
+            ],
             'to_user_id' => [
+                Rule::excludeIf($isCardPayment),
                 'sometimes',
                 Rule::exists('users', 'id')->whereIn('role_name', $pettyCashRoles)->where('is_active', true),
                 Rule::when($transfer && $transfer->from_user_id, [Rule::notIn([$transfer->from_user_id])]),
@@ -34,7 +42,7 @@ class ResubmitTransferRequest extends FormRequest
                 'after_or_equal:'.now()->startOfYear()->toDateString(),
                 'before_or_equal:'.now()->toDateString(),
             ],
-            'payment_method' => ['required', 'in:cash,bank_transfer,card,cheque'],
+            'payment_method' => ['required', $isCardPayment ? 'in:cash' : 'in:cash,bank_transfer,card,cheque'],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

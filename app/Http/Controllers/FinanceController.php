@@ -59,7 +59,7 @@ class FinanceController extends Controller
         // 2. Transfers waiting for Accounts: company-float transfers to approve, and engineer-to-engineer
         //    transfers the receiver has accepted, to verify. Engineer-to-engineer transfers still with
         //    the receiving engineer are not shown here.
-        $pendingTransfersQuery = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+        $pendingTransfersQuery = Transfer::with(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->where(fn ($q) => $q->where('status', Transfer::STATUS_RECEIVER_APPROVED)
                 ->orWhere(fn ($q) => $q->where('status', 'pending')->approvedByAccounts()))
             ->latest('date');
@@ -111,7 +111,8 @@ class FinanceController extends Controller
                 $q->where(fn ($sq) => $sq->where('transfer_number', 'like', $term)
                     ->orWhere('notes', 'like', $term)
                     ->orWhereHas('fromUser', fn ($uq) => $uq->where('name', 'like', $term))
-                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term)));
+                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term))
+                    ->orWhereHas('companyCard', fn ($cq) => $cq->where('card_name', 'like', $term)->orWhere('last_four', 'like', $term)));
             })
             ->when(array_key_exists($pendingTransferStatus, self::PENDING_TRANSFER_STATUS_FILTERS) && $pendingTransferStatus !== 'all',
                 fn ($q) => $q->where('status', $pendingTransferStatus))

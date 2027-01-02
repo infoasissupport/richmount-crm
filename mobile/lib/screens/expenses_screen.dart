@@ -151,13 +151,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final recipients = isAccountantOrAdmin
         ? rawRecipients.where((r) => asInt(r['id']) != widget.auth.userId).toList()
         : rawRecipients;
-    if (recipients.isEmpty) {
-      showAppSnack(context, 'No transfer recipients available.', isError: true);
+    final cards = (_meta['company_cards'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (recipients.isEmpty && cards.isEmpty) {
+      showAppSnack(context, 'No transfer recipients or company cards available.', isError: true);
       return;
     }
 
+    String transferType = recipients.isNotEmpty ? 'internal' : 'card_bill_payment';
     int? fromUserId;
-    int? toUserId = asInt(recipients.first['id']);
+    int? toUserId = recipients.isNotEmpty ? asInt(recipients.first['id']) : null;
+    int? cardId = cards.isNotEmpty ? asInt(cards.first['id']) : null;
     final amountCtrl = TextEditingController();
     final dateCtrl = TextEditingController(text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     final notesCtrl = TextEditingController();
@@ -182,91 +188,183 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('New Internal Transfer', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              if (isAccountantOrAdmin) ...[
-                DropdownButtonFormField<int?>(
-                  initialValue: fromUserId,
-                  decoration: const InputDecoration(labelText: 'Transfer From'),
+        builder: (ctx, setModalState) {
+          final isCardPayment = transferType == 'card_bill_payment';
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  isCardPayment ? 'Credit Card Bill Payment' : 'New Internal Transfer',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: transferType,
+                  decoration: const InputDecoration(labelText: 'Transfer Type *'),
                   items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('Main Float / Company')),
-                    if (widget.auth.role == 'accountant')
-                      DropdownMenuItem<int?>(
-                        value: widget.auth.userId,
-                        child: Text('My Petty Cash (${widget.auth.name})'),
-                      ),
+                    if (recipients.isNotEmpty)
+                      const DropdownMenuItem(value: 'internal', child: Text('Internal / Petty Cash Transfer')),
+                    const DropdownMenuItem(value: 'card_bill_payment', child: Text('Credit Card Bill Payment')),
                   ],
-                  onChanged: (v) => setModalState(() => fromUserId = v),
+                  onChanged: (v) => setModalState(() {
+                    transferType = v ?? 'internal';
+                  }),
                 ),
                 const SizedBox(height: 10),
-              ],
-              DropdownButtonFormField<int>(
-                initialValue: toUserId,
-                decoration: const InputDecoration(labelText: 'Transfer To *'),
-                items: recipients
-                    .map((r) => DropdownMenuItem<int>(
-                          value: asInt(r['id']),
-                          child: Text(recipientLabel(r)),
-                        ))
-                    .toList(),
-                onChanged: (v) => setModalState(() => toUserId = v),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: amountCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Amount (AED) *'),
+                if (isCardPayment) ...[
+                  if (cards.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'No saved company cards available.',
+                        style: TextStyle(color: RmColors.red, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    )
+                  else
+                    DropdownButtonFormField<int>(
+                      initialValue: cardId,
+                      decoration: const InputDecoration(labelText: 'Card *'),
+                      items: cards
+                          .map((c) => DropdownMenuItem<int>(
+                                value: asInt(c['id']),
+                                child: Text((c['label'] ?? c['card_name'] ?? '').toString()),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setModalState(() => cardId = v),
                     ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    initialValue: 'Cash',
+                    readOnly: true,
+                    decoration: const InputDecoration(labelText: 'Payment Method *'),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: method,
-                      decoration: const InputDecoration(labelText: 'Method'),
-                      items: const [
-                        DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                        DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Transfer')),
-                        DropdownMenuItem(value: 'cheque', child: Text('Cheque')),
-                      ],
-                      onChanged: (v) => setModalState(() => method = v ?? 'cash'),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: dateCtrl,
+                    readOnly: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Date *',
+                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
                     ),
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final parsed = DateTime.tryParse(dateCtrl.text) ?? now;
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: parsed.isAfter(now) ? now : parsed,
+                        firstDate: DateTime(now.year, 1, 1),
+                        lastDate: now,
+                      );
+                      if (picked != null) {
+                        setModalState(() => dateCtrl.text = DateFormat('yyyy-MM-dd').format(picked));
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Amount (AED) *'),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    onPressed: cards.isEmpty || cardId == null ? null : () => Navigator.pop(ctx, true),
+                    child: const Text('Submit Card Payment'),
+                  ),
+                ] else ...[
+                  if (isAccountantOrAdmin) ...[
+                    DropdownButtonFormField<int?>(
+                      initialValue: fromUserId,
+                      decoration: const InputDecoration(labelText: 'Transfer From'),
+                      items: [
+                        const DropdownMenuItem<int?>(value: null, child: Text('Main Float / Company')),
+                        if (widget.auth.role == 'accountant')
+                          DropdownMenuItem<int?>(
+                            value: widget.auth.userId,
+                            child: Text('My Petty Cash (${widget.auth.name})'),
+                          ),
+                      ],
+                      onChanged: (v) => setModalState(() => fromUserId = v),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  DropdownButtonFormField<int>(
+                    initialValue: toUserId,
+                    decoration: const InputDecoration(labelText: 'Transfer To *'),
+                    items: recipients
+                        .map((r) => DropdownMenuItem<int>(
+                              value: asInt(r['id']),
+                              child: Text(recipientLabel(r)),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setModalState(() => toUserId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: amountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Amount (AED) *'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: method,
+                          decoration: const InputDecoration(labelText: 'Method'),
+                          items: const [
+                            DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                            DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Transfer')),
+                            DropdownMenuItem(value: 'cheque', child: Text('Cheque')),
+                          ],
+                          onChanged: (v) => setModalState(() => method = v ?? 'cash'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)')),
+                  const SizedBox(height: 10),
+                  TextField(controller: notesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Notes')),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Submit Transfer'),
                   ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)')),
-              const SizedBox(height: 10),
-              TextField(controller: notesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Notes')),
-              const SizedBox(height: 14),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Submit Transfer'),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
 
     if (ok != true) return;
     try {
-      final res = await ApiClient.instance.postJson('/transfers', body: {
-        'from_user_id': ?fromUserId,
-        'to_user_id': toUserId,
-        'amount': double.tryParse(amountCtrl.text) ?? 0,
-        'payment_method': method,
-        'date': dateCtrl.text.trim(),
-        'notes': notesCtrl.text.trim(),
-      });
+      final isCardPayment = transferType == 'card_bill_payment';
+      final body = isCardPayment
+          ? {
+              'transfer_type': 'card_bill_payment',
+              'company_card_id': cardId,
+              'payment_method': 'cash',
+              'date': dateCtrl.text.trim(),
+              'amount': double.tryParse(amountCtrl.text) ?? 0,
+            }
+          : {
+              'transfer_type': 'internal',
+              'from_user_id': ?fromUserId,
+              'to_user_id': toUserId,
+              'amount': double.tryParse(amountCtrl.text) ?? 0,
+              'payment_method': method,
+              'date': dateCtrl.text.trim(),
+              'notes': notesCtrl.text.trim(),
+            };
+      final res = await ApiClient.instance.postJson('/transfers', body: body);
       if (mounted) {
         showAppSnack(context, res['message']?.toString() ?? 'Transfer created.');
         _load();
@@ -443,6 +541,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final can = details['can'] is Map ? details['can'] as Map : const {};
     final history = (details['history'] as List? ?? []).whereType<Map>().toList();
     final isAllocation = details['isAllocation'] == true;
+    final isCardPayment = details['isCardPayment'] == true;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -457,7 +556,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             children: [
               Expanded(
                 child: Text(
-                  isAllocation ? 'Cash Allocation Details' : 'Internal Transfer Details',
+                  isCardPayment
+                      ? 'Credit Card Bill Payment Details'
+                      : (isAllocation ? 'Cash Allocation Details' : 'Internal Transfer Details'),
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                 ),
               ),

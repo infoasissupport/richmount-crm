@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Expense\StoreExpenseRequest;
 use App\Http\Requests\Expense\UpdateExpenseRequest;
 use App\Models\Branch;
+use App\Models\CompanyCard;
 use App\Models\Expense;
 use App\Models\InvoicePayment;
 use App\Models\Project;
@@ -72,7 +73,7 @@ class ExpenseController extends Controller
             ->get(['id', 'name', 'role_name', 'branch_id']);
 
         // 3. Internal Transfers — those waiting for this user's approval always come first, however old
-        $transfersAwaitingMyApproval = Transfer::with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+        $transfersAwaitingMyApproval = Transfer::with(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->where('status', 'pending')
             ->where('to_user_id', $user->id)
             ->where(fn ($q) => $q->engineerToEngineer()->orWhere(fn ($q) => $q->cashAllocation()))
@@ -97,12 +98,13 @@ class ExpenseController extends Controller
         $branches = Branch::active()->get();
         $openProjects = Project::accessibleBy($user)->whereIn('status', ['open', 'inprogress'])->get();
         $vehicles = Vehicle::active()->orderBy('registration_number')->get();
+        $companyCards = CompanyCard::active()->orderBy('card_name')->get();
         $vendors = $this->expenseService->vendorOptionsFor($user);
 
         if ($request->wantsJson()) {
             $transfers = $transfersAwaitingMyApproval->concat(
                 Transfer::accessibleBy($user)
-                    ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+                    ->with(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
                     ->whereNotIn('id', $transfersAwaitingMyApproval->pluck('id'))
                     ->latest('date')
                     ->latest('id')
@@ -122,13 +124,14 @@ class ExpenseController extends Controller
         // Transfers waiting for this user's approval are listed first, then the rest newest first.
         $awaitingIds = $transfersAwaitingMyApproval->pluck('id')->map(fn ($id) => (int) $id);
         $transfers = Transfer::accessibleBy($user)
-            ->with(['fromUser.branch', 'toUser.branch', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
+            ->with(['fromUser.branch', 'toUser.branch', 'companyCard', 'branch', 'createdBy', 'approvedBy', 'receiverApprovedBy', 'correctedBy', 'auditLogs.user'])
             ->when($request->filled('transfer_search'), function ($q) use ($request) {
                 $term = '%'.trim((string) $request->query('transfer_search')).'%';
                 $q->where(fn ($sq) => $sq->where('transfer_number', 'like', $term)
                     ->orWhere('notes', 'like', $term)
                     ->orWhereHas('fromUser', fn ($uq) => $uq->where('name', 'like', $term))
-                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term)));
+                    ->orWhereHas('toUser', fn ($uq) => $uq->where('name', 'like', $term))
+                    ->orWhereHas('companyCard', fn ($cq) => $cq->where('card_name', 'like', $term)->orWhere('last_four', 'like', $term)));
             })
             ->when(
                 $request->query('transfer_status', 'all') !== 'all' && array_key_exists((string) $request->query('transfer_status'), self::TRANSFER_STATUS_FILTERS),
@@ -170,6 +173,7 @@ class ExpenseController extends Controller
             'branches',
             'openProjects',
             'vehicles',
+            'companyCards',
             'vendors',
             'tab'
         ));

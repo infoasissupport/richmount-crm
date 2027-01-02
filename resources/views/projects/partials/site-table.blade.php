@@ -3,7 +3,7 @@
      instead of name and client. The stored description is not used: it is copied from the quotation. --}}
 @php $withNumber ??= false; @endphp
 <div class="table-wrap page">
-    <table class="table" id="siteProjectList">
+    <table class="table eng-report-table" id="siteProjectList">
         <thead>
             <tr>
                 <th class="dt-no">Sl No</th>
@@ -20,14 +20,14 @@
         <tbody>
             @forelse($projects as $project)
                 <tr>
-                    <td class="dt-no">{{ $projects->firstItem() + $loop->index }}</td>
+                    <td class="dt-no rl-no">{{ $projects->firstItem() + $loop->index }}</td>
                     @if($withNumber)
-                    <td class="strong sp-no">{{ $project->project_number }}</td>
-                    <td>{{ $project->client_name }}</td>
-                    <td>{{ $project->name }}</td>
+                    <td class="strong sp-no" data-label="Project Number">{{ $project->project_number }}</td>
+                    <td data-label="Client">{{ $project->client_name }}</td>
+                    <td data-label="Description">{{ $project->name }}</td>
                     @else
-                    <td class="strong">{{ $project->name }}</td>
-                    <td>{{ $project->client_name }}</td>
+                    <td class="strong" data-label="Project Name">{{ $project->name }}</td>
+                    <td data-label="Client">{{ $project->client_name }}</td>
                     @endif
                 </tr>
             @empty

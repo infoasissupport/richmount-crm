@@ -518,15 +518,20 @@
                 tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 20px;">No cash ledger transactions recorded yet. Balance: AED ' + (data.ledger ? data.ledger.current_balance : 0).toLocaleString() + '</td></tr>';
                 return;
             }
+            var esc = function (value) {
+                var el = document.createElement('span');
+                el.textContent = value == null ? '' : value;
+                return el.innerHTML;
+            };
             var html = '';
             data.ledger.entries.forEach(function (e) {
                 html += '<tr>' +
-                    '<td>' + e.date + '</td>' +
-                    '<td><b>' + e.type + '</b></td>' +
-                    '<td>' + e.ref + '</td>' +
-                    '<td>' + e.description + '</td>' +
-                    '<td class="num" style="color:green;">' + (e.in > 0 ? '+ ' + e.in.toFixed(2) : '&mdash;') + '</td>' +
-                    '<td class="num" style="color:red;">' + (e.out > 0 ? '- ' + e.out.toFixed(2) : '&mdash;') + '</td>' +
+                    '<td class="l-date">' + esc(e.date) + '</td>' +
+                    '<td class="l-type"><b>' + esc(e.type_label || e.type) + '</b></td>' +
+                    '<td class="l-ref">' + esc(e.ref) + '</td>' +
+                    '<td class="l-desc">' + esc(e.description) + '</td>' +
+                    '<td class="num l-amt' + (e.in > 0 ? '' : ' l-none') + '" style="color:green;">' + (e.in > 0 ? '+ ' + e.in.toFixed(2) : '&mdash;') + '</td>' +
+                    '<td class="num l-amt' + (e.out > 0 ? '' : ' l-none') + '" style="color:red;">' + (e.out > 0 ? '- ' + e.out.toFixed(2) : '&mdash;') + '</td>' +
                 '</tr>';
             });
             tbody.innerHTML = html;

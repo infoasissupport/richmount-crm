@@ -25,6 +25,7 @@ class PreviewQuotationRequest extends FormRequest
             'lead_id' => ['required_without:quotation_id', 'nullable', 'integer', 'exists:leads,id'],
             'preview_output' => ['nullable', 'in:tax,notax,tech'],
             'download' => ['nullable', 'boolean'],
+            'on_screen' => ['nullable', 'boolean'],
             'quote_date' => ['nullable', 'date'],
             'validity_days' => ['nullable', 'integer'],
             'output_type' => ['nullable', 'in:tax,notax,tech'],

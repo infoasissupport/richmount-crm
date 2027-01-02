@@ -9,7 +9,7 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head users-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Users &amp; Roles</h1>

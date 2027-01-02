@@ -25,7 +25,7 @@
                 </form>
             @endif
             @if($status['connected'])
-                <form action="{{ route('zoho.sync') }}" method="POST" style="display:inline;">
+                <form action="{{ route('zoho.sync') }}" method="POST" id="zohoSyncForm" style="display:inline;">
                     @csrf
                     <button class="btn btn-primary" type="submit" id="syncNowBtn">
                         <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -405,4 +405,28 @@
         {{ $logs->withQueryString()->links() }}
     </section>
 </div>
+{{-- shown in the middle of the page from the click on Sync Queue Now until the page reloads with the result --}}
+<div class="sync-loader" id="zohoSyncLoader" role="status" aria-live="polite" hidden>
+    <div class="sync-loader-box">
+        <span class="sync-loader-ring" aria-hidden="true">
+            <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
+        </span>
+        <strong>Syncing with Zoho Books</strong>
+        <p>This can take a moment. Please keep this page open.</p>
+        <span class="sync-loader-bar" aria-hidden="true"></span>
+    </div>
+</div>
 @endsection
+
+@push('scripts')
+<script>
+    (function () {
+        var form = document.getElementById('zohoSyncForm');
+        var loader = document.getElementById('zohoSyncLoader');
+        if (!form) return;
+        form.addEventListener('submit', function () { loader.hidden = false; });
+        // coming back with the browser's Back button restores the page as it was left: take the loader off again
+        window.addEventListener('pageshow', function (e) { if (e.persisted) loader.hidden = true; });
+    })();
+</script>
+@endpush

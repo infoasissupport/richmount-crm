@@ -10,6 +10,7 @@ use App\Models\WorkCompletionCertificate;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Dompdf\Canvas;
 use Dompdf\FontMetrics;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Response;
 
 class PdfService
@@ -134,6 +135,27 @@ class PdfService
         $pdf->setPaper('a4', 'portrait');
 
         return $pdf;
+    }
+
+    /**
+     * The quotation as a web page a phone can show in the builder's preview popup: same content as quotationPdf(),
+     * laid out for a narrow screen. Needs the same relations loaded (or set).
+     */
+    public function quotationScreenView(Quotation $quotation, string $outputMode): View
+    {
+        if (! array_key_exists((string) $quotation->quote_type, Quotation::TYPES)) {
+            return view('quotations.document', ['quote' => $quotation, 'mode' => $outputMode]);
+        }
+
+        return view('quotations.pdf.standard', [
+            'quote' => $quotation,
+            'lead' => $quotation->lead,
+            'branch' => $quotation->branch,
+            'items' => $quotation->lineItems,
+            'outputMode' => $outputMode,
+            'quoteType' => $quotation->quote_type,
+            'onScreen' => true,
+        ]);
     }
 
     /**

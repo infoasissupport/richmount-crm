@@ -26,6 +26,62 @@
         html, body { margin: 0; background: #F7F8FA; }
         body { padding: 16px; }
         .qdoc { box-shadow: 0 1px 3px rgba(16, 24, 40, .08); border: 1px solid #E2E8F0; border-radius: 4px; }
+        /* phones, on screen only: the A4 tables reflow into readable blocks. Print and the PDF keep the A4 layout */
+        @media screen and (max-width: 600px) {
+            html, body { background: #fff; }
+            body { padding: 0; }
+            .qdoc { max-width: none; padding: 14px 14px 18px; border: 0; border-radius: 0; box-shadow: none; font-size: 13px; }
+            .qd-title { margin: 14px 0 12px; font-size: 17px; }
+
+            /* client details, then quote details: one label / value pair per line */
+            .qd-info { display: block; }
+            .qd-info tbody { display: grid; grid-template-columns: 118px minmax(0, 1fr); border: 1px solid #D9DDE3; border-radius: 5px; overflow: hidden; }
+            .qd-info tr { display: contents; }
+            .qd-info th, .qd-info td { width: auto; padding: 8px 10px; border: 0; border-top: 1px solid #E8EBEF; font-size: 13px; line-height: 1.35; }
+            .qd-info th { grid-column: 1 / -1; font-size: 11.5px; letter-spacing: .3px; }
+            .qd-info th:first-child { order: 0; border-top: 0; }
+            .qd-info td:nth-child(-n+2) { order: 1; }
+            .qd-info th:last-child { order: 2; }
+            .qd-info td:nth-child(n+3) { order: 3; }
+            .qd-info td.k { color: #5B6472; font-size: 12.5px; font-weight: 600; }
+
+            .qd-proj { margin: 12px 0; padding: 10px; border-color: #D9DDE3; border-radius: 5px; font-size: 13px; line-height: 1.4; }
+
+            /* line items: number and description, with quantity, unit, rate and price underneath */
+            .qd-items, .qd-items tbody { display: block; }
+            .qd-items thead { display: none; }
+            .qd-items tbody { border: 1px solid #D9DDE3; border-radius: 5px; overflow: hidden; }
+            .qd-items tr, .qd-items td { display: block; }
+            .qd-items td, .qd-items td.d { width: auto; padding: 0; border: 0; font-size: 13px; line-height: 1.45; }
+            .qd-items tr { padding: 10px; }
+            .qd-items tr + tr { border-top: 1px solid #D9DDE3; }
+            .qd-items tr.sect { background: #FAFAFB; }
+            .qd-items tr.sect td { padding: 0; background: none; }
+            .qd-items tr.item { display: flex; flex-wrap: wrap; gap: 8px 6px; }
+            .qd-items tr.item > td:first-child { flex: 0 0 22px; font-weight: 700; text-align: left; }
+            .qd-items tr.item > td.d { flex: 1 1 calc(100% - 28px); min-width: 0; }
+            .qd-items td[data-label] { flex: 1 1 auto; text-align: left; white-space: nowrap; font-weight: 600; }
+            .qd-items td[data-label]:empty { display: none; }
+            .qd-items td[data-label]::before { content: attr(data-label); display: block; color: #5B6472; font-size: 11px; font-weight: 500; }
+            .qd-items td[data-label="Qty"] { margin-left: 28px; }
+            .qd-items td[data-label="Price"] { text-align: right; font-weight: 700; }
+            .qd-items tr.sub { padding-top: 0; padding-left: 38px; border-top: 0; }
+            .qd-photos img { width: 84px; height: 64px; }
+
+            /* totals */
+            .qd-items :is(.sum, .grand) { display: flex; gap: 6px; }
+            .qd-items :is(.sum, .grand) td { background: none; white-space: nowrap; }
+            .qd-items :is(.sum, .grand) td:first-child { flex: 1; text-align: left !important; white-space: normal; }
+            .qd-items :is(.sum, .words) { background: #DDF3E3; }
+            .qd-items .grand { background: #C9EDD3; }
+            .qd-items .grand td { font-size: 14px; }
+            .qd-items .words td { background: none; font-size: 12px; }
+
+            .qd-box { margin-top: 12px; }
+            .qd-box th, .qd-box td { padding: 8px 10px; border-color: #D9DDE3; font-size: 12.5px; overflow-wrap: anywhere; }
+            .qd-box td.k { width: 118px; color: #5B6472; font-weight: 600; }
+            .qd-foot { margin-top: 18px; padding: 8px 12px; border-radius: 5px; }
+        }
         @media print {
             html, body { background: #fff; padding: 0; }
             .qdoc { box-shadow: none; border: 0; max-width: none; }
@@ -78,7 +134,7 @@
                     $subdescs = $quote->lineItems->slice($loop->index + 1)->takeWhile(fn ($next) => $next->isSubDesc());
                     $groupRowspan = 1 + $subdescs->count();
                 @endphp
-                <tr>
+                <tr class="item">
                     <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $itemNo }}</td>
                     <td class="d">
                         {!! \App\Support\RichText::toHtml($item->description) ?: e('Item ' . $itemNo) !!}
@@ -90,15 +146,15 @@
                             </div>
                         @endif
                     </td>
-                    <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ (float) $item->quantity > 0 ? (float) $item->quantity : '' }}</td>
-                    <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $item->unit }}</td>
+                    <td class="c" rowspan="{{ $groupRowspan }}" data-label="Qty" style="vertical-align: middle;">{{ (float) $item->quantity > 0 ? (float) $item->quantity : '' }}</td>
+                    <td class="c" rowspan="{{ $groupRowspan }}" data-label="Unit" style="vertical-align: middle;">{{ $item->unit }}</td>
                     @if($priced)
-                        <td class="c" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $money($item->unit_price) }}</td>
-                        <td class="r" rowspan="{{ $groupRowspan }}" style="vertical-align: middle;">{{ $money($item->total_amount) }}</td>
+                        <td class="c" rowspan="{{ $groupRowspan }}" data-label="Rate" style="vertical-align: middle;">{{ $money($item->unit_price) }}</td>
+                        <td class="r" rowspan="{{ $groupRowspan }}" data-label="Price" style="vertical-align: middle;">{{ $money($item->total_amount) }}</td>
                     @endif
                 </tr>
                 @foreach($subdescs as $subdesc)
-                    <tr><td class="d">{!! \App\Support\RichText::toHtml($subdesc->description) !!}</td></tr>
+                    <tr class="sub"><td class="d">{!! \App\Support\RichText::toHtml($subdesc->description) !!}</td></tr>
                 @endforeach
             @empty
                 <tr><td colspan="{{ $priced ? 6 : 4 }}" class="c" style="padding: 16px;">No line items added yet.</td></tr>

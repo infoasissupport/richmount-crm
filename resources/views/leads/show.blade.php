@@ -11,7 +11,7 @@
 @endsection
 
 @section('content')
-<section class="page-head" id="pageHead">
+<section class="page-head lead-head" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>{{ $lead->company_name }}</h1>

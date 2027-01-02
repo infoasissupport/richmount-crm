@@ -3533,11 +3533,11 @@ textarea:focus, textarea:focus-visible,
 #projectList td.pj-name .cell-text, #projectList :is(td.pj-client, td.pj-eng) .cell-text, #awaitList :is(td.aw-client, td.aw-subject) .cell-text { overflow: hidden; }
 #projectList td.pj-name .cell-text { max-width: 200px; }
 #projectList td.pj-name strong, #projectList :is(td.pj-client, td.pj-eng) .cell-text, #awaitList :is(td.aw-client, td.aw-subject) .cell-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* site in charge list (projects/site-list): three columns that wrap to fit any screen */
+/* site in charge list (projects/site-list): three columns that wrap; boxes below 1200px (.eng-report-table) */
 #siteProjectList :is(th, td) { white-space: normal; overflow-wrap: break-word; }
 #siteProjectList .dt-no { width: 1%; white-space: nowrap; }
+@media (max-width: 1199px) { #siteProjectList td:nth-child(2) { text-align: left; } } /* long project names head the box from the left */
 @media (min-width: 769px) { #siteProjectList .sp-no { white-space: nowrap; } }
-@media (max-width: 768px) { #siteProjectList:has(.sp-no) :is(th, td) { padding-left: 8px; padding-right: 8px; font-size: 12px; } }
 /* desktop: All Projects fits its box without a sideways scrollbar — capped text columns, tighter spacing, compact buttons */
 @media (min-width: 1200px) {
   #projectList :is(th, td) { padding-left: 6px; padding-right: 6px; }
@@ -4480,6 +4480,164 @@ html.modal-kb :is(.modal-foot, .drawer-foot) { border-bottom-width: 0; }
 html.modal-kb-short .modal-wrap .modal { display: block; overflow-y: auto; overscroll-behavior: contain; }
 html.modal-kb-short .modal-wrap .modal form { display: block; }
 html.modal-kb-short .modal-wrap .modal-body { max-height: none; overflow: visible; }
+
+/* Lead Quick view on phones: Create Quotation, Open lead and Edit lead share one row */
+@media (max-width: 768px) {
+  #leadDrawer .drawer-foot { flex-wrap: nowrap; gap: 6px; padding-left: 10px; padding-right: 10px; }
+  #leadDrawer .drawer-foot .btn { flex: 1 1 auto; border-radius: 5px; min-width: 0; padding: 0 8px; gap: 5px; font-size: 12.5px; white-space: nowrap; justify-content: center; }
+  #leadDrawer .drawer-foot .btn .ic { width: 15px; height: 15px; flex: none; }
+  #leadDrawer .drawer-foot .btn-ghost { flex-shrink: 0; }
+  #leadDrawer .drawer-foot .btn span { white-space: normal; line-height: 1.15; text-align: center; } /* long labels ("Edit Rejected Quotation") take two lines inside the button */
+}
+@media (max-width: 379px) {
+  #leadDrawer .drawer-foot .btn { padding: 0 5px; gap: 3px; font-size: 11.5px; }
+}
+
+/* Lead page header on phones: name on top, then Close / Edit / quotation as text-only buttons in one full-width row */
+@media (max-width: 768px) {
+  #pageHead.lead-head:not(:has(> .page-actions > :only-child)) { flex-direction: column; align-items: stretch; row-gap: 12px; }
+  #pageHead.lead-head h1 { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pageHead.lead-head .page-actions > .btn .ic { display: none; }
+  #pageHead.lead-head .page-actions:not(:has(> :only-child)) { display: flex; flex-wrap: nowrap; width: 100%; gap: 8px; }
+  #pageHead.lead-head .page-actions:not(:has(> :only-child)) > .btn {
+    flex: 1 1 0; min-width: 0; height: 42px; min-height: 0; padding: 0 8px;
+    border-radius: 5px; font-size: 13px; line-height: 1.15; text-align: center;
+  }
+  #pageHead.lead-head .page-actions > .btn-ghost { background: #fff; border: 1px solid var(--line); color: var(--text); box-shadow: var(--shadow); }
+  #pageHead.lead-head .page-actions > .lead-close-btn { color: var(--red); }
+  #pageHead.lead-head .page-actions > .btn-ghost:active { background: var(--primary-soft); }
+  #pageHead.lead-head .page-actions:not(:has(> :only-child)) > .btn-primary { flex-grow: 1.6; white-space: normal; } /* long labels ("Edit Rejected Quotation") take two lines inside the button */
+}
+
+/* Quotation builder header on phones: same text-only buttons as the lead page; "More" opens the actions drawer */
+.q-more-label { display: none; }
+@media (max-width: 560px) {
+  #pageHead.q-head { row-gap: 12px; }
+  #pageHead.q-head .q-title-row { justify-content: space-between; }
+  #pageHead.q-head .page-actions > .btn {
+    flex: 1 1 0; width: auto; min-width: 0; height: 42px; min-height: 0; padding: 0 8px;
+    border-radius: 5px; font-size: 13px; line-height: 1.15; text-align: center; white-space: normal;
+  }
+  #pageHead.q-head .page-actions > .btn .ic { display: none; }
+  #pageHead.q-head .page-actions > .btn:not(.btn-primary) { background: #fff; border: 1px solid var(--line); color: var(--text); box-shadow: var(--shadow); }
+  #pageHead.q-head .page-actions > .btn:not(.btn-primary):active { background: var(--primary-soft); }
+  #pageHead.q-head .page-actions > .q-actions-toggle { flex: 0 0 84px; }
+  #pageHead.q-head .page-actions > .btn-primary { flex-grow: 1.6; }
+  .q-more-label { display: inline; }
+}
+
+/* Quotation preview popup on phones: full-width format tabs, the document edge to edge, text-only buttons */
+@media (max-width: 768px) {
+  .quote-preview { width: 100%; height: calc(100vh - 10px); height: calc(100dvh - 10px); }
+  .quote-preview .modal-head h3 { font-size: 16px; }
+  .quote-preview .modal-body { padding: 10px 0 0; gap: 10px; }
+  .quote-preview .seg { display: flex; align-self: stretch; margin: 0 12px; border-radius: 5px; }
+  .quote-preview .seg label { flex: 1 1 0; min-width: 0; }
+  .quote-preview .seg span { display: flex; justify-content: center; width: 100%; padding-left: 4px; padding-right: 4px; font-size: 13px; white-space: nowrap; }
+  .quote-preview-frame { border-width: 1px 0 0; border-radius: 0; background: #fff; }
+  .quote-preview .modal-foot { flex-wrap: nowrap; gap: 8px; padding: 10px 12px; }
+  .quote-preview .modal-foot .btn { height: 42px; border-radius: 5px; font-size: 13px; }
+  .quote-preview .modal-foot .btn .ic { display: none; }
+  .quote-preview .modal-foot .btn-ghost { background: #fff; border: 1px solid var(--line); color: var(--text); box-shadow: var(--shadow); }
+}
+
+/* Cash in Hand Ledger popup on phones: each entry is a box (same look as the cash ledger cards); the date sort stays on top */
+@media (max-width: 768px) {
+  #ledgerModal .modal-body { padding: 12px; background: var(--bg); }
+  #ledgerModal .table-wrap { max-height: none; overflow: visible; border: 0; background: none; }
+  #ledgerModal .table { display: block; min-width: 0; background: none; }
+  #ledgerModal thead { display: block; margin-bottom: 8px; }
+  #ledgerModal thead tr { display: flex; justify-content: flex-end; }
+  #ledgerModal thead th { position: static; display: none; padding: 0; border: 0; background: none; }
+  #ledgerModal thead th.th-sort { display: block; }
+  #ledgerModal thead th.th-sort button { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-size: 12px; }
+  #ledgerModal tbody { display: grid; gap: 8px; }
+  #ledgerModal tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: baseline;
+    grid-template-areas: "type amount" "ref date" "desc desc";
+    padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  }
+  #ledgerModal tbody tr:hover td { background: transparent; }
+  #ledgerModal tbody td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  #ledgerModal td.l-type { grid-area: type; font-size: 13.5px; }
+  #ledgerModal td.l-amt { grid-area: amount; font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; }
+  #ledgerModal td.l-amt.l-none { display: none; }
+  #ledgerModal td.l-ref { grid-area: ref; color: var(--text-2); font-size: 12px; }
+  #ledgerModal td.l-date { grid-area: date; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+  #ledgerModal td.l-desc { grid-area: desc; padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--text-2); font-size: 12.5px; }
+  #ledgerModal tbody tr:has(td[colspan]) { display: block; }
+  #ledgerModal .modal-foot .btn { height: 42px; border-radius: 5px; }
+}
+
+/* Zoho Books "Sync Queue Now": animated loader in the middle of the page */
+.sync-loader { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: 20px; background: rgba(8, 10, 11, .45); animation: sync-loader-in .2s ease; }
+.sync-loader[hidden] { display: none; }
+.sync-loader-box { display: flex; flex-direction: column; align-items: center; width: min(300px, 100%); padding: 26px 24px 24px; border-radius: 14px; background: #fff; text-align: center; box-shadow: 0 18px 50px rgba(8, 10, 11, .28); }
+.sync-loader-ring { position: relative; display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 16px; color: var(--primary); }
+.sync-loader-ring::before { content: ""; position: absolute; inset: 0; border: 4px solid var(--primary-soft-2); border-top-color: var(--primary); border-radius: 50%; animation: spin .9s linear infinite; }
+.sync-loader-ring .ic { width: 26px; height: 26px; animation: sync-loader-pulse 1.4s ease-in-out infinite; }
+.sync-loader-box strong { font-size: 16px; font-weight: 600; color: var(--text); }
+.sync-loader-box p { margin: 5px 0 18px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.sync-loader-bar { position: relative; width: 100%; height: 4px; border-radius: 99px; background: var(--primary-soft-2); overflow: hidden; }
+.sync-loader-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--primary); animation: sync-loader-slide 1.3s ease-in-out infinite; }
+@keyframes sync-loader-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sync-loader-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.82); opacity: .55; } }
+@keyframes sync-loader-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-loader, .sync-loader-ring .ic { animation: none; }
+  .sync-loader-ring::before { animation-duration: 2.5s; }
+  .sync-loader-bar { display: none; }
+}
+
+/* Users & Roles header on phones: back button, title and both text-only buttons on one row */
+@media (max-width: 768px) {
+  #pageHead.users-head { flex-wrap: nowrap; column-gap: 8px; }
+  #pageHead.users-head > :first-child { flex: 1 1 0; min-width: 0; }
+  #pageHead.users-head h1 { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pageHead.users-head .page-actions { flex: none; flex-wrap: nowrap; gap: 6px; }
+  #pageHead.users-head .page-actions > .btn { flex: none; height: 36px; min-height: 0; padding: 0 12px; border-radius: 5px; font-size: 13px; white-space: nowrap; }
+  #pageHead.users-head .page-actions > .btn .ic { display: none; }
+  #pageHead.users-head .page-actions > .btn-ghost { background: #fff; border: 1px solid var(--line); color: var(--text); box-shadow: var(--shadow); }
+}
+@media (max-width: 480px) {
+  #pageHead.users-head h1 { font-size: 17px; letter-spacing: -.3px; }
+  #pageHead.users-head .page-actions > .btn { padding: 0 9px; font-size: 12px; }
+}
+@media (max-width: 375px) {
+  #pageHead.users-head { column-gap: 6px; }
+  #pageHead.users-head > div:has(> .page-back) { column-gap: 6px; }
+  #pageHead.users-head h1 { font-size: 15px; }
+  #pageHead.users-head .page-actions { gap: 5px; }
+  #pageHead.users-head .page-actions > .btn { padding: 0 6px; font-size: 11.5px; }
+}
+
+/* Detailed Lead Report on phones: title and exports on one line, search beside Apply, the two dropdowns side by side */
+@media (max-width: 768px) {
+  #detailedLeads .card-head h2 { font-size: 16px; line-height: 1.25; }
+  #detailedLeads .table-export { gap: 6px; }
+  #detailedLeads .table-export > .btn { height: 34px; padding: 0 10px; border-radius: 5px; font-size: 12.5px; }
+  #detailedLeads .table-export > .btn .ic { display: none; }
+  #detailedLeads .est-filters .recent-search { flex: 1 1 calc(100% - 160px); min-width: 0; height: 40px; }
+  #detailedLeads .est-filters .btn { order: 1; flex: none; width: auto; height: 40px; padding: 0 14px; border-radius: 5px; }
+  #detailedLeads .est-filters .est-range { order: 2; flex: 1 1 calc(50% - 4px); min-width: 0; }
+  #detailedLeads .est-filters .est-range select { min-width: 0; height: 40px; text-overflow: ellipsis; }
+  #detailedLeads .est-custom-range { order: 3; min-width: 0; max-width: 100%; }
+  #detailedLeads .est-filters input[type="date"] { height: 40px; padding: 0 6px; font-size: 12.5px; }
+}
+
+/* Quotation builder preview popup on phones: near full screen, full-width format tabs, text-only buttons (same as .quote-preview) */
+@media (max-width: 768px) {
+  #quotePreviewModal .modal { width: 100% !important; max-height: none; height: calc(100vh - 10px) !important; height: calc(100dvh - 10px) !important; }
+  #quotePreviewModal .modal-head h3 { font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+  #quotePreviewModal .modal-body { padding: 10px 12px !important; }
+  #quotePreviewModal .seg { display: flex; width: 100%; border-radius: 5px; }
+  #quotePreviewModal .seg label { flex: 1 1 0; min-width: 0; }
+  #quotePreviewModal .seg span { display: flex; justify-content: center; width: 100%; padding: 8px 4px; font-size: 13px; white-space: nowrap; }
+  #quotePreviewModal .pdf-frame { background: #fff; }
+  #quotePreviewModal .modal-foot { flex-wrap: nowrap; gap: 8px; padding: 10px 12px; }
+  #quotePreviewModal .modal-foot .btn { flex: 1 1 0; height: 42px; border-radius: 5px; font-size: 13px; }
+  #quotePreviewModal .modal-foot .btn .ic { display: none; }
+}
 
 /* ---------- iPhone: no automatic zoom when a field is focused ----------
    iOS Safari zooms the page in when a focused field's text is smaller than 16px, so every field that opens

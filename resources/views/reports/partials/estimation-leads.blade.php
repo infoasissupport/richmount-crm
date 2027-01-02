@@ -69,7 +69,7 @@
     </header>
 
     <div class="table-wrap page">
-        <table class="table" id="estLeadReport">
+        <table class="table eng-report-table" id="estLeadReport">
             <thead>
                 <tr>
                     <th class="rl-no">Sl No</th>
@@ -86,16 +86,16 @@
                         $quoteLabel = $quote?->statusLabel() ?? 'Not Quoted';
                     @endphp
                     <tr>
-                        <td class="rl-no">{{ $leads->firstItem() + $loop->index }}</td>
-                        <td class="rl-leadno">{{ $lead->lead_number }}</td>
-                        <td>
+                        <td data-label="Sl No" class="rl-no">{{ $leads->firstItem() + $loop->index }}</td>
+                        <td data-label="Lead No" class="rl-leadno">{{ $lead->lead_number }}</td>
+                        <td data-label="Date">
                             <span class="cell-date">
                                 <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-calendar"/></svg>
                                 {{ $lead->lead_date?->format('d M Y') ?? '—' }}
                             </span>
                         </td>
                         @php $reportClient = $lead->customer_name ?: $lead->company_name; @endphp
-                        <td class="strong" title="{{ $reportClient }}">
+                        <td data-label="Client Name" class="strong" title="{{ $reportClient }}">
                             <span class="cell-who">
                                 <span class="avatar sm av-{{ \App\Support\Avatar::tone($reportClient) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($reportClient) }}</span>
                                 <span class="cell-text">
@@ -103,13 +103,13 @@
                                 </span>
                             </span>
                         </td>
-                        <td title="{{ $lead->subject }}">
+                        <td data-label="Project" title="{{ $lead->subject }}">
                             <span class="cell-text">
                                 {{ $lead->subject ?: '—' }}
                                 <small>{{ $lead->departmentLabel() }}</small>
                             </span>
                         </td>
-                        <td>
+                        <td data-label="Engineer">
                             @if($lead->assignedEngineer)
                             <span class="cell-who">
                                 <span class="avatar sm av-{{ \App\Support\Avatar::tone($lead->assignedEngineer->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($lead->assignedEngineer->name) }}</span>
@@ -122,7 +122,7 @@
                                 <span class="pill pill-red"><i></i>Not Assigned</span>
                             @endif
                         </td>
-                        <td>
+                        <td data-label="Estimation User">
                             @if($lead->createdBy)
                             <span class="cell-who">
                                 <span class="avatar sm av-{{ \App\Support\Avatar::tone($lead->createdBy->name) }}" aria-hidden="true">{{ \App\Support\Avatar::initials($lead->createdBy->name) }}</span>
@@ -134,9 +134,9 @@
                                 <span style="color: var(--muted); font-size: 11px;">—</span>
                             @endif
                         </td>
-                        <td>{{ $quote?->quote_number ?? '—' }}</td>
-                        <td><span class="pill pill-{{ $quoteTone }}"><i></i>{{ $quoteLabel }}</span></td>
-                        <td class="num"><b>{{ $quote ? number_format($quote->grand_total, 2) : '—' }}</b></td>
+                        <td data-label="Quotation">{{ $quote?->quote_number ?? '—' }}</td>
+                        <td data-label="Quote Status"><span class="pill pill-{{ $quoteTone }}"><i></i>{{ $quoteLabel }}</span></td>
+                        <td data-label="Quote Value (AED)" class="num"><b>{{ $quote ? number_format($quote->grand_total, 2) : '—' }}</b></td>
                     </tr>
                 @empty
                     <tr>

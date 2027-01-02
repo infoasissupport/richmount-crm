@@ -270,6 +270,35 @@ class QuotationBuilderTest extends TestCase
         $this->assertSame(0, Quotation::where('lead_id', $lead->id)->where('quote_number', 'DRAFT')->count());
     }
 
+    public function test_phone_preview_shows_the_same_quotation_as_a_web_page(): void
+    {
+        $engineer = $this->user('engineer');
+        $lead = $this->engineerLead($engineer);
+
+        foreach (array_keys(Quotation::TYPES) as $type) {
+            $payload = [
+                'lead_id' => $lead->id,
+                'quote_type' => $type,
+                'on_screen' => 1,
+                'terms_conditions' => 'Warranty: one year',
+                'items' => [['description' => 'Mobilization', 'quantity' => 2, 'unit' => 'Lsm', 'unit_price' => 750]],
+            ];
+
+            $this->actingAs($engineer)->post(route('quotations.preview-pdf'), $payload + ['preview_output' => 'tax'])
+                ->assertOk()
+                ->assertHeader('content-type', 'text/html; charset=utf-8')
+                ->assertSee('Mobilization')
+                ->assertSee('1,575.00')
+                ->assertSee('one year')
+                ->assertDontSee(public_path(), false);
+
+            $this->post(route('quotations.preview-pdf'), $payload + ['preview_output' => 'tech'])
+                ->assertOk()
+                ->assertSee('Mobilization')
+                ->assertDontSee('1,575.00');
+        }
+    }
+
     public function test_preview_download_is_sent_as_an_attachment(): void
     {
         $estimator = $this->user('estimation');

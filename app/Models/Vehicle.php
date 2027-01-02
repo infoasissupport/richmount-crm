@@ -52,7 +52,7 @@ class Vehicle extends Model
     protected function displayLabel(): Attribute
     {
         return Attribute::get(function (): string {
-            $description = $this->make_model ?: $this->name;
+            $description = trim(ltrim((string) ($this->make_model ?: $this->name), " \t-"));
 
             return $description && $description !== $this->registration_number
                 ? "{$this->registration_number} - {$description}"

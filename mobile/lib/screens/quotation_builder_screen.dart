@@ -182,8 +182,18 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
   String _quoteType = 'section';
 
   // Client & Project details
+  static const List<String> _defaultClientAddresses = [
+    'Dubai, UAE',
+    'Abu Dhabi, UAE',
+    'Sharjah, UAE',
+    'Ajman, UAE',
+    'Ras Al Khaimah, UAE',
+    'Fujairah, UAE',
+    'Umm Al Quwain, UAE',
+  ];
+
   final _clientCompanyCtrl = TextEditingController();
-  final _clientAddressCtrl = TextEditingController();
+  String? _clientAddress = 'Dubai, UAE';
   final _prNumberCtrl = TextEditingController();
   final _siteVisitedByCtrl = TextEditingController();
   final _projectTitleCtrl = TextEditingController();
@@ -229,7 +239,6 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
     _autosaveTimer?.cancel();
     _dateCtrl.dispose();
     _clientCompanyCtrl.dispose();
-    _clientAddressCtrl.dispose();
     _prNumberCtrl.dispose();
     _siteVisitedByCtrl.dispose();
     _projectTitleCtrl.dispose();
@@ -246,6 +255,33 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
       item.dispose();
     }
     super.dispose();
+  }
+
+  String? _resolveClientAddress(String? raw, {bool fallbackToDefault = false}) {
+    final clean = (raw ?? '').trim();
+    if (clean.isEmpty) return fallbackToDefault ? 'Dubai, UAE' : null;
+    final options = _clientAddressOptions;
+    for (final opt in options) {
+      if (opt.toLowerCase() == clean.toLowerCase() || opt.split(',').first.trim().toLowerCase() == clean.toLowerCase()) {
+        return opt;
+      }
+    }
+    if (RegExp(r'^(head\s*office|branch\s*\d+)', caseSensitive: false).hasMatch(clean)) {
+      return fallbackToDefault ? 'Dubai, UAE' : null;
+    }
+    return clean;
+  }
+
+  List<String> get _clientAddressOptions {
+    final raw = (_meta['client_addresses'] as List? ?? [])
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final list = raw.isNotEmpty ? raw : List<String>.from(_defaultClientAddresses);
+    if (_clientAddress != null && _clientAddress!.isNotEmpty && !list.contains(_clientAddress)) {
+      list.add(_clientAddress!);
+    }
+    return list;
   }
 
   Future<void> _initLoad() async {
@@ -281,7 +317,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
             : (_meta['defaults']?['quote_type']?.toString() ?? 'section');
 
         _clientCompanyCtrl.text = (q['client_company'] ?? _leadInfo?['company_name'] ?? '').toString();
-        _clientAddressCtrl.text = (q['client_address'] ?? '').toString();
+        _clientAddress = _resolveClientAddress(q['client_address']?.toString());
         _prNumberCtrl.text = (q['pr_number'] ?? _leadInfo?['rfq_number'] ?? '').toString();
         _siteVisitedByCtrl.text = (q['site_visited_by'] ?? '').toString();
         _projectTitleCtrl.text = (q['project_title'] ?? _leadInfo?['subject'] ?? '').toString();
@@ -414,7 +450,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
         _quoteType = qt;
       }
       _clientCompanyCtrl.text = (d['client_company'] ?? _leadInfo?['company_name'] ?? '').toString();
-      _clientAddressCtrl.text = (d['client_address'] ?? '').toString();
+      _clientAddress = _resolveClientAddress(d['client_address']?.toString(), fallbackToDefault: true);
       _prNumberCtrl.text = (d['pr_number'] ?? _leadInfo?['rfq_number'] ?? '').toString();
       _siteVisitedByCtrl.text = (d['site_visited_by'] ?? '').toString();
       _projectTitleCtrl.text = (d['project_title'] ?? _leadInfo?['subject'] ?? '').toString();
@@ -493,7 +529,7 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
       'output_type': _outputType,
       'quote_type': _quoteType,
       'client_company': _clientCompanyCtrl.text.trim(),
-      'client_address': _clientAddressCtrl.text.trim(),
+      'client_address': (_clientAddress ?? '').trim(),
       'pr_number': _prNumberCtrl.text.trim(),
       'site_visited_by': _siteVisitedByCtrl.text.trim(),
       'project_title': _projectTitleCtrl.text.trim(),
@@ -1405,24 +1441,29 @@ class _QuotationBuilderScreenState extends State<QuotationBuilderScreen> {
                         onChanged: (_) => _onFormMutated(),
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _clientAddressCtrl,
-                              decoration: const InputDecoration(labelText: 'Address'),
-                              onChanged: (_) => _onFormMutated(),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _prNumberCtrl,
-                              decoration: const InputDecoration(labelText: 'PR Number'),
-                              onChanged: (_) => _onFormMutated(),
-                            ),
-                          ),
+                      DropdownButtonFormField<String?>(
+                        initialValue: _clientAddressOptions.contains(_clientAddress) ? _clientAddress : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Address'),
+                        items: [
+                          const DropdownMenuItem<String?>(value: null, child: Text('Select Address')),
+                          ..._clientAddressOptions.map((addr) => DropdownMenuItem<String?>(
+                                value: addr,
+                                child: Text(addr, overflow: TextOverflow.ellipsis),
+                              )),
                         ],
+                        onChanged: _isReadOnly
+                            ? null
+                            : (v) {
+                                _clientAddress = v;
+                                _onFormMutated();
+                              },
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: _prNumberCtrl,
+                        decoration: const InputDecoration(labelText: 'PR Number'),
+                        onChanged: (_) => _onFormMutated(),
                       ),
                       const SizedBox(height: 10),
                       Row(

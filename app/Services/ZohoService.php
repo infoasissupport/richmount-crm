@@ -42,6 +42,9 @@ class ZohoService
     /** @var array<int, array<string, mixed>>|null */
     protected ?array $cachedTaxes = null;
 
+    /** @var array<int, array<string, mixed>>|null */
+    protected ?array $cachedReportingTags = null;
+
     public function __construct()
     {
         $this->clientId = (string) config('zoho.client_id', '');
@@ -647,7 +650,13 @@ class ZohoService
         }
 
         if ($type === 'vendor') {
-            if (! empty($meta['trn'])) {
+            $cleanTrn = $this->cleanUaeTrn($meta['trn'] ?? null);
+            $payload['tax_treatment'] = $cleanTrn ? 'vat_registered' : 'vat_not_registered';
+            $payload['place_of_contact'] = $this->resolvePlaceOfSupply($meta['address'] ?? null);
+
+            if ($cleanTrn) {
+                $payload['tax_reg_no'] = $cleanTrn;
+            } elseif (! empty($meta['trn'])) {
                 $payload['tax_reg_no'] = mb_substr(trim((string) $meta['trn']), 0, 50);
             }
             if (! empty($meta['address'])) {
@@ -700,9 +709,9 @@ class ZohoService
     /**
      * Resolve Zoho Tax ID matching UAE VAT rate (5% or 0%).
      */
-    protected function resolveTaxId(float $vatRate): ?string
+    protected function resolveTaxId(float $vatRate, bool $allowZero = false): ?string
     {
-        if ($vatRate <= 0) {
+        if ($vatRate <= 0 && ! $allowZero) {
             return null;
         }
 
@@ -712,11 +721,201 @@ class ZohoService
         }
 
         $targetPct = round($vatRate * 100, 2);
-        $matched = collect($this->cachedTaxes)->first(function (array $t) use ($targetPct) {
-            return abs((float) ($t['tax_percentage'] ?? 0) - $targetPct) < 0.01;
-        });
+        $taxes = collect($this->cachedTaxes);
+        $activeTaxes = $taxes->filter(fn (array $t) => ($t['status'] ?? 'active') === 'active' && empty($t['is_inactive']));
+        $pool = $activeTaxes->isNotEmpty() ? $activeTaxes : $taxes;
+
+        $matches = $pool->filter(fn (array $t) => abs((float) ($t['tax_percentage'] ?? 0) - $targetPct) < 0.01);
+        if ($targetPct == 0.0) {
+            $zeroMatch = $matches->first(fn (array $t) => str_contains(strtolower((string) ($t['tax_name'] ?? '')), 'zero'));
+            if ($zeroMatch && isset($zeroMatch['tax_id'])) {
+                return (string) $zeroMatch['tax_id'];
+            }
+        }
+
+        $matched = $matches->first();
 
         return isset($matched['tax_id']) ? (string) $matched['tax_id'] : null;
+    }
+
+    /**
+     * Resolve UAE FTA Place of Supply 2-letter Emirate code from vendor address or branch name.
+     */
+    protected function resolvePlaceOfSupply(?string $address, ?string $branchName = null): string
+    {
+        $haystack = strtolower(trim(($address ?? '').' '.($branchName ?? '')));
+
+        return match (true) {
+            str_contains($haystack, 'abu dhabi'), str_contains($haystack, 'abudhabi') => 'AB',
+            str_contains($haystack, 'sharjah') => 'SH',
+            str_contains($haystack, 'ajman') => 'AJ',
+            str_contains($haystack, 'fujairah') => 'FU',
+            str_contains($haystack, 'ras al khaimah'), str_contains($haystack, 'ras al-khaimah') => 'RA',
+            str_contains($haystack, 'umm al quwain'), str_contains($haystack, 'umm al-quwain') => 'UM',
+            default => 'DU',
+        };
+    }
+
+    /**
+     * Extract a valid 15-digit UAE TRN, or return null if blank or malformed.
+     */
+    protected function cleanUaeTrn(mixed $trn): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $trn);
+
+        return preg_match('/^\d{15}$/', (string) $digits) ? $digits : null;
+    }
+
+    /**
+     * Resolve UAE VAT fields (tax_treatment, place_of_supply, tax_id, vat_reg_no) for Zoho Expenses & Bills.
+     *
+     * @return array{tax_treatment: string, place_of_supply: string, tax_id: ?string, vat_reg_no: ?string}
+     */
+    protected function resolveExpenseTaxContext(Expense $expense): array
+    {
+        $vatRate = (float) ($expense->vat_rate ?? 0);
+        $placeOfSupply = $this->resolvePlaceOfSupply($expense->vendor_address, $expense->branch?->name);
+        $cleanTrn = $this->cleanUaeTrn($expense->vendor_trn);
+
+        if ($vatRate > 0) {
+            $taxId = $this->resolveTaxId($vatRate);
+
+            return [
+                'tax_treatment' => $taxId !== null ? 'vat_registered' : 'vat_not_registered',
+                'place_of_supply' => $placeOfSupply,
+                'tax_id' => $taxId,
+                'vat_reg_no' => $cleanTrn,
+            ];
+        }
+
+        $zeroTaxId = $cleanTrn !== null ? $this->resolveTaxId(0.0, allowZero: true) : null;
+
+        return [
+            'tax_treatment' => $zeroTaxId !== null ? 'vat_registered' : 'vat_not_registered',
+            'place_of_supply' => $placeOfSupply,
+            'tax_id' => $zeroTaxId,
+            'vat_reg_no' => $zeroTaxId !== null ? $cleanTrn : null,
+        ];
+    }
+
+    /**
+     * Fetch Reporting Tags (e.g. COMPANY VEHICLES / NON COMPANY VEHICLES) from Zoho Books.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function getReportingTags(): array
+    {
+        if ($this->cachedReportingTags !== null) {
+            return $this->cachedReportingTags;
+        }
+
+        foreach (['settings/tags', 'reportingtags'] as $endpoint) {
+            try {
+                $res = $this->zohoGet($endpoint);
+                $tags = $res['reporting_tags'] ?? $res['tags'] ?? [];
+                if (is_array($tags) && ! empty($tags)) {
+                    return $this->cachedReportingTags = $tags;
+                }
+            } catch (\Throwable $e) {
+                Log::debug("Zoho reporting tags lookup [{$endpoint}] skipped: ".$e->getMessage());
+            }
+        }
+
+        return $this->cachedReportingTags = [];
+    }
+
+    /**
+     * Resolve Zoho Reporting Tag association (`tags` array) for a vehicle-linked expense.
+     * Matches Zoho tags such as COMPANY VEHICLES / NON COMPANY VEHICLES and the vehicle registration number.
+     *
+     * @return array<int, array{tag_id: string, tag_option_id: string}>
+     */
+    protected function resolveVehicleReportingTags(Expense $expense): array
+    {
+        $vehicle = $expense->vehicle;
+        if (! $vehicle) {
+            return [];
+        }
+
+        $tags = $this->getReportingTags();
+        if (empty($tags)) {
+            return [];
+        }
+
+        $ownership = $vehicle->ownership;
+        $vehicleTags = collect($tags)->filter(function (array $t) {
+            return str_contains(strtolower((string) ($t['tag_name'] ?? '')), 'vehicle');
+        });
+
+        if ($ownership === 'company') {
+            $preferred = $vehicleTags->filter(function (array $t) {
+                $name = strtolower((string) ($t['tag_name'] ?? ''));
+
+                return str_contains($name, 'company') && ! str_contains($name, 'non');
+            });
+            $candidateTags = $preferred->isNotEmpty() ? $preferred : $vehicleTags;
+        } elseif ($ownership === 'non_company') {
+            $preferred = $vehicleTags->filter(function (array $t) {
+                $name = strtolower((string) ($t['tag_name'] ?? ''));
+
+                return str_contains($name, 'non') && str_contains($name, 'vehicle');
+            });
+            $candidateTags = $preferred->isNotEmpty() ? $preferred : $vehicleTags;
+        } else {
+            $candidateTags = $vehicleTags;
+        }
+
+        $norm = static fn (?string $val): string => (string) preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $val));
+        $regNeedle = $norm($vehicle->registration_number);
+        $labelNeedle = $norm($vehicle->display_label);
+
+        foreach ($candidateTags as $tag) {
+            $tagId = (string) ($tag['tag_id'] ?? '');
+            if ($tagId === '') {
+                continue;
+            }
+
+            $options = $tag['options'] ?? $tag['tag_options'] ?? [];
+            if (empty($options)) {
+                foreach (["settings/tags/{$tagId}", "reportingtags/{$tagId}"] as $detailEndpoint) {
+                    try {
+                        $detail = $this->zohoGet($detailEndpoint);
+                        $detailTag = $detail['reporting_tag'] ?? $detail['tag'] ?? $detail;
+                        $fetchedOptions = $detailTag['options'] ?? $detailTag['tag_options'] ?? [];
+                        if (is_array($fetchedOptions) && ! empty($fetchedOptions)) {
+                            $options = $fetchedOptions;
+                            break;
+                        }
+                    } catch (\Throwable) {
+                        // Try next endpoint
+                    }
+                }
+            }
+
+            if (! is_array($options) || empty($options)) {
+                continue;
+            }
+
+            $match = collect($options)->first(function ($opt) use ($norm, $labelNeedle) {
+                return is_array($opt) && $labelNeedle !== '' && $norm((string) ($opt['tag_option_name'] ?? '')) === $labelNeedle;
+            }) ?? collect($options)->first(function ($opt) use ($norm, $regNeedle) {
+                if (! is_array($opt) || $regNeedle === '') {
+                    return false;
+                }
+                $optNorm = $norm((string) ($opt['tag_option_name'] ?? ''));
+
+                return $optNorm === $regNeedle || str_contains($optNorm, $regNeedle);
+            });
+
+            if (is_array($match) && ! empty($match['tag_option_id'])) {
+                return [[
+                    'tag_id' => $tagId,
+                    'tag_option_id' => (string) $match['tag_option_id'],
+                ]];
+            }
+        }
+
+        return [];
     }
 
     /**
@@ -1001,7 +1200,13 @@ class ZohoService
         $hasMore = true;
         $synced = 0;
         $detailFetches = 0;
-        $maxDetailFetches = $force ? 50 : 20;
+        $maxDetailFetches = $force ? 250 : 30;
+        $orgKey = (string) ($this->activeConnection()?->organization_id ?: $this->organizationId ?: 'default');
+        $detailCacheKey = "zoho.vendor_detail_checked.{$orgKey}";
+        $checkedDetails = Cache::get($detailCacheKey, []);
+        if (! is_array($checkedDetails)) {
+            $checkedDetails = [];
+        }
 
         while ($hasMore && $page <= 20) {
             $res = $this->zohoGet('contacts', [
@@ -1040,14 +1245,15 @@ class ZohoService
 
                 $trn = $this->extractContactTrn($contact);
                 $address = $this->formatContactAddress($contact['billing_address'] ?? null);
+                $modifiedMarker = (string) ($contact['last_modified_time'] ?? 'v1');
+                $alreadyCheckedDetail = $zohoId !== '' && ($checkedDetails[$zohoId] ?? null) === $modifiedMarker;
 
-                // Zoho Books /contacts list sometimes omits TRN and billing_address unless fetched by ID
-                $lacksTaxKeyInList = ! array_key_exists('tax_reg_no', $contact) && ! array_key_exists('trn', $contact);
+                // Zoho Books /contacts list frequently omits or empties TRN/billing_address; fetch contacts/{id} once per modification.
                 if (
                     $zohoId !== ''
                     && $trn === null
-                    && $lacksTaxKeyInList
                     && ($existing === null || $existing->trn === null)
+                    && ! $alreadyCheckedDetail
                     && $detailFetches < $maxDetailFetches
                 ) {
                     $detailFetches++;
@@ -1058,6 +1264,7 @@ class ZohoService
                             $trn = $this->extractContactTrn($detailContact) ?? $trn;
                             $address = $this->formatContactAddress($detailContact['billing_address'] ?? null) ?? $address;
                         }
+                        $checkedDetails[$zohoId] = $modifiedMarker;
                     } catch (\Throwable $e) {
                         Log::warning("Zoho vendor detail fetch skipped [{$zohoId}]: ".$e->getMessage());
                     }
@@ -1102,6 +1309,7 @@ class ZohoService
             $page++;
         }
 
+        Cache::put($detailCacheKey, $checkedDetails, now()->addHours(24));
         Cache::put($cacheKey, now()->timestamp, 300);
 
         return $synced;
@@ -1117,19 +1325,33 @@ class ZohoService
         $candidates = [
             $contact['tax_reg_no'] ?? null,
             $contact['tax_info']['tax_reg_no'] ?? null,
-            $contact['tax_info_list'][0]['tax_reg_no'] ?? null,
             $contact['trn'] ?? null,
             $contact['gst_no'] ?? null,
             $contact['vat_reg_no'] ?? null,
         ];
+
+        foreach ($contact['tax_info_list'] ?? [] as $taxInfo) {
+            if (! is_array($taxInfo)) {
+                continue;
+            }
+            $candidates[] = $taxInfo['tax_reg_no'] ?? null;
+            $candidates[] = $taxInfo['trn'] ?? null;
+        }
 
         foreach ($contact['custom_fields'] ?? [] as $cf) {
             if (! is_array($cf)) {
                 continue;
             }
             $label = strtolower((string) ($cf['label'] ?? $cf['api_name'] ?? ''));
-            if (str_contains($label, 'trn') || str_contains($label, 'tax')) {
+            if (str_contains($label, 'trn') || str_contains($label, 'tax') || str_contains($label, 'vat')) {
                 $candidates[] = $cf['value'] ?? null;
+            }
+        }
+
+        foreach ($contact['custom_field_hash'] ?? [] as $key => $val) {
+            $k = strtolower((string) $key);
+            if ((str_contains($k, 'trn') || str_contains($k, 'tax') || str_contains($k, 'vat')) && ! str_ends_with($k, '_unformatted')) {
+                $candidates[] = $val;
             }
         }
 
@@ -1483,7 +1705,7 @@ class ZohoService
      */
     public function syncExpense(Expense $expense): ZohoSyncLog
     {
-        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'vendor', 'items']);
+        $expense->loadMissing(['user', 'branch', 'project.lead', 'companyCard', 'vendor', 'vehicle', 'items']);
 
         $isBill = $expense->syncsAsZohoBill();
         $accountName = match ($expense->type) {
@@ -1508,6 +1730,7 @@ class ZohoService
             'amount' => (float) $expense->grand_total,
             'tax_percentage' => ((float) $expense->vat_rate) > 0 ? 5 : 0,
             'vendor_name' => $vendorName,
+            'vehicle' => $expense->vehicle?->display_label,
             'bill_number' => $isBill ? $billNumber : null,
             'reference_number' => $expense->lpo_number ?: $expense->bill_number ?: $expense->expense_number,
             'description' => $description,
@@ -1542,7 +1765,9 @@ class ZohoService
                         'trn' => $expense->vendor_trn,
                         'address' => $expense->vendor_address,
                     ]);
-                $taxId = $this->resolveTaxId((float) $expense->vat_rate);
+                $taxContext = $this->resolveExpenseTaxContext($expense);
+                $taxId = $taxContext['tax_id'];
+                $vehicleTags = $this->resolveVehicleReportingTags($expense);
 
                 $projectId = null;
                 $customerId = null;
@@ -1557,7 +1782,7 @@ class ZohoService
 
                 if ($isBill) {
                     $billAccountId = $this->resolveExpenseAccountId($expense->category, true);
-                    $lineItems = $expense->items->map(function ($item) use ($billAccountId, $categoryText, $taxId, $customerId, $projectId) {
+                    $lineItems = $expense->items->map(function ($item) use ($billAccountId, $categoryText, $taxId, $customerId, $projectId, $vehicleTags) {
                         return array_filter([
                             'account_id' => $billAccountId,
                             'name' => mb_substr(trim((string) $item->description) ?: $categoryText, 0, 100),
@@ -1567,6 +1792,7 @@ class ZohoService
                             'tax_id' => $taxId,
                             'customer_id' => $customerId,
                             'project_id' => $projectId,
+                            'tags' => ! empty($vehicleTags) ? $vehicleTags : null,
                         ], fn ($v) => $v !== null);
                     })->values()->all();
 
@@ -1581,6 +1807,7 @@ class ZohoService
                                 'tax_id' => $taxId,
                                 'customer_id' => $customerId,
                                 'project_id' => $projectId,
+                                'tags' => ! empty($vehicleTags) ? $vehicleTags : null,
                             ], fn ($v) => $v !== null),
                         ];
                     }
@@ -1593,6 +1820,9 @@ class ZohoService
                         'reference_number' => $expense->lpo_number ?: $expense->expense_number,
                         'date' => $payload['date'],
                         'due_date' => $payload['due_date'],
+                        'tax_treatment' => $taxContext['tax_treatment'],
+                        'place_of_supply' => $taxContext['place_of_supply'],
+                        'vat_reg_no' => $taxContext['vat_reg_no'],
                         'is_inclusive_tax' => false,
                         'line_items' => $lineItems,
                         'notes' => $billNotes ?: $expense->expense_number,
@@ -1619,9 +1849,13 @@ class ZohoService
                     'amount' => (float) $expense->grand_total,
                     'is_inclusive_tax' => $taxId !== null,
                     'tax_id' => $taxId,
+                    'tax_treatment' => $taxContext['tax_treatment'],
+                    'place_of_supply' => $taxContext['place_of_supply'],
+                    'vat_reg_no' => $taxContext['vat_reg_no'],
                     'vendor_id' => $vendorId,
                     'customer_id' => $customerId,
                     'project_id' => $projectId,
+                    'tags' => ! empty($vehicleTags) ? $vehicleTags : null,
                     'reference_number' => $expense->bill_number ?: $expense->expense_number,
                     'description' => $description ?: $expense->expense_number,
                 ], fn ($v) => $v !== null);

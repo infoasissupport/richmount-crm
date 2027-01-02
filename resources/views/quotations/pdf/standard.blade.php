@@ -8,10 +8,15 @@
      * All three: letterhead, client / quote details, green total band with the amount in words, Terms and
      * Conditions, Payment Terms, Point of Contact and the burgundy address band at the bottom of the last page.
      * Needs: $quote, $lead, $branch, $items, $outputMode (tax | notax | tech), $quoteType.
+     * Optional: $onScreen, for the builder's preview on phones: the same content as a web page instead of a PDF.
      */
     use App\Models\Quotation;
     use App\Support\RichText;
 
+    $onScreen ??= false;
+    // hooks for the phone layout (partials.screen-css); the PDF prints without them
+    $label = fn (string $text): string => $onScreen ? ' data-label="' . $text . '"' : '';
+    $rowClass = fn (string $class): string => $onScreen ? ' class="' . $class . '"' : '';
     $priced = $outputMode !== 'tech';
     $cols = $priced ? 6 : 4;
     $money = fn ($value) => number_format((float) $value, 2);
@@ -24,7 +29,7 @@
     $projectLabel = $quoteType === 'simple' ? 'SUBJECT' : 'PROJECT';
 
     // photo inside a fixed box without distortion (dompdf has no object-fit)
-    $fit = function (string $path, int $maxW, int $maxH): ?array {
+    $fit = function (string $path, int $maxW, int $maxH) use ($onScreen): ?array {
         $file = storage_path('app/public/' . $path);
         if (! is_file($file)) {
             return null;
@@ -35,7 +40,7 @@
         }
         $scale = min($maxW / $w, $maxH / $h, 1);
 
-        return ['src' => $file, 'w' => (int) floor($w * $scale), 'h' => (int) floor($h * $scale)];
+        return ['src' => $onScreen ? asset('storage/' . $path) : $file, 'w' => (int) floor($w * $scale), 'h' => (int) floor($h * $scale)];
     };
 
     // group rows: each item / note keeps the sub-descriptions that follow it; section rows stay on their own
@@ -75,7 +80,7 @@
 
         return $height > $tallRow;
     };
-    $tallRows = array_map($isTall, $rows);
+    $tallRows = array_map(fn (array $row) => ! $onScreen && $isTall($row), $rows);
 
     // rows with nothing in Qty / Unit / Rate / Price (description-only rows, items left blank) join the item above
     // column by column: that item's figure cells span down over them, and they print no figure cells of their own
@@ -140,6 +145,8 @@
 <html>
 <head>
     <meta charset="utf-8">
+    @if($onScreen)<meta name="viewport" content="width=device-width, initial-scale=1">@endif
+
     <title>{{ $quote->quote_number ?: 'DRAFT' }} - Quotation</title>
     <style>
         /* the bottom margin leaves room for the address band when the last page is full (App\Services\PdfService) */
@@ -215,9 +222,14 @@
             .poc td { padding: 2px 5px; }
         @endif
     </style>
+    @includeWhen($onScreen, 'quotations.pdf.partials.screen-css')
 </head>
 <body>
-    @include('pdf.partials.letterhead')
+    @if($onScreen)
+        @include('quotations.partials.document-letterhead')
+    @else
+        @include('pdf.partials.letterhead')
+    @endif
 
     <h1>QUOTATION</h1>
 
@@ -273,7 +285,7 @@
                 <table class="items">
                     <tr class="cols">@foreach($widths as $width)<td style="width: {{ $width }}%;"></td>@endforeach</tr>
             @else
-            <tr>
+            <tr{!! $rowClass('item') !!}>
                 <td class="no">{{ $number }}</td>
                 <td class="desc">
                     @include('quotations.pdf.partials.item-description')
@@ -290,15 +302,15 @@
                 @elseif($line->isUnpriced() && $line->hide_pricing)
                     <td class="c" colspan="{{ $cols - 2 }}"{{ $rowspan }}><b>{{ ucfirst($line->pricing) }}</b></td>
                 @else
-                    <td class="c"{{ $rowspan }}>{{ (float) $line->quantity > 0 ? $qty($line->quantity) : '' }}</td>
-                    <td class="c"{{ $rowspan }}>{{ $line->unit }}</td>
+                    <td class="c"{!! $label('Qty') !!}{{ $rowspan }}>{{ (float) $line->quantity > 0 ? $qty($line->quantity) : '' }}</td>
+                    <td class="c"{!! $label('Unit') !!}{{ $rowspan }}>{{ $line->unit }}</td>
                     @if($priced)
                         @if($line->isUnpriced())
                             <td class="c"{{ $rowspan }}></td>
-                            <td class="c"{{ $rowspan }}><b>{{ ucfirst($line->pricing) }}</b></td>
+                            <td class="c"{!! $label('Price') !!}{{ $rowspan }}><b>{{ ucfirst($line->pricing) }}</b></td>
                         @else
-                            <td class="c"{{ $rowspan }}>{{ (float) $line->unit_price > 0 ? $qty($line->unit_price) : '' }}</td>
-                            <td class="r"{{ $rowspan }}>{{ (float) $line->total_amount > 0 ? $money($line->total_amount) : '' }}</td>
+                            <td class="c"{!! $label('Rate') !!}{{ $rowspan }}>{{ (float) $line->unit_price > 0 ? $qty($line->unit_price) : '' }}</td>
+                            <td class="r"{!! $label('Price') !!}{{ $rowspan }}>{{ (float) $line->total_amount > 0 ? $money($line->total_amount) : '' }}</td>
                         @endif
                     @endif
                 @endif
@@ -306,7 +318,7 @@
             @endif
 
             @if(! $photosInCell && $photos->isNotEmpty())
-                <tr>
+                <tr{!! $rowClass('ref') !!}>
                     <td class="ref-label">@foreach(str_split('REFERENCE') as $letter){{ $letter }}<br>@endforeach</td>
                     <td colspan="{{ $cols - 1 }}">
                         @foreach($photos as $photo)
@@ -377,5 +389,6 @@
 
     {{-- end of the content: the address band is drawn at the bottom of the page this lands on (App\Services\PdfService) --}}
     <div id="pdf-end" style="height: 0;"></div>
+    @includeWhen($onScreen, 'quotations.partials.document-footer')
 </body>
 </html>

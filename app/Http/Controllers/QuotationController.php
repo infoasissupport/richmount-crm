@@ -633,7 +633,7 @@ class QuotationController extends Controller
 
     /**
      * The builder's current form as the quotation PDF, without saving anything: shown inline for the live
-     * preview and printing, or downloaded (?download=1). Works for unsaved quotations too (lead_id).
+     * preview and printing, downloaded (download=1), or as a web page for phones (on_screen=1). Works for unsaved quotations too (lead_id).
      */
     public function previewPdf(PreviewQuotationRequest $request): Response
     {
@@ -669,6 +669,10 @@ class QuotationController extends Controller
         $quote->forceFill($quote->totalsFor((float) $lines->sum('total_amount')));
 
         $outputMode = $data['preview_output'] ?? $quote->output_type ?? 'tax';
+        if ($request->boolean('on_screen')) {
+            return response($this->pdfService->quotationScreenView($quote, $outputMode));
+        }
+
         $pdf = $this->pdfService->quotationPdf($quote, $outputMode);
         $quoteRef = $quote->quote_number ?: 'DRAFT';
         $fileName = "Quotation_{$quoteRef}_{$outputMode}.pdf";

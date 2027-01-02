@@ -43,6 +43,7 @@
         {{-- 1200px and below: Preview PDF, Clone and Save Draft move into the right-hand drawer this button opens --}}
         <button class="btn btn-ghost icon-only q-actions-toggle" type="button" onclick="openQuoteActionsDrawer()" data-tip="More actions" aria-label="More actions" aria-haspopup="dialog" aria-controls="qActionsDrawer">
             <svg class="ic sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-filter"/></svg>
+            <span class="q-more-label">More</span>
         </button>
         <div class="q-head-secondary">
             @include('quotations.partials.header-secondary-actions')
@@ -2966,6 +2967,8 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
     /* ---------- PDF preview / download / print (QuotationController::previewPdf) ---------- */
     // the server renders the form exactly as it is on screen, saved or not, so the preview follows every edit
     var previewUrl = "{{ route('quotations.preview-pdf') }}";
+    // phones get a readable web page of the same quotation: an A4 PDF is too small there, and many cannot show one in a popup
+    var phonePreview = window.matchMedia('(max-width: 768px)');
     var previewObjectUrl = null;
     var previewRequest = 0;
 
@@ -2984,6 +2987,7 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
         var mode = document.querySelector('input[name="previewMode"]:checked');
         data.set('preview_output', mode ? mode.value : document.getElementById('outputType').value);
         if (download) data.set('download', '1');
+        else if (phonePreview.matches) data.set('on_screen', '1');
         return data;
     }
 
@@ -3007,7 +3011,7 @@ Please Find Attached Our Quotation{{ $quote->quote_number ? ' ' . $quote->quote_
         var loading = document.getElementById('pdfPreviewLoading');
         var frame = document.getElementById('pdfPreviewFrame');
         loading.hidden = false;
-        loading.textContent = 'Rendering PDF…';
+        loading.textContent = phonePreview.matches ? 'Loading preview…' : 'Rendering PDF…';
         return fetchPdf(false)
             .then(function (blob) {
                 if (ticket !== previewRequest) return;

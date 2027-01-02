@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Services\AuditService;
@@ -30,7 +31,8 @@ class AuthApiController extends Controller
         if (!$user->is_active) {
             return response()->json([
                 'success' => false,
-                'message' => 'Account is deactivated.',
+                'account_locked' => true,
+                'message' => EnsureUserIsActive::LOCKED_MESSAGE,
             ], 403);
         }
 

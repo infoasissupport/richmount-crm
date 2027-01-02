@@ -27,6 +27,7 @@ class ApiClient {
 
   String _baseUrl = normalizeBaseUrl(defaultBaseUrl());
   String? _token;
+  static void Function(String message)? onAccountLocked;
 
   String get baseUrl => _baseUrl;
   String? get token => _token;
@@ -271,6 +272,9 @@ class ApiClient {
         }
       } else if (decoded['message'] != null) {
         msg = decoded['message'].toString();
+      }
+      if (res.statusCode == 403 && decoded['account_locked'] == true) {
+        onAccountLocked?.call(msg);
       }
     }
     throw ApiException(msg, statusCode: res.statusCode, errors: errors);

@@ -137,6 +137,33 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: TextStyle(fontSize: 12.5, color: RmColors.textMuted),
                             ),
                             const SizedBox(height: 20),
+                            if (widget.auth.lockedNotice != null) ...[
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 16),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: RmColors.redSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: RmColors.red.withValues(alpha: 0.35)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.lock_outline, color: RmColors.red, size: 20),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        widget.auth.lockedNotice!,
+                                        style: const TextStyle(
+                                          color: RmColors.red,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const Text(
                               'Email Address',
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: RmColors.text),

@@ -12,7 +12,9 @@ use App\Support\DateSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -136,10 +138,16 @@ class UserController extends Controller
         }
 
         $validated['all_branches'] = $request->boolean('all_branches');
-        $validated['is_active'] = $request->boolean('is_active', true);
+        $validated['is_active'] = ($user->id === $request->user()->id || $user->isSuperAdmin())
+            ? true
+            : $request->boolean('is_active', true);
 
         $user->update($validated);
         $user->syncRoles([$validated['role_name']]);
+
+        if (! $user->is_active) {
+            $this->revokeUserSessions($user);
+        }
 
         AuditService::log('updated', $user, "Updated user {$user->name}", $old, $user->fresh()->toArray());
 
@@ -152,6 +160,71 @@ class UserController extends Controller
         }
 
         return redirect()->route('users.index')->with('toast_success', "User {$user->name} updated successfully.");
+    }
+
+    /**
+     * Lock or unlock a user account (Super Admin only).
+     */
+    public function toggleLock(Request $request, User $user): RedirectResponse|JsonResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403);
+
+        if ($user->id === $request->user()->id || $user->isSuperAdmin()) {
+            $msg = 'Cannot lock a Super Admin account.';
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+
+            return redirect()->back()->with('toast_error', $msg);
+        }
+
+        $oldActive = (bool) $user->is_active;
+        $user->is_active = ! $oldActive;
+        $user->save();
+
+        if (! $user->is_active) {
+            $this->revokeUserSessions($user);
+        }
+
+        $action = $user->is_active ? 'unlocked' : 'locked';
+        $message = $user->is_active
+            ? "Account for {$user->name} unlocked."
+            : "Account for {$user->name} locked.";
+
+        AuditService::log(
+            $action,
+            $user,
+            $user->is_active ? "Unlocked user account {$user->name}" : "Locked user account {$user->name}",
+            ['is_active' => $oldActive],
+            ['is_active' => (bool) $user->is_active]
+        );
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'is_active' => (bool) $user->is_active,
+                'message' => $message,
+            ]);
+        }
+
+        return redirect()->route('users.index')->with('toast_success', $message);
+    }
+
+    /**
+     * Terminate all active mobile API tokens and web database sessions for a locked user.
+     */
+    protected function revokeUserSessions(User $user): void
+    {
+        $user->tokens()->delete();
+
+        try {
+            $sessionTable = config('session.table', 'sessions');
+            if (Schema::hasTable($sessionTable)) {
+                DB::table($sessionTable)->where('user_id', $user->id)->delete();
+            }
+        } catch (\Throwable) {
+            // Safe when using array/file session drivers or in-memory test DBs.
+        }
     }
 
     /**

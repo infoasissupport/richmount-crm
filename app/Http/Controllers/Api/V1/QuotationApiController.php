@@ -247,6 +247,7 @@ class QuotationApiController extends Controller
         return response()->json([
             'success' => true,
             'types' => Quotation::TYPES,
+            'client_addresses' => Quotation::CLIENT_ADDRESSES,
             'units' => QuotationLineItem::UNITS,
             'validity_options' => [15, 30, 45, 60, 90],
             'output_modes' => [

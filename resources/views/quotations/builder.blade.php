@@ -340,9 +340,31 @@
                             <span class="field-label">Company Name <small class="muted">(client)</small></span>
                             <input type="text" name="client_company" maxlength="150" value="{{ $field('client_company') }}" placeholder="{{ $lead->company_name }}" @readonly($isReadOnly)>
                         </label>
+                        @php
+                            $addressOptions = \App\Models\Quotation::CLIENT_ADDRESSES;
+                            $rawAddress = trim((string) $field('client_address'));
+                            $selectedAddress = collect($addressOptions)->first(
+                                fn (string $opt) => strcasecmp($opt, $rawAddress) === 0
+                                    || strcasecmp((string) strtok($opt, ','), $rawAddress) === 0
+                            );
+                            if ($selectedAddress === null) {
+                                $isLegacyBranch = $rawAddress === '' || preg_match('/^(head\s*office|branch\s*\d+)/i', $rawAddress);
+                                $selectedAddress = ! $quote ? 'Dubai, UAE' : ($isLegacyBranch ? '' : $rawAddress);
+                            }
+                        @endphp
                         <label class="field">
                             <span class="field-label">Address</span>
-                            <input type="text" name="client_address" maxlength="255" value="{{ $field('client_address') }}" placeholder="e.g. DUBAI" @readonly($isReadOnly)>
+                            <span class="select-wrap">
+                                <select name="client_address" id="clientAddress" @if($isReadOnly) aria-disabled="true" tabindex="-1" @endif>
+                                    <option value="">Select Address</option>
+                                    @foreach($addressOptions as $addressOption)
+                                        <option value="{{ $addressOption }}" @selected($selectedAddress === $addressOption)>{{ $addressOption }}</option>
+                                    @endforeach
+                                    @if($selectedAddress !== '' && ! in_array($selectedAddress, $addressOptions, true))
+                                        <option value="{{ $selectedAddress }}" selected>{{ $selectedAddress }}</option>
+                                    @endif
+                                </select>
+                            </span>
                         </label>
                         <label class="field">
                             <span class="field-label">PR Number</span>

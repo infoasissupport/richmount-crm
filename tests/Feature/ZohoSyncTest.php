@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Project;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Models\Vehicle;
 use App\Models\ZohoConnection;
 use App\Models\ZohoSyncLog;
 use App\Services\ProjectService;
@@ -546,6 +547,8 @@ class ZohoSyncTest extends TestCase
             && str_contains($r->url(), '/books/v3/bills')
             && ! str_contains($r->url(), '/attachment')
             && ($r['bill_number'] ?? null) === 'INV-PUR-01'
+            && ($r['tax_treatment'] ?? null) === 'vat_registered'
+            && ($r['place_of_supply'] ?? null) === 'DU'
             && ($r['line_items'][0]['account_id'] ?? null) === 'acc_exp_mat'
             && (float) ($r['line_items'][0]['quantity'] ?? 0) === 10.0);
 
@@ -553,12 +556,16 @@ class ZohoSyncTest extends TestCase
             && str_contains($r->url(), '/books/v3/bills')
             && ! str_contains($r->url(), '/attachment')
             && ($r['bill_number'] ?? null) === 'INV-AST-02'
+            && ($r['tax_treatment'] ?? null) === 'vat_registered'
             && ($r['line_items'][0]['account_id'] ?? null) === 'acc_asset_eq');
 
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
             && str_contains($r->url(), '/books/v3/expenses')
             && ! str_contains($r->url(), '/receipt')
-            && $r['reference_number'] === 'RCPT-03');
+            && $r['reference_number'] === 'RCPT-03'
+            && ($r['tax_treatment'] ?? null) === 'vat_registered'
+            && ($r['place_of_supply'] ?? null) === 'DU'
+            && ($r['tax_id'] ?? null) === 'tax_vat_5');
 
         // Uploaded CRM receipts are attached to the synced Zoho Bill (/bills/{id}/attachment) and Expense (/expenses/{id}/receipt)
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
@@ -591,5 +598,239 @@ class ZohoSyncTest extends TestCase
             'accounts_server' => 'https://accounts.zoho.ae',
             'client_id' => '1000.TESTAE12345',
         ]);
+    }
+
+    public function test_live_expense_sync_sends_uae_tax_treatment_place_of_supply_and_tax_id(): void
+    {
+        config(['zoho.mock_driver' => false]);
+
+        ZohoConnection::create([
+            'client_id' => '1000.TESTCLIENT',
+            'client_secret' => 'test-secret',
+            'organization_id' => '99887766',
+            'organization_name' => 'Rich Mount Test',
+            'access_token' => 'live-access-token',
+            'refresh_token' => 'live-refresh-token',
+            'token_expires_at' => now()->addHour(),
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'is_connected' => true,
+        ]);
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $engineer->update(['zoho_petty_cash_account_id' => 'acc_petty_eng_9']);
+
+        Http::fake([
+            'https://www.zohoapis.com/books/v3/chartofaccounts*' => Http::response([
+                'code' => 0,
+                'chartofaccounts' => [
+                    ['account_id' => 'acc_petty_eng_9', 'account_name' => "Petty Cash - {$engineer->name}", 'account_type' => 'cash', 'is_active' => true],
+                    ['account_id' => 'acc_exp_fuel', 'account_name' => 'Automobile & Fuel Expense', 'account_type' => 'expense', 'is_active' => true],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/contacts*' => fn (Request $r) => $r->method() === 'GET'
+                ? Http::response(['code' => 0, 'contacts' => []], 200)
+                : Http::response(['code' => 0, 'contact' => ['contact_id' => 'zh_ven_555', 'contact_name' => $r['contact_name']]], 201),
+            'https://www.zohoapis.com/books/v3/settings/taxes*' => Http::response([
+                'code' => 0,
+                'taxes' => [
+                    ['tax_id' => 'tax_vat_5', 'tax_name' => 'Standard Rate (5%)', 'tax_percentage' => 5],
+                    ['tax_id' => 'tax_zero_0', 'tax_name' => 'Zero Rate (0%)', 'tax_percentage' => 0],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/expenses*' => Http::response([
+                'code' => 0,
+                'expense' => ['expense_id' => 'zh_exp_uae_1'],
+            ], 201),
+        ]);
+
+        $zohoService = app(ZohoService::class);
+
+        $vatExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-2001-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'ADNOC Distribution',
+            'vendor_trn' => '100293326300003',
+            'vendor_address' => 'Corniche Road, Abu Dhabi, UAE',
+            'bill_number' => 'ADN-01',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'fuel',
+            'subtotal' => 100.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5.00,
+            'grand_total' => 105.00,
+            'status' => 'approved',
+        ]);
+
+        $zeroExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-2002-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vendor_name' => 'Local Cafeteria',
+            'bill_number' => 'CAF-02',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'meals',
+            'subtotal' => 45.00,
+            'vat_rate' => 0.0,
+            'vat_amount' => 0.00,
+            'grand_total' => 45.00,
+            'status' => 'approved',
+        ]);
+
+        $this->assertSame('synced', $zohoService->syncExpense($vatExpense)->status);
+        $this->assertSame('synced', $zohoService->syncExpense($zeroExpense)->status);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses')
+            && ($r['reference_number'] ?? null) === 'ADN-01'
+            && ($r['tax_treatment'] ?? null) === 'vat_registered'
+            && ($r['place_of_supply'] ?? null) === 'AB'
+            && ($r['tax_id'] ?? null) === 'tax_vat_5'
+            && ($r['vat_reg_no'] ?? null) === '100293326300003'
+            && ($r['is_inclusive_tax'] ?? null) === true);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses')
+            && ($r['reference_number'] ?? null) === 'CAF-02'
+            && ($r['tax_treatment'] ?? null) === 'vat_not_registered'
+            && ($r['place_of_supply'] ?? null) === 'DU'
+            && ! array_key_exists('tax_id', $r->data())
+            && ($r['is_inclusive_tax'] ?? null) === false);
+    }
+
+    public function test_vehicle_parking_and_fuel_expenses_associate_zoho_reporting_tags(): void
+    {
+        config(['zoho.mock_driver' => false]);
+
+        ZohoConnection::create([
+            'client_id' => '1000.TESTCLIENT',
+            'client_secret' => 'test-secret',
+            'organization_id' => '99887766',
+            'organization_name' => 'Rich Mount Test',
+            'access_token' => 'live-access-token',
+            'refresh_token' => 'live-refresh-token',
+            'token_expires_at' => now()->addHour(),
+            'api_domain' => 'https://www.zohoapis.com',
+            'accounts_server' => 'https://accounts.zoho.com',
+            'is_connected' => true,
+        ]);
+
+        $engineer = User::where('role_name', 'engineer')->firstOrFail();
+        $engineer->update(['zoho_petty_cash_account_id' => 'acc_petty_eng_9']);
+
+        $companyVehicle = Vehicle::create([
+            'name' => 'NISSAN NAVARA',
+            'registration_number' => 'DD 58759',
+            'ownership' => 'company',
+            'make_model' => '- NISSAN NAVARA',
+            'is_active' => true,
+        ]);
+        $this->assertSame('DD 58759 - NISSAN NAVARA', $companyVehicle->display_label);
+
+        $nonCompanyVehicle = Vehicle::create([
+            'name' => 'RAV 4',
+            'registration_number' => 'AA 87910',
+            'ownership' => 'non_company',
+            'make_model' => 'RAV 4',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://www.zohoapis.com/books/v3/chartofaccounts*' => Http::response([
+                'code' => 0,
+                'chartofaccounts' => [
+                    ['account_id' => 'acc_petty_eng_9', 'account_name' => "Petty Cash - {$engineer->name}", 'account_type' => 'cash', 'is_active' => true],
+                    ['account_id' => 'acc_exp_parking', 'account_name' => 'Parking Expense', 'account_type' => 'expense', 'is_active' => true],
+                    ['account_id' => 'acc_exp_fuel', 'account_name' => 'Automobile & Fuel Expense', 'account_type' => 'expense', 'is_active' => true],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/contacts*' => fn (Request $r) => $r->method() === 'GET'
+                ? Http::response(['code' => 0, 'contacts' => []], 200)
+                : Http::response(['code' => 0, 'contact' => ['contact_id' => 'zh_ven_777', 'contact_name' => $r['contact_name']]], 201),
+            'https://www.zohoapis.com/books/v3/settings/taxes*' => Http::response([
+                'code' => 0,
+                'taxes' => [['tax_id' => 'tax_vat_5', 'tax_name' => 'Standard Rate (5%)', 'tax_percentage' => 5]],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/settings/tags*' => Http::response([
+                'code' => 0,
+                'reporting_tags' => [
+                    [
+                        'tag_id' => 'tag_comp_veh',
+                        'tag_name' => 'COMPANY VEHICLES',
+                        'options' => [
+                            ['tag_option_id' => 'opt_dd_58759', 'tag_option_name' => 'DD 58759 - NISSAN NAVARA'],
+                        ],
+                    ],
+                    [
+                        'tag_id' => 'tag_non_comp_veh',
+                        'tag_name' => 'NON COMPANY VEHICLES',
+                        'options' => [
+                            ['tag_option_id' => 'opt_aa_87910', 'tag_option_name' => 'AA 87910 - RAV 4'],
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://www.zohoapis.com/books/v3/expenses*' => Http::response([
+                'code' => 0,
+                'expense' => ['expense_id' => 'zh_exp_veh_1'],
+            ], 201),
+        ]);
+
+        $zohoService = app(ZohoService::class);
+
+        $parkingExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-3001-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vehicle_id' => $nonCompanyVehicle->id,
+            'vendor_name' => 'RTA Parking',
+            'bill_number' => 'AIRPORT PARKING',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'parking',
+            'subtotal' => 5.00,
+            'vat_rate' => 0.0,
+            'vat_amount' => 0.00,
+            'grand_total' => 5.00,
+            'description' => 'AIRPORT PARKING',
+            'status' => 'approved',
+        ]);
+
+        $companyFuelExpense = Expense::create([
+            'expense_number' => 'RMC-EXP-3002-27',
+            'branch_id' => $engineer->branch_id,
+            'user_id' => $engineer->id,
+            'vehicle_id' => $companyVehicle->id,
+            'vendor_name' => 'ADNOC',
+            'bill_number' => 'FUEL-DD',
+            'date' => now()->toDateString(),
+            'type' => 'cash',
+            'category' => 'fuel',
+            'subtotal' => 100.00,
+            'vat_rate' => 0.05,
+            'vat_amount' => 5.00,
+            'grand_total' => 105.00,
+            'status' => 'approved',
+        ]);
+
+        $this->assertSame('synced', $zohoService->syncExpense($parkingExpense)->status);
+        $this->assertSame('synced', $zohoService->syncExpense($companyFuelExpense)->status);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses')
+            && ($r['reference_number'] ?? null) === 'AIRPORT PARKING'
+            && ($r['account_id'] ?? null) === 'acc_exp_parking'
+            && ($r['tags'][0]['tag_id'] ?? null) === 'tag_non_comp_veh'
+            && ($r['tags'][0]['tag_option_id'] ?? null) === 'opt_aa_87910');
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST'
+            && str_contains($r->url(), '/books/v3/expenses')
+            && ($r['reference_number'] ?? null) === 'FUEL-DD'
+            && ($r['account_id'] ?? null) === 'acc_exp_fuel'
+            && ($r['tags'][0]['tag_id'] ?? null) === 'tag_comp_veh'
+            && ($r['tags'][0]['tag_option_id'] ?? null) === 'opt_dd_58759');
     }
 }

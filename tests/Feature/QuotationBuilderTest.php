@@ -56,8 +56,26 @@ class QuotationBuilderTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('name="client_company" maxlength="150" value="'.e($lead->company_name).'"', false);
+        $response->assertSee('name="client_address" id="clientAddress"', false);
+        $response->assertSeeInOrder([
+            'Dubai, UAE',
+            'Abu Dhabi, UAE',
+            'Sharjah, UAE',
+            'Ajman, UAE',
+            'Ras Al Khaimah, UAE',
+            'Fujairah, UAE',
+            'Umm Al Quwain, UAE',
+        ]);
+        $response->assertDontSee('HEAD OFFICE');
         $response->assertSee('name="poc_name" id="pocName" maxlength="120" value="'.e($engineer->name).'"', false);
         $response->assertSee('name="poc_position" id="pocPosition" maxlength="120" value="Project Engineer"', false);
+
+        // Mobile API builder-meta includes the same UAE Emirate address list
+        $this->actingAs($engineer, 'sanctum')
+            ->getJson('/api/v1/quotations/builder-meta?lead_id='.$lead->id)
+            ->assertOk()
+            ->assertJsonPath('defaults.client_address', 'Dubai, UAE')
+            ->assertJsonPath('client_addresses', Quotation::CLIENT_ADDRESSES);
     }
 
     public function test_saving_stores_header_fields_and_totals_only_priced_rows(): void

@@ -12,13 +12,20 @@
 @php
     $overduePendingTransfers = auth()->user()->overduePendingTransfers();
     $isTransferLocked = $overduePendingTransfers->isNotEmpty();
+    $viewer = auth()->user();
+    $showPaymentButtons = ! $isTransferLocked && ($viewer->isSuperAdmin() || $viewer->isEngineer() || $viewer->isEstimation() || $viewer->isSiteInCharge());
 @endphp
-<section class="page-head" id="pageHead">
+<section class="page-head{{ $showPaymentButtons ? ' pay-head' : '' }}" id="pageHead">
     <div>
         @include('partials.page-back')
         <h1>Expenses</h1>
     </div>
     <div class="page-actions">
+        @if($showPaymentButtons)
+        <button class="btn btn-pay-in" type="button" onclick="openPaymentModal('received')">Payment Received</button>
+        <button class="btn btn-pay-out" type="button" onclick="openPaymentModal('paid')">Payment Paid</button>
+        @endif
+
         @if(auth()->user()->can('transfers.create') && ! $isTransferLocked)
         <button class="btn btn-transfer" type="button" onclick="openTransferModal()">
             <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -337,6 +344,10 @@
     'selectedProjectId' => $selectedExpenseProjectId,
     'autoOpen' => request()->query('new') === '1',
 ])
+
+@if($showPaymentButtons)
+    @include('expenses.partials.payment-modals')
+@endif
 
 {{-- New Transfer Modal --}}
 <div class="modal-wrap" id="transferModal" style="display: none;">

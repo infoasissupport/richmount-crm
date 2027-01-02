@@ -433,6 +433,10 @@ margin-right: auto;
 .btn-edit:hover { background: #57319E; border-color: #57319E; }
 .btn-transfer { background: #C2410C; color: #fff; border: 1px solid #C2410C; }
 .btn-transfer:hover { background: #9A3412; border-color: #9A3412; }
+.btn-pay-in { background: #15803D; color: #fff; border: 1px solid #15803D; }
+.btn-pay-in:hover { background: #166534; border-color: #166534; }
+.btn-pay-out { background: #1D4ED8; color: #fff; border: 1px solid #1D4ED8; }
+.btn-pay-out:hover { background: #1E40AF; border-color: #1E40AF; }
 .btn-secondary { background: var(--dark); color: #fff; border: 1px solid var(--dark); }
 .btn-secondary:hover { background: #2A2A6E; border-color: #2A2A6E; }
 .btn-print { background: var(--blue); color: #fff; border: 1px solid var(--blue); }
@@ -4637,6 +4641,21 @@ html.modal-kb-short .modal-wrap .modal-body { max-height: none; overflow: visibl
   #quotePreviewModal .modal-foot { flex-wrap: nowrap; gap: 8px; padding: 10px 12px; }
   #quotePreviewModal .modal-foot .btn { flex: 1 1 0; height: 42px; border-radius: 5px; font-size: 13px; }
   #quotePreviewModal .modal-foot .btn .ic { display: none; }
+}
+
+/* Sync from Zoho, across the top of the payment popups */
+.btn.payment-sync { width: 100%; height: 40px; margin-bottom: 14px; justify-content: center; border: 1px dashed var(--primary); border-radius: 5px; background: var(--primary-soft); color: var(--primary); }
+.btn.payment-sync:hover { border-style: solid; }
+
+/* Expenses header with the payment buttons on phones: the title, then the four buttons two by two */
+@media (max-width: 768px) {
+  #pageHead#pageHead.pay-head { flex-wrap: wrap; row-gap: 10px; }
+  #pageHead#pageHead.pay-head > :first-child { flex: 1 1 100%; }
+  #pageHead#pageHead.pay-head h1 { font-size: 20px; }
+  #pageHead#pageHead#pageHead.pay-head .page-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #pageHead#pageHead#pageHead.pay-head .page-actions > .btn { width: 100%; height: 40px; padding: 0 8px; border-radius: 5px; font-size: 13px; }
+  #pageHead#pageHead.pay-head .page-actions > .btn .ic { display: none; }
+  .payment-popup .modal-foot .btn { flex: 1 1 0; height: 42px; border-radius: 5px; }
 }
 
 /* ---------- iPhone: no automatic zoom when a field is focused ----------
